@@ -1,0 +1,550 @@
+[
+  {
+    "build": "239b50c-1797992605",
+    "bundle": "app.sidelit.scorro-b",
+    "mode": "native",
+    "launchToDriverHome": 928.1382090000001,
+    "environment": {
+      "contentVisibility": true,
+      "height": 800,
+      "idle": false,
+      "intrinsicSize": true,
+      "nativeFind": true,
+      "overflowAnchor": true,
+      "scale": 2,
+      "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "width": 1180
+    },
+    "focus": {
+      "focusSamples": 28,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "samples": [
+      {
+        "dispatch": 588,
+        "findGap": 620,
+        "findPanel": null,
+        "findThroughFrames": 620,
+        "firstProse": 380,
+        "layout": "deferred",
+        "openingGap": 60,
+        "panels": {},
+        "profile": {
+          "delay": 1,
+          "groups": 521,
+          "preparationGap": 0,
+          "search": 588,
+          "trial": "immediate"
+        },
+        "ready": 646,
+        "scrollGap": 40,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "open"
+      },
+      {
+        "dispatch": 576,
+        "findGap": 581,
+        "findPanel": null,
+        "findThroughFrames": 606,
+        "firstProse": 118,
+        "layout": "deferred",
+        "openingGap": 65,
+        "panels": {},
+        "profile": {
+          "delay": 1,
+          "groups": 521,
+          "preparationGap": 0,
+          "search": 575,
+          "trial": "immediate"
+        },
+        "ready": 330,
+        "scrollGap": 39,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "reopen"
+      }
+    ]
+  },
+  {
+    "build": "239b50c-1797992605",
+    "bundle": "app.sidelit.scorro-b",
+    "mode": "native",
+    "launchToDriverHome": 733.3681250000002,
+    "environment": {
+      "contentVisibility": true,
+      "height": 800,
+      "idle": false,
+      "intrinsicSize": true,
+      "nativeFind": true,
+      "overflowAnchor": true,
+      "scale": 2,
+      "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "width": 1180
+    },
+    "focus": {
+      "focusSamples": 71,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "samples": [
+      {
+        "dispatch": 610,
+        "findGap": 622,
+        "findPanel": null,
+        "findThroughFrames": 632,
+        "firstProse": 382,
+        "layout": "deferred",
+        "openingGap": 62,
+        "panels": {},
+        "profile": {
+          "delay": 5001,
+          "groups": 521,
+          "preparationGap": 29,
+          "search": 610,
+          "trial": "settled"
+        },
+        "ready": 665,
+        "scrollGap": 30,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "open"
+      },
+      {
+        "dispatch": 604,
+        "findGap": 611,
+        "findPanel": null,
+        "findThroughFrames": 616,
+        "firstProse": 113,
+        "layout": "deferred",
+        "openingGap": 66,
+        "panels": {},
+        "profile": {
+          "delay": 5005,
+          "groups": 521,
+          "preparationGap": 55,
+          "search": 604,
+          "trial": "settled"
+        },
+        "ready": 341,
+        "scrollGap": 39,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "reopen"
+      }
+    ]
+  },
+  {
+    "build": "239b50c-1797992605",
+    "bundle": "app.sidelit.scorro-b",
+    "mode": "native",
+    "launchToDriverHome": 909.0293329999995,
+    "environment": {
+      "contentVisibility": true,
+      "height": 800,
+      "idle": false,
+      "intrinsicSize": true,
+      "nativeFind": true,
+      "overflowAnchor": true,
+      "scale": 2,
+      "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "width": 1180
+    },
+    "focus": {
+      "focusSamples": 69,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "samples": [
+      {
+        "dispatch": 101,
+        "findGap": 113,
+        "findPanel": null,
+        "findThroughFrames": 118,
+        "firstProse": 396,
+        "layout": "deferred",
+        "openingGap": 88,
+        "panels": {},
+        "profile": {
+          "delay": 5016,
+          "groups": 521,
+          "preparationGap": 26,
+          "prepared": 1264,
+          "search": 101,
+          "trial": "incremental"
+        },
+        "ready": 681,
+        "scrollGap": 36,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "open"
+      },
+      {
+        "dispatch": 102,
+        "findGap": 111,
+        "findPanel": null,
+        "findThroughFrames": 116,
+        "firstProse": 113,
+        "layout": "deferred",
+        "openingGap": 61,
+        "panels": {},
+        "profile": {
+          "delay": 5002,
+          "groups": 521,
+          "preparationGap": 38,
+          "prepared": 1279,
+          "search": 101,
+          "trial": "incremental"
+        },
+        "ready": 328,
+        "scrollGap": 35,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "reopen"
+      }
+    ]
+  },
+  {
+    "build": "239b50c-1797992605",
+    "bundle": "app.sidelit.scorro-b",
+    "mode": "native",
+    "launchToDriverHome": 847.0236660000055,
+    "environment": {
+      "contentVisibility": true,
+      "height": 800,
+      "idle": false,
+      "intrinsicSize": true,
+      "nativeFind": true,
+      "overflowAnchor": true,
+      "scale": 2,
+      "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "width": 1180
+    },
+    "focus": {
+      "focusSamples": 29,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "samples": [
+      {
+        "dispatch": 67,
+        "findGap": 78,
+        "findPanel": null,
+        "findThroughFrames": 90,
+        "firstProse": 401,
+        "layout": "deferred",
+        "openingGap": 342,
+        "panels": {},
+        "profile": {
+          "delay": 1,
+          "groups": 521,
+          "preparationGap": 0,
+          "search": 67,
+          "trial": "visible"
+        },
+        "ready": 1442,
+        "scrollGap": 19,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "open"
+      },
+      {
+        "dispatch": 66,
+        "findGap": 76,
+        "findPanel": null,
+        "findThroughFrames": 80,
+        "firstProse": 115,
+        "layout": "deferred",
+        "openingGap": 150,
+        "panels": {},
+        "profile": {
+          "delay": 1,
+          "groups": 521,
+          "preparationGap": 0,
+          "search": 66,
+          "trial": "visible"
+        },
+        "ready": 934,
+        "scrollGap": 19,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "reopen"
+      }
+    ]
+  },
+  {
+    "build": "239b50c-1797992605",
+    "bundle": "app.sidelit.scorro-b",
+    "mode": "native",
+    "launchToDriverHome": 902.303541000002,
+    "environment": {
+      "contentVisibility": true,
+      "height": 800,
+      "idle": false,
+      "intrinsicSize": true,
+      "nativeFind": true,
+      "overflowAnchor": true,
+      "scale": 2,
+      "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "width": 1180
+    },
+    "focus": {
+      "focusSamples": 27,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "samples": [
+      {
+        "dispatch": 65,
+        "findGap": 78,
+        "findPanel": null,
+        "findThroughFrames": 83,
+        "firstProse": 389,
+        "layout": "deferred",
+        "openingGap": 348,
+        "panels": {},
+        "profile": {
+          "delay": 1,
+          "groups": 521,
+          "preparationGap": 0,
+          "search": 65,
+          "trial": "visible"
+        },
+        "ready": 1422,
+        "scrollGap": 19,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "open"
+      },
+      {
+        "dispatch": 64,
+        "findGap": 72,
+        "findPanel": null,
+        "findThroughFrames": 74,
+        "firstProse": 113,
+        "layout": "deferred",
+        "openingGap": 149,
+        "panels": {},
+        "profile": {
+          "delay": 1,
+          "groups": 521,
+          "preparationGap": 0,
+          "search": 64,
+          "trial": "visible"
+        },
+        "ready": 925,
+        "scrollGap": 19,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "reopen"
+      }
+    ]
+  },
+  {
+    "build": "239b50c-1797992605",
+    "bundle": "app.sidelit.scorro-b",
+    "mode": "native",
+    "launchToDriverHome": 767.8090409999995,
+    "environment": {
+      "contentVisibility": true,
+      "height": 800,
+      "idle": false,
+      "intrinsicSize": true,
+      "nativeFind": true,
+      "overflowAnchor": true,
+      "scale": 2,
+      "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "width": 1180
+    },
+    "focus": {
+      "focusSamples": 69,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "samples": [
+      {
+        "dispatch": 87,
+        "findGap": 100,
+        "findPanel": null,
+        "findThroughFrames": 104,
+        "firstProse": 381,
+        "layout": "deferred",
+        "openingGap": 64,
+        "panels": {},
+        "profile": {
+          "delay": 5016,
+          "groups": 521,
+          "preparationGap": 37,
+          "prepared": 1272,
+          "search": 87,
+          "trial": "incremental"
+        },
+        "ready": 646,
+        "scrollGap": 23,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "open"
+      },
+      {
+        "dispatch": 105,
+        "findGap": 115,
+        "findPanel": null,
+        "findThroughFrames": 118,
+        "firstProse": 124,
+        "layout": "deferred",
+        "openingGap": 65,
+        "panels": {},
+        "profile": {
+          "delay": 5009,
+          "groups": 521,
+          "preparationGap": 37,
+          "prepared": 1277,
+          "search": 105,
+          "trial": "incremental"
+        },
+        "ready": 348,
+        "scrollGap": 36,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "reopen"
+      }
+    ]
+  },
+  {
+    "build": "239b50c-1797992605",
+    "bundle": "app.sidelit.scorro-b",
+    "mode": "native",
+    "launchToDriverHome": 931.2828750000008,
+    "environment": {
+      "contentVisibility": true,
+      "height": 800,
+      "idle": false,
+      "intrinsicSize": true,
+      "nativeFind": true,
+      "overflowAnchor": true,
+      "scale": 2,
+      "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "width": 1180
+    },
+    "focus": {
+      "focusSamples": 68,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "samples": [
+      {
+        "dispatch": 616,
+        "findGap": 628,
+        "findPanel": null,
+        "findThroughFrames": 631,
+        "firstProse": 378,
+        "layout": "deferred",
+        "openingGap": 63,
+        "panels": {},
+        "profile": {
+          "delay": 5014,
+          "groups": 521,
+          "preparationGap": 28,
+          "search": 616,
+          "trial": "settled"
+        },
+        "ready": 683,
+        "scrollGap": 42,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "open"
+      },
+      {
+        "dispatch": 607,
+        "findGap": 615,
+        "findPanel": null,
+        "findThroughFrames": 617,
+        "firstProse": 112,
+        "layout": "deferred",
+        "openingGap": 64,
+        "panels": {},
+        "profile": {
+          "delay": 5010,
+          "groups": 521,
+          "preparationGap": 53,
+          "search": 607,
+          "trial": "settled"
+        },
+        "ready": 336,
+        "scrollGap": 37,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "reopen"
+      }
+    ]
+  },
+  {
+    "build": "239b50c-1797992605",
+    "bundle": "app.sidelit.scorro-b",
+    "mode": "native",
+    "launchToDriverHome": 768.0697500000093,
+    "environment": {
+      "contentVisibility": true,
+      "height": 800,
+      "idle": false,
+      "intrinsicSize": true,
+      "nativeFind": true,
+      "overflowAnchor": true,
+      "scale": 2,
+      "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "width": 1180
+    },
+    "focus": {
+      "focusSamples": 30,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "samples": [
+      {
+        "dispatch": 592,
+        "findGap": 599,
+        "findPanel": null,
+        "findThroughFrames": 603,
+        "firstProse": 390,
+        "layout": "deferred",
+        "openingGap": 83,
+        "panels": {},
+        "profile": {
+          "delay": 1,
+          "groups": 521,
+          "preparationGap": 0,
+          "search": 592,
+          "trial": "immediate"
+        },
+        "ready": 661,
+        "scrollGap": 30,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "open"
+      },
+      {
+        "dispatch": 577,
+        "findGap": 582,
+        "findPanel": null,
+        "findThroughFrames": 607,
+        "firstProse": 105,
+        "layout": "deferred",
+        "openingGap": 66,
+        "panels": {},
+        "profile": {
+          "delay": 1,
+          "groups": 521,
+          "preparationGap": 0,
+          "search": 577,
+          "trial": "immediate"
+        },
+        "ready": 332,
+        "scrollGap": 39,
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "reopen"
+      }
+    ]
+  }
+]

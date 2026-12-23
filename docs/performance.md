@@ -128,6 +128,8 @@ The [three-engine browser lab](../bench/engines/README.md) runs the same product
 
 In the [paired Mac Find panel trial](../bench/engines/README.md#mac-find-panel-comparison), the 2.75 MB toolbar click through verified indexed result fell from 235.5 to 118.5 ms on first opens. Most of the saving came before the input received focus. Native `window.find` through verification rose from 128.5 to 134 ms. Each figure is the midpoint of two observations. Larger samples on physical hardware are needed to assess outliers, slower large reopens and scroll gaps.
 
+The [physical M2 Pro comparison and layout trials](../bench/engines/README.md#physical-mac-on-22-december-2026) exercised deferred layout on macOS 27.2.1. On the 2.75 MB first visits the toolbar through indexed result fell from 91.5 to 27 ms, while immediate native Find took 619.5 ms on the candidate. Waiting five seconds alone did not help. Incremental layout during that interval reduced settled Find to 104–118 ms in four observations but raised the observed pre-search footprint by about 80 MiB. This remains a diagnostic experiment.
+
 See [paired table and equation results](scorro-corpus.md#paired-rendering-results) and [repeated opens and memory](scorro-corpus.md#repeated-opens-and-memory) for the latest engine trials. The older results below describe earlier builds.
 
 Run `pnpm bench:scorro:corpus` for the [eight-document reading corpus](scorro-corpus.md). It checks complete parser output and offsets, opening and scrolling delays, memory and search in a production playground. Run `pnpm bench:scorro:anchors` for [revision matching](scorro-anchors.md) on 512 passages. Both commands use shareable fixtures.

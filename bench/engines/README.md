@@ -147,3 +147,47 @@ Opening medians and maximum frame gaps below combine the four visits per build a
 | 2.75 MB | Reopen | 170.5 / 223.5 | 4,119 / 5,352 | 179 / 195 | 30 / 42 |
 
 Large reopens need follow-up. In the native sessions alone, median readiness rose from 3,888 to 5,332 ms. In the indexed sessions it fell from 5,431.5 to 5,352 ms. Small indexed reopens and all three worst reopen scroll gaps also warrant a repeat. Measure foreground presentation, real keyboard input and combined memory on a physical Mac before judging those differences. The later keyboard selection fix was outside this comparison.
+
+### Physical Mac on 22 December 2026
+
+The [48-visit comparison](results/mac-239b50c.json) used the same driver on a physical 12-core Apple M2 Pro, 16 GiB RAM, macOS 27.2.1, WebKit framework 22625.2.8.11.9, built-in Retina display, 1180 × 800 webview at scale 2, AC power and low power mode off. Refresh rate was unrecorded. Use the packaged procedure above with baseline `1cb9cb1` and candidate `239b50c` (public main, including the keyboard selection fix). Both builds used Xcode 27.2, Node 26.14.0, pnpm 10.33.2 and Rust 1.100.1. GitHub's virtual Mac and this machine differ in hardware, OS and viewport. This WKWebView supports scroll anchoring but lacks idle callbacks, so the reader deferred offscreen layout on **every** visit.
+
+Each pair gives median milliseconds before / after. Search has two samples per build and visit type. Opening and scroll columns combine both workloads, four samples per build. The last column gives maximum frame gaps. All focus, byte, result and navigation checks passed.
+
+| Report | Visit | First prose | Ready | Toolbar frame | Indexed total | Native | Worst scroll gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | First | 359.5 / 360.5 | 424.5 / 415 | 37.5 / 21.5 | 61.5 / 39.5 | 51.5 / 54 | 19 / 19 |
+| 172 KB | Reopen | 100.5 / 117 | 124 / 126.5 | 16.5 / 17.5 | 49.5 / 50 | 49 / 49 | 20 / 19 |
+| 901 KB | First | 105 / 98 | 188 / 181 | 22.5 / 4.5 | 52 / 26.5 | 202 / 201 | 33 / 27 |
+| 901 KB | Reopen | 109.5 / 104 | 185 / 180.5 | 24.5 / 5.5 | 51.5 / 23 | 203.5 / 206 | 26 / 29 |
+| 2.75 MB | First | 120 / 119 | 341.5 / 340 | 63 / 6 | 91.5 / 27 | 618.5 / 619.5 | 38 / 41 |
+| 2.75 MB | Reopen | 128.5 / 119 | 342 / 347.5 | 63 / 5 | 76 / 26 | 608.5 / 610 | 39 / 43 |
+
+On the largest first visits, time to focus was already short (2.5 / 2 ms). The improvement came between focus and the next frame. Settled toolbar time fell from 103 to 24.5 ms and the synthetic shortcut from 64.5 to 17 ms. Both indexed queries on main dispatched in 5 ms and verified in 28 and 14 ms. The worst opening gap was 67 ms for both builds. Large reopen readiness was close here, while the maximum scroll gap was again a little longer. These background sessions cannot establish tail latency or actual foreground presentation time.
+
+#### Layout experiments
+
+For a separate diagnostic, set the same two binary paths and run each command serially from the repository root. The [trial script](mac-trial.py) consolidates the probes used for these runs. Keep only complete sequences of 8, 4 and 4 sessions respectively. These experiments neither change production code nor contribute samples to the paired comparison.
+
+```sh
+python3 bench/engines/mac-trial.py layout
+python3 bench/engines/mac-trial.py memory
+python3 bench/engines/mac-trial.py preparation
+```
+
+The [layout trial](results/mac-239b50c-layout.json) opens only the large report, so the first visit pays for first reader load. Each condition ran twice in forward and reverse order on the candidate. Cells show first visit / reopen medians in milliseconds except for maximum opening gaps. Search times exclude the separately recorded preparation or reading interval and include the unmodified native call, centering, two frames and exact visible match check.
+
+| Condition | First prose | Ready | Worst opening gap | Call alone | Through verification |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Immediate | 385 / 111.5 | 653.5 / 331 | 83 / 66 | 590 / 576 | 611.5 / 606.5 |
+| Wait five seconds | 380 / 112.5 | 674 / 338.5 | 63 / 66 | 613 / 605.5 | 631.5 / 616.5 |
+| Prepare eight groups per frame during that wait | 388.5 / 118.5 | 663.5 / 338 | 88 / 65 | 94 / 103 | 111 / 117 |
+| Force visible layout and containment from launch | 395 / 114 | 1,432 / 929.5 | 348 / 150 | 66 / 65 | 86.5 / 77 |
+
+Waiting alone did not pay down deferred layout. Changing the 521 groups to visible with content containment after readiness took 1,264–1,279 ms through a frame callback, with a maximum 38 ms gap during the wait. Find then verified in 104–118 ms. This does **not** meet the immediate-search goal. The experiment changed both visibility and containment and did not measure input during preparation. Forcing visible layout from launch hurt readiness and opening gaps. Neither intervention ships.
+
+#### Physical footprint
+
+The [separate memory pass](results/mac-239b50c-memory.json) sampled one six-visit session per build and mode. Observed peaks were 575.1 / 566.2 MiB for indexed and 663.7 / 637.3 MiB for native, before / after. The [large-only preparation pass](results/mac-239b50c-preparation.json) sampled the same five-second wait without preparation, with preparation twice, then without it. Session medians from 3.5–4.7 seconds after starting the sampler were 284.4 and 287.4 MiB without preparation, 360.3 and 372.9 MiB with it. Even a reader who never searches would pay for that additional layout while it stays resident.
+
+The sampler sums macOS `ri_phys_footprint` for the exact app path and newly observed WebKit processes with the same responsible process, including WebContent, GPU and Networking. This is approximate attribution. It uses an OS-specific responsibility lookup, can miss short peaks or reused processes and can include shared work. The longest sampling gap across both passes was 292 ms. No process identifiers, user paths or document text are retained. These few sessions cannot establish a memory improvement or long-term retention behavior.
