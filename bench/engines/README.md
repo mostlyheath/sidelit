@@ -21,6 +21,10 @@ Each round uses 80, 420 and 1,280 sections of the [public Meridian report](../sc
 
 The indexed clock starts at the reader API call. App keyboard dispatch and the input event have separate clocks. The raw native and indexed results describe different interactions. Keep first opens and reopens separate. The report uses the middle observation or midpoint for medians and nearest ranks for p95 and p99. With a single sample every statistic is the same. Collect many independent sessions before interpreting upper percentiles. Use the [Linux Chromium memory workload](../../docs/scorro-corpus.md#repeated-opens-and-memory) for renderer RSS and retention. Cross-engine memory is currently unmeasured.
 
+## Ownership and opening stages
+
+The [December 23 investigation](mac-representation.md) includes the Linux inspector runs, minimal native search control and large-first Mac diagnostics. It links the raw paired, geometry, lifetime and matched-return samples and gives commands to rerun them. Use the Linux probe for JavaScript ownership and the Mac process family for physical memory.
+
 ## First observations
 
 The [initial run](results/initial.json) used the engine at `92bf8e7` with the then-local lab script. The [repeat](results/linux.json) used `c188fd2` with capability and layout recording. Both ran serially on the same Linux VM. WebKit’s missing Ubuntu libraries were extracted into a temporary directory, and a temporary copy of its launcher included that directory in the shared library search path. The browser binary was unchanged. Playwright's system package check was skipped on this machine after providing the libraries locally. CI uses the standard installation above.

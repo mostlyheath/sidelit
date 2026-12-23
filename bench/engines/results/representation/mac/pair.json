@@ -1,0 +1,1233 @@
+{
+  "complete": true,
+  "os": "27.2.1",
+  "arch": "arm64",
+  "cpu": "Apple M2 Pro",
+  "ram": 17179869184,
+  "runs": [
+    {
+      "build": "source-1798041737",
+      "bundle": "app.sidelit.scorro-b",
+      "mode": "indexed",
+      "launchToDriverHome": 957.3729579999999,
+      "environment": {
+        "contentVisibility": true,
+        "height": 800,
+        "idle": false,
+        "intrinsicSize": true,
+        "nativeFind": true,
+        "overflowAnchor": true,
+        "scale": 2,
+        "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "width": 1180
+      },
+      "focus": {
+        "focusSamples": 71,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      },
+      "samples": [
+        {
+          "dispatch": 4,
+          "findGap": 20,
+          "findPanel": 20,
+          "findThroughFrames": 26,
+          "firstProse": 344,
+          "layout": "deferred",
+          "openingGap": 31,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 20
+            },
+            "settled": {
+              "focus": 5,
+              "frame": 14
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 17
+            }
+          },
+          "ready": 401,
+          "scrollGap": 19,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "open"
+        },
+        {
+          "dispatch": 1,
+          "findGap": 17,
+          "findPanel": 17,
+          "findThroughFrames": 33,
+          "firstProse": 83,
+          "layout": "deferred",
+          "openingGap": 27,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 17
+            },
+            "settled": {
+              "focus": 2,
+              "frame": 23
+            },
+            "shortcut": {
+              "focus": 1,
+              "frame": 17
+            }
+          },
+          "ready": 116,
+          "scrollGap": 19,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 3,
+          "findGap": 14,
+          "findPanel": 4,
+          "findThroughFrames": 25,
+          "firstProse": 95,
+          "layout": "deferred",
+          "openingGap": 31,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 4
+            },
+            "settled": {
+              "focus": 1,
+              "frame": 9
+            },
+            "shortcut": {
+              "focus": 1,
+              "frame": 17
+            }
+          },
+          "ready": 182,
+          "scrollGap": 19,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "open"
+        },
+        {
+          "dispatch": 3,
+          "findGap": 17,
+          "findPanel": 4,
+          "findThroughFrames": 30,
+          "firstProse": 82,
+          "layout": "deferred",
+          "openingGap": 29,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 4
+            },
+            "settled": {
+              "focus": 2,
+              "frame": 15
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 17
+            }
+          },
+          "ready": 178,
+          "scrollGap": 29,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 5,
+          "findGap": 18,
+          "findPanel": 5,
+          "findThroughFrames": 28,
+          "firstProse": 102,
+          "layout": "deferred",
+          "openingGap": 61,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 5
+            },
+            "settled": {
+              "focus": 9,
+              "frame": 33
+            },
+            "shortcut": {
+              "focus": 4,
+              "frame": 18
+            }
+          },
+          "ready": 335,
+          "scrollGap": 32,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "open"
+        },
+        {
+          "dispatch": 5,
+          "findGap": 17,
+          "findPanel": 6,
+          "findThroughFrames": 32,
+          "firstProse": 98,
+          "layout": "deferred",
+          "openingGap": 65,
+          "panels": {
+            "immediate": {
+              "focus": 2,
+              "frame": 6
+            },
+            "settled": {
+              "focus": 8,
+              "frame": 33
+            },
+            "shortcut": {
+              "focus": 4,
+              "frame": 17
+            }
+          },
+          "ready": 328,
+          "scrollGap": 35,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "reopen"
+        }
+      ]
+    },
+    {
+      "build": "source-1798042991",
+      "bundle": "app.sidelit.scorro-a",
+      "mode": "indexed",
+      "launchToDriverHome": 923.3280830000012,
+      "environment": {
+        "contentVisibility": true,
+        "height": 800,
+        "idle": false,
+        "intrinsicSize": true,
+        "nativeFind": true,
+        "overflowAnchor": true,
+        "scale": 2,
+        "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "width": 1180
+      },
+      "focus": {
+        "focusSamples": 69,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      },
+      "samples": [
+        {
+          "dispatch": 2,
+          "findGap": 20,
+          "findPanel": 20,
+          "findThroughFrames": 23,
+          "firstProse": 49,
+          "layout": "deferred",
+          "openingGap": 34,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 20
+            },
+            "settled": {
+              "focus": 3,
+              "frame": 25
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 17
+            }
+          },
+          "ready": 105,
+          "scrollGap": 17,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "open"
+        },
+        {
+          "dispatch": 1,
+          "findGap": 17,
+          "findPanel": 17,
+          "findThroughFrames": 33,
+          "firstProse": 22,
+          "layout": "deferred",
+          "openingGap": 17,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 17
+            },
+            "settled": {
+              "focus": 4,
+              "frame": 16
+            },
+            "shortcut": {
+              "focus": 1,
+              "frame": 17
+            }
+          },
+          "ready": 72,
+          "scrollGap": 19,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 3,
+          "findGap": 14,
+          "findPanel": 5,
+          "findThroughFrames": 25,
+          "firstProse": 42,
+          "layout": "deferred",
+          "openingGap": 41,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 5
+            },
+            "settled": {
+              "focus": 6,
+              "frame": 24
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 17
+            }
+          },
+          "ready": 161,
+          "scrollGap": 21,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "open"
+        },
+        {
+          "dispatch": 3,
+          "findGap": 16,
+          "findPanel": 5,
+          "findThroughFrames": 30,
+          "firstProse": 44,
+          "layout": "deferred",
+          "openingGap": 53,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 5
+            },
+            "settled": {
+              "focus": 2,
+              "frame": 15
+            },
+            "shortcut": {
+              "focus": 1,
+              "frame": 17
+            }
+          },
+          "ready": 157,
+          "scrollGap": 21,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 6,
+          "findGap": 18,
+          "findPanel": 9,
+          "findThroughFrames": 33,
+          "firstProse": 51,
+          "layout": "deferred",
+          "openingGap": 69,
+          "panels": {
+            "immediate": {
+              "focus": 2,
+              "frame": 9
+            },
+            "settled": {
+              "focus": 8,
+              "frame": 40
+            },
+            "shortcut": {
+              "focus": 3,
+              "frame": 17
+            }
+          },
+          "ready": 343,
+          "scrollGap": 37,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "open"
+        },
+        {
+          "dispatch": 5,
+          "findGap": 10,
+          "findPanel": 9,
+          "findThroughFrames": 13,
+          "firstProse": 49,
+          "layout": "deferred",
+          "openingGap": 70,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 9
+            },
+            "settled": {
+              "focus": 9,
+              "frame": 32
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 17
+            }
+          },
+          "ready": 335,
+          "scrollGap": 38,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "reopen"
+        }
+      ]
+    },
+    {
+      "build": "source-1798042991",
+      "bundle": "app.sidelit.scorro-a",
+      "mode": "indexed",
+      "launchToDriverHome": 830.9244999999983,
+      "environment": {
+        "contentVisibility": true,
+        "height": 800,
+        "idle": false,
+        "intrinsicSize": true,
+        "nativeFind": true,
+        "overflowAnchor": true,
+        "scale": 2,
+        "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "width": 1180
+      },
+      "focus": {
+        "focusSamples": 72,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      },
+      "samples": [
+        {
+          "dispatch": 2,
+          "findGap": 20,
+          "findPanel": 20,
+          "findThroughFrames": 11,
+          "firstProse": 62,
+          "layout": "deferred",
+          "openingGap": 38,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 20
+            },
+            "settled": {
+              "focus": 2,
+              "frame": 14
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 16
+            }
+          },
+          "ready": 114,
+          "scrollGap": 19,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "open"
+        },
+        {
+          "dispatch": 1,
+          "findGap": 17,
+          "findPanel": 17,
+          "findThroughFrames": 33,
+          "firstProse": 27,
+          "layout": "deferred",
+          "openingGap": 19,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 17
+            },
+            "settled": {
+              "focus": 2,
+              "frame": 14
+            },
+            "shortcut": {
+              "focus": 1,
+              "frame": 15
+            }
+          },
+          "ready": 77,
+          "scrollGap": 18,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 3,
+          "findGap": 6,
+          "findPanel": 5,
+          "findThroughFrames": 10,
+          "firstProse": 43,
+          "layout": "deferred",
+          "openingGap": 52,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 5
+            },
+            "settled": {
+              "focus": 3,
+              "frame": 15
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 17
+            }
+          },
+          "ready": 155,
+          "scrollGap": 19,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "open"
+        },
+        {
+          "dispatch": 3,
+          "findGap": 17,
+          "findPanel": 6,
+          "findThroughFrames": 30,
+          "firstProse": 31,
+          "layout": "deferred",
+          "openingGap": 53,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 6
+            },
+            "settled": {
+              "focus": 3,
+              "frame": 14
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 17
+            }
+          },
+          "ready": 144,
+          "scrollGap": 24,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 6,
+          "findGap": 16,
+          "findPanel": 10,
+          "findThroughFrames": 29,
+          "firstProse": 62,
+          "layout": "deferred",
+          "openingGap": 70,
+          "panels": {
+            "immediate": {
+              "focus": 2,
+              "frame": 10
+            },
+            "settled": {
+              "focus": 7,
+              "frame": 40
+            },
+            "shortcut": {
+              "focus": 3,
+              "frame": 17
+            }
+          },
+          "ready": 356,
+          "scrollGap": 38,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "open"
+        },
+        {
+          "dispatch": 5,
+          "findGap": 16,
+          "findPanel": 9,
+          "findThroughFrames": 33,
+          "firstProse": 61,
+          "layout": "deferred",
+          "openingGap": 69,
+          "panels": {
+            "immediate": {
+              "focus": 2,
+              "frame": 9
+            },
+            "settled": {
+              "focus": 10,
+              "frame": 41
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 17
+            }
+          },
+          "ready": 350,
+          "scrollGap": 40,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "reopen"
+        }
+      ]
+    },
+    {
+      "build": "source-1798041737",
+      "bundle": "app.sidelit.scorro-b",
+      "mode": "indexed",
+      "launchToDriverHome": 867.2117090000029,
+      "environment": {
+        "contentVisibility": true,
+        "height": 800,
+        "idle": false,
+        "intrinsicSize": true,
+        "nativeFind": true,
+        "overflowAnchor": true,
+        "scale": 2,
+        "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "width": 1180
+      },
+      "focus": {
+        "focusSamples": 72,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      },
+      "samples": [
+        {
+          "dispatch": 4,
+          "findGap": 21,
+          "findPanel": 21,
+          "findThroughFrames": 14,
+          "firstProse": 357,
+          "layout": "deferred",
+          "openingGap": 37,
+          "panels": {
+            "immediate": {
+              "focus": 2,
+              "frame": 21
+            },
+            "settled": {
+              "focus": 4,
+              "frame": 31
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 15
+            }
+          },
+          "ready": 423,
+          "scrollGap": 18,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "open"
+        },
+        {
+          "dispatch": 1,
+          "findGap": 19,
+          "findPanel": 19,
+          "findThroughFrames": 31,
+          "firstProse": 80,
+          "layout": "deferred",
+          "openingGap": 25,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 19
+            },
+            "settled": {
+              "focus": 4,
+              "frame": 24
+            },
+            "shortcut": {
+              "focus": 1,
+              "frame": 17
+            }
+          },
+          "ready": 113,
+          "scrollGap": 17,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 4,
+          "findGap": 12,
+          "findPanel": 4,
+          "findThroughFrames": 23,
+          "firstProse": 94,
+          "layout": "deferred",
+          "openingGap": 35,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 4
+            },
+            "settled": {
+              "focus": 5,
+              "frame": 31
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 17
+            }
+          },
+          "ready": 183,
+          "scrollGap": 19,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "open"
+        },
+        {
+          "dispatch": 4,
+          "findGap": 7,
+          "findPanel": 4,
+          "findThroughFrames": 10,
+          "firstProse": 90,
+          "layout": "deferred",
+          "openingGap": 39,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 4
+            },
+            "settled": {
+              "focus": 6,
+              "frame": 23
+            },
+            "shortcut": {
+              "focus": 2,
+              "frame": 17
+            }
+          },
+          "ready": 185,
+          "scrollGap": 22,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 5,
+          "findGap": 9,
+          "findPanel": 5,
+          "findThroughFrames": 13,
+          "firstProse": 100,
+          "layout": "deferred",
+          "openingGap": 65,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 5
+            },
+            "settled": {
+              "focus": 8,
+              "frame": 34
+            },
+            "shortcut": {
+              "focus": 3,
+              "frame": 17
+            }
+          },
+          "ready": 339,
+          "scrollGap": 45,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "open"
+        },
+        {
+          "dispatch": 5,
+          "findGap": 16,
+          "findPanel": 5,
+          "findThroughFrames": 28,
+          "firstProse": 110,
+          "layout": "deferred",
+          "openingGap": 66,
+          "panels": {
+            "immediate": {
+              "focus": 1,
+              "frame": 5
+            },
+            "settled": {
+              "focus": 7,
+              "frame": 33
+            },
+            "shortcut": {
+              "focus": 3,
+              "frame": 15
+            }
+          },
+          "ready": 343,
+          "scrollGap": 39,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "reopen"
+        }
+      ]
+    },
+    {
+      "build": "source-1798041737",
+      "bundle": "app.sidelit.scorro-b",
+      "mode": "native",
+      "launchToDriverHome": 820.0097080000006,
+      "environment": {
+        "contentVisibility": true,
+        "height": 800,
+        "idle": false,
+        "intrinsicSize": true,
+        "nativeFind": true,
+        "overflowAnchor": true,
+        "scale": 2,
+        "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "width": 1180
+      },
+      "focus": {
+        "focusSamples": 49,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      },
+      "samples": [
+        {
+          "dispatch": 17,
+          "findGap": 25,
+          "findPanel": null,
+          "findThroughFrames": 32,
+          "firstProse": 351,
+          "layout": "deferred",
+          "openingGap": 39,
+          "panels": {},
+          "ready": 413,
+          "scrollGap": 17,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "open"
+        },
+        {
+          "dispatch": 13,
+          "findGap": 20,
+          "findPanel": null,
+          "findThroughFrames": 28,
+          "firstProse": 84,
+          "layout": "deferred",
+          "openingGap": 22,
+          "panels": {},
+          "ready": 121,
+          "scrollGap": 18,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 70,
+          "findGap": 77,
+          "findPanel": null,
+          "findThroughFrames": 81,
+          "firstProse": 91,
+          "layout": "deferred",
+          "openingGap": 32,
+          "panels": {},
+          "ready": 176,
+          "scrollGap": 20,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "open"
+        },
+        {
+          "dispatch": 67,
+          "findGap": 73,
+          "findPanel": null,
+          "findThroughFrames": 83,
+          "firstProse": 91,
+          "layout": "deferred",
+          "openingGap": 30,
+          "panels": {},
+          "ready": 175,
+          "scrollGap": 18,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 211,
+          "findGap": 215,
+          "findPanel": null,
+          "findThroughFrames": 219,
+          "firstProse": 95,
+          "layout": "deferred",
+          "openingGap": 64,
+          "panels": {},
+          "ready": 335,
+          "scrollGap": 37,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "open"
+        },
+        {
+          "dispatch": 204,
+          "findGap": 208,
+          "findPanel": null,
+          "findThroughFrames": 212,
+          "firstProse": 99,
+          "layout": "deferred",
+          "openingGap": 66,
+          "panels": {},
+          "ready": 339,
+          "scrollGap": 28,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "reopen"
+        }
+      ]
+    },
+    {
+      "build": "source-1798042991",
+      "bundle": "app.sidelit.scorro-a",
+      "mode": "native",
+      "launchToDriverHome": 758.1921660000006,
+      "environment": {
+        "contentVisibility": true,
+        "height": 800,
+        "idle": false,
+        "intrinsicSize": true,
+        "nativeFind": true,
+        "overflowAnchor": true,
+        "scale": 2,
+        "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "width": 1180
+      },
+      "focus": {
+        "focusSamples": 44,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      },
+      "samples": [
+        {
+          "dispatch": 16,
+          "findGap": 25,
+          "findPanel": null,
+          "findThroughFrames": 34,
+          "firstProse": 51,
+          "layout": "deferred",
+          "openingGap": 45,
+          "panels": {},
+          "ready": 106,
+          "scrollGap": 19,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "open"
+        },
+        {
+          "dispatch": 15,
+          "findGap": 21,
+          "findPanel": null,
+          "findThroughFrames": 33,
+          "firstProse": 29,
+          "layout": "deferred",
+          "openingGap": 22,
+          "panels": {},
+          "ready": 78,
+          "scrollGap": 19,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 53,
+          "findGap": 60,
+          "findPanel": null,
+          "findThroughFrames": 73,
+          "firstProse": 37,
+          "layout": "deferred",
+          "openingGap": 47,
+          "panels": {},
+          "ready": 147,
+          "scrollGap": 20,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "open"
+        },
+        {
+          "dispatch": 52,
+          "findGap": 58,
+          "findPanel": null,
+          "findThroughFrames": 68,
+          "firstProse": 31,
+          "layout": "deferred",
+          "openingGap": 53,
+          "panels": {},
+          "ready": 145,
+          "scrollGap": 26,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 163,
+          "findGap": 178,
+          "findPanel": null,
+          "findThroughFrames": 186,
+          "firstProse": 50,
+          "layout": "deferred",
+          "openingGap": 69,
+          "panels": {},
+          "ready": 342,
+          "scrollGap": 31,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "open"
+        },
+        {
+          "dispatch": 155,
+          "findGap": 162,
+          "findPanel": null,
+          "findThroughFrames": 174,
+          "firstProse": 53,
+          "layout": "deferred",
+          "openingGap": 66,
+          "panels": {},
+          "ready": 346,
+          "scrollGap": 31,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "reopen"
+        }
+      ]
+    },
+    {
+      "build": "source-1798042991",
+      "bundle": "app.sidelit.scorro-a",
+      "mode": "native",
+      "launchToDriverHome": 903.9202080000024,
+      "environment": {
+        "contentVisibility": true,
+        "height": 800,
+        "idle": false,
+        "intrinsicSize": true,
+        "nativeFind": true,
+        "overflowAnchor": true,
+        "scale": 2,
+        "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "width": 1180
+      },
+      "focus": {
+        "focusSamples": 41,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      },
+      "samples": [
+        {
+          "dispatch": 16,
+          "findGap": 25,
+          "findPanel": null,
+          "findThroughFrames": 36,
+          "firstProse": 55,
+          "layout": "deferred",
+          "openingGap": 42,
+          "panels": {},
+          "ready": 110,
+          "scrollGap": 19,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "open"
+        },
+        {
+          "dispatch": 16,
+          "findGap": 23,
+          "findPanel": null,
+          "findThroughFrames": 34,
+          "firstProse": 34,
+          "layout": "deferred",
+          "openingGap": 26,
+          "panels": {},
+          "ready": 81,
+          "scrollGap": 18,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 55,
+          "findGap": 61,
+          "findPanel": null,
+          "findThroughFrames": 66,
+          "firstProse": 31,
+          "layout": "deferred",
+          "openingGap": 39,
+          "panels": {},
+          "ready": 145,
+          "scrollGap": 26,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "open"
+        },
+        {
+          "dispatch": 52,
+          "findGap": 59,
+          "findPanel": null,
+          "findThroughFrames": 59,
+          "firstProse": 36,
+          "layout": "deferred",
+          "openingGap": 49,
+          "panels": {},
+          "ready": 147,
+          "scrollGap": 19,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 163,
+          "findGap": 168,
+          "findPanel": null,
+          "findThroughFrames": 172,
+          "firstProse": 49,
+          "layout": "deferred",
+          "openingGap": 70,
+          "panels": {},
+          "ready": 342,
+          "scrollGap": 41,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "open"
+        },
+        {
+          "dispatch": 158,
+          "findGap": 165,
+          "findPanel": null,
+          "findThroughFrames": 176,
+          "firstProse": 54,
+          "layout": "deferred",
+          "openingGap": 69,
+          "panels": {},
+          "ready": 342,
+          "scrollGap": 39,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "reopen"
+        }
+      ]
+    },
+    {
+      "build": "source-1798041737",
+      "bundle": "app.sidelit.scorro-b",
+      "mode": "native",
+      "launchToDriverHome": 957.1155419999968,
+      "environment": {
+        "contentVisibility": true,
+        "height": 800,
+        "idle": false,
+        "intrinsicSize": true,
+        "nativeFind": true,
+        "overflowAnchor": true,
+        "scale": 2,
+        "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+        "width": 1180
+      },
+      "focus": {
+        "focusSamples": 46,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      },
+      "samples": [
+        {
+          "dispatch": 17,
+          "findGap": 27,
+          "findPanel": null,
+          "findThroughFrames": 36,
+          "firstProse": 348,
+          "layout": "deferred",
+          "openingGap": 36,
+          "panels": {},
+          "ready": 409,
+          "scrollGap": 21,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "open"
+        },
+        {
+          "dispatch": 14,
+          "findGap": 20,
+          "findPanel": null,
+          "findThroughFrames": 34,
+          "firstProse": 80,
+          "layout": "deferred",
+          "openingGap": 22,
+          "panels": {},
+          "ready": 126,
+          "scrollGap": 21,
+          "bytes": 171569,
+          "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 69,
+          "findGap": 76,
+          "findPanel": null,
+          "findThroughFrames": 90,
+          "firstProse": 92,
+          "layout": "deferred",
+          "openingGap": 39,
+          "panels": {},
+          "ready": 185,
+          "scrollGap": 24,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "open"
+        },
+        {
+          "dispatch": 67,
+          "findGap": 74,
+          "findPanel": null,
+          "findThroughFrames": 82,
+          "firstProse": 92,
+          "layout": "deferred",
+          "openingGap": 31,
+          "panels": {},
+          "ready": 178,
+          "scrollGap": 21,
+          "bytes": 900799,
+          "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+          "visit": "reopen"
+        },
+        {
+          "dispatch": 210,
+          "findGap": 217,
+          "findPanel": null,
+          "findThroughFrames": 223,
+          "firstProse": 106,
+          "layout": "deferred",
+          "openingGap": 68,
+          "panels": {},
+          "ready": 355,
+          "scrollGap": 41,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "open"
+        },
+        {
+          "dispatch": 204,
+          "findGap": 208,
+          "findPanel": null,
+          "findThroughFrames": 212,
+          "firstProse": 97,
+          "layout": "deferred",
+          "openingGap": 65,
+          "panels": {},
+          "ready": 335,
+          "scrollGap": 41,
+          "bytes": 2747713,
+          "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+          "visit": "reopen"
+        }
+      ]
+    }
+  ]
+}

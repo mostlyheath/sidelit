@@ -1,0 +1,160 @@
+[
+  {
+    "build": "source-1798041737",
+    "bundle": "app.sidelit.scorro-b",
+    "mode": "native",
+    "launchToDriverHome": 801.408334,
+    "environment": {
+      "contentVisibility": true,
+      "height": 800,
+      "idle": false,
+      "intrinsicSize": true,
+      "nativeFind": true,
+      "overflowAnchor": true,
+      "scale": 2,
+      "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "width": 1180
+    },
+    "focus": {
+      "focusSamples": 121,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "samples": [
+      {
+        "dispatch": 205,
+        "findGap": 213,
+        "findPanel": null,
+        "findThroughFrames": 218,
+        "firstProse": 366,
+        "layout": "deferred",
+        "openingGap": 62,
+        "panels": {},
+        "ready": 633,
+        "scrollGap": 34,
+        "search": 204,
+        "stats": {
+          "before": 517,
+          "checked": 13232,
+          "errors": 0,
+          "groups": 521,
+          "misses": 0,
+          "paragraphs": 8966,
+          "remaining": 0,
+          "widths": "3229750c990dd6e84fa94bf5d02bb33104e1bc050141ec933990e22e42b9fc93",
+          "wrong": 0
+        },
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "open"
+      },
+      {
+        "dispatch": 190,
+        "findGap": 197,
+        "findPanel": null,
+        "findThroughFrames": 200,
+        "firstProse": 94,
+        "layout": "deferred",
+        "openingGap": 69,
+        "panels": {},
+        "ready": 350,
+        "scrollGap": 35,
+        "search": 190,
+        "stats": {
+          "before": 515,
+          "checked": 13027,
+          "errors": 0,
+          "groups": 521,
+          "misses": 0,
+          "paragraphs": 8966,
+          "remaining": 0,
+          "widths": "3229750c990dd6e84fa94bf5d02bb33104e1bc050141ec933990e22e42b9fc93",
+          "wrong": 0
+        },
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "reopen"
+      }
+    ],
+    "variant": "geometry"
+  },
+  {
+    "build": "source-1798042461",
+    "bundle": "app.sidelit.scorro-a",
+    "mode": "native",
+    "launchToDriverHome": 878.5282500000022,
+    "environment": {
+      "contentVisibility": true,
+      "height": 800,
+      "idle": false,
+      "intrinsicSize": true,
+      "nativeFind": true,
+      "overflowAnchor": true,
+      "scale": 2,
+      "webkit": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "width": 1180
+    },
+    "focus": {
+      "focusSamples": 121,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "samples": [
+      {
+        "dispatch": 154,
+        "findGap": 167,
+        "findPanel": null,
+        "findThroughFrames": 177,
+        "firstProse": 100,
+        "layout": "deferred",
+        "openingGap": 73,
+        "panels": {},
+        "ready": 452,
+        "scrollGap": 30,
+        "search": 154,
+        "stats": {
+          "before": 517,
+          "checked": 13082,
+          "errors": 0,
+          "groups": 521,
+          "misses": 0,
+          "paragraphs": 8966,
+          "remaining": 0,
+          "widths": "a2fc80f44e9c0ad6bfc79ff051ce90d3201fbc694165d8f6aaa2a91c514f0ee2",
+          "wrong": 0
+        },
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "open"
+      },
+      {
+        "dispatch": 144,
+        "findGap": 155,
+        "findPanel": null,
+        "findThroughFrames": 163,
+        "firstProse": 67,
+        "layout": "deferred",
+        "openingGap": 66,
+        "panels": {},
+        "ready": 371,
+        "scrollGap": 31,
+        "search": 143,
+        "stats": {
+          "before": 515,
+          "checked": 13144,
+          "errors": 0,
+          "groups": 521,
+          "misses": 0,
+          "paragraphs": 8966,
+          "remaining": 0,
+          "widths": "f200e5f051d85c1d28b5f165b81ee4a94a23c3fc7990872ffdf8181d0d6c1688",
+          "wrong": 0
+        },
+        "bytes": 2747713,
+        "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+        "visit": "reopen"
+      }
+    ],
+    "variant": "geometry"
+  }
+]

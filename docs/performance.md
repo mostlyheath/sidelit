@@ -860,6 +860,23 @@ These compare two paths to the same reader. They exclude app startup, native dis
 
 To reproduce, run `pnpm build` and `pnpm exec vite preview --host 127.0.0.1 --port 5274 --strictPort`. In another terminal use `BROWSER_PORT=5274 pnpm bench:browser scorro-direct`. Make sure the production server is running first so the runner reuses it.
 
+### December 23 · Scorro ownership, handoff and native Find
+
+The [investigation and reproduction commands](../bench/engines/mac-representation.md) compare the verified Nightly source `ae310dd` with the compact worker model, earlier reader load, direct running-bundle handoff and bounded Mac layout. All three targets remain open. The physical Mac used background WKWebView, a 2.75 MB generated report and two 40-visit sessions per build.
+
+| Measure | Nightly control | Candidate | Goal |
+| --- | ---: | ---: | ---: |
+| [Simultaneous physical peaks](../bench/engines/results/representation/mac/extended.svg), MiB | 1,096 and 1,076 | 828 and 1,310 | <500 |
+| [Native Find](../bench/engines/results/representation/mac/extended.json), median / worst ms | 213 / 250 | 174 / 223 | <200 |
+| First readable paragraph, median / worst ms | 102 / 360 | 55 / 89 | <50 |
+| [Large report first in a fresh process](../bench/engines/results/representation/mac/stages.json), median ms to readable prose after Home | 372.5 | 69.5 | <50 |
+
+The candidate met the Find budget on 70 of 80 rapid visits and the prose budget on 11. Three of four additional searches after five seconds idle missed 200 ms. Median full readiness rose from 348 to 357.5 ms in the rapid workload. The [geometry test](../bench/engines/results/representation/mac/geometry.json) matched the control's fragment widths across all 8,966 paragraphs on both visits.
+
+In a [same-binary test](../bench/engines/mac-representation.md#does-preparing-lines-explain-the-memory-peaks), preparing some lines before Find reduced median native search from 212 to 170 ms but raised median readiness from 296.5 to 354 ms. The median time through an immediate open and search rose by 16 ms against the same candidate without this policy. Against Nightly the full candidate saved 35 ms in the 40-visit runs.
+
+The compact model reduced live JavaScriptCore snapshot bytes by 29% on Linux WebKit. Capturing the snapshot collected the closed model and groups. The [ownership and mixed-session results](../bench/engines/mac-representation.md#what-owns-a-report) show why smaller JS allocations alone cannot establish a physical memory bound.
+
 ### PDF reading
 
 The [PDF benchmark](../bench/pdf/README.md) exercises the shared viewer in the production playground. It uses a fresh Linux Chromium for every width, file, build and round. Timings start at file selection in an open app and end on a frame with the requested canvas and selectable text. Each cell below is a median of three sessions in milliseconds on December 20, 2026.

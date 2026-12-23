@@ -1,5 +1,12 @@
 # Verification
 
+## Scorro performance investigation (2026-12-23)
+
+- Compared isolated desktop-test builds against `ae310dd`. The [results and raw data](bench/engines/mac-representation.md) separate background WKWebView, Linux browser engines and the embedded reader. All three performance targets remain open.
+- On the M2 Pro, both release-mode handoff tests passed. The packaged editor smoke test passed through save, conflict and crash recovery with the disposable profile set to editor-first. The default reading Home lacks the editor welcome tile the script expects. Use a resolved absolute binary path for the process identity check after the simulated crash. Restored the reading default before the reader trials.
+- Linux passed type checking, production build, 1,395 frontend tests (five skipped), 179 Chromium Scorro tests, 81 additional opening, reading and safety tests, and the focused Mac layout cases. Chromium exercised the macOS, Linux and Windows build flags. All nine WebKit interaction tests passed on rerun after a timeout selecting the second paragraph. The independently packed engine passed both production and development consumer smoke tests.
+- Rust formatting and locked desktop checks passed. The locked desktop test rerun with two threads passed 410 tests plus four manifest tests, with five ignored. The first run had a Rex startup failure. The Mac benchmark and isolated-app Python tests passed. No installed app, release or updater was changed.
+
 ## Sidelit 1.1.0 release candidate (2026-12-21)
 
 - The [installed Nightly trials](docs/reading-trial.md) led to ordinary remote Markdown opening in Reading View, closing the document in one step, transferring original PDFs and enabling continuous scrolling by default.
