@@ -1,0 +1,78 @@
+[
+  {
+    "mode": "indexed",
+    "build": "e84a0e6-1797995088",
+    "focus": {
+      "focusSamples": 75,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "sampleCount": 76,
+    "maxGapMs": 282,
+    "timeMs": 10800,
+    "componentsBytes": {
+      "sidelit": 83445008,
+      "com.apple.WebKit.GPU": 33686608,
+      "com.apple.WebKit.WebContent": 515081440,
+      "com.apple.WebKit.Networking": 6275552
+    },
+    "peakBytes": 638488608
+  },
+  {
+    "mode": "indexed",
+    "build": "e84a0e6-1797997577",
+    "focus": {
+      "focusSamples": 75,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "sampleCount": 75,
+    "maxGapMs": 282,
+    "timeMs": 10343,
+    "componentsBytes": {
+      "sidelit": 79660280,
+      "com.apple.WebKit.GPU": 32867408,
+      "com.apple.WebKit.WebContent": 449873048,
+      "com.apple.WebKit.Networking": 5865952
+    },
+    "peakBytes": 568266688
+  },
+  {
+    "mode": "native",
+    "build": "e84a0e6-1797997577",
+    "focus": {
+      "focusSamples": 52,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "sampleCount": 54,
+    "maxGapMs": 262,
+    "timeMs": 7217,
+    "componentsBytes": {
+      "sidelit": 80381152,
+      "com.apple.WebKit.GPU": 34931840,
+      "com.apple.WebKit.WebContent": 530482376,
+      "com.apple.WebKit.Networking": 6341064
+    },
+    "peakBytes": 652136432
+  },
+  {
+    "mode": "native",
+    "build": "e84a0e6-1797995088",
+    "focus": {
+      "focusSamples": 52,
+      "focusStolen": 0,
+      "visibleWindows": 0
+    },
+    "sampleCount": 54,
+    "maxGapMs": 268,
+    "timeMs": 7469,
+    "componentsBytes": {
+      "sidelit": 85722312,
+      "com.apple.WebKit.GPU": 34669672,
+      "com.apple.WebKit.WebContent": 553092392,
+      "com.apple.WebKit.Networking": 6013432
+    },
+    "peakBytes": 679497808
+  }
+]

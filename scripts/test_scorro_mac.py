@@ -44,3 +44,31 @@ class BenchmarkBundleTest(unittest.TestCase):
                 identify(self.binary)
         run.return_value.stdout = json.dumps({'build': {'desktopTest': True, 'buildId': 'candidate'}})
         self.assertEqual(identify(self.binary), 'candidate')
+
+
+memory = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-footprint.py'))
+
+
+class FootprintTest(unittest.TestCase):
+    def test_preparation_runs_outside_the_native_find_clock(self):
+        source = memory['probe']('read80')
+        self.assertLess(source.index('await checkpoint("reading")'), source.index('findStart = performance.now()'))
+        self.assertEqual(source.count('window.find(query)'), 1)
+        self.assertTrue(source.endswith(driver['PROBE'].split('findStart = performance.now()', 1)[1]
+                                       .replace('return { firstProse,', 'return { profile, firstProse,')))
+
+    def test_median_of_sums_requires_all_three_complete_readings(self):
+        rows = [[1, 2, 2, 1, 1], [2, 5, 1, 1, 1], [3, 1, 8, 1, 1]]
+        self.assertEqual(memory['footprint'](rows) * 2**20, 8)
+        self.assertEqual(memory['footprint'](rows, 2) * 2**20, 2)
+        with self.assertRaises(ValueError):
+            memory['footprint'](rows[:-1])
+        rows[0][3] = 0
+        with self.assertRaises(ValueError):
+            memory['footprint'](rows)
+
+    def test_summary_rejects_truncated_sessions(self):
+        with self.assertRaises(ValueError):
+            memory['summary'](dict(complete=False))
+        with self.assertRaises(ValueError):
+            memory['summary'](dict(complete=True, order=['churn0'], runs=[]))
