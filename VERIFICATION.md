@@ -1,5 +1,12 @@
 # Verification
 
+## Scorro local open and native Find follow-up (2026-12-23)
+
+- The [physical Mac results](bench/engines/mac-pressure.md) compare incremental builds with `f9790f5`. The [ownership probe](bench/engines/collection.mjs) separately observed Linux WebKit with and without Heap notifications. The graph probe still found all five live targets and saw all five disappear during a post-Close snapshot.
+- The M2 Pro passed the release-mode snapshot digest and UTF-8 response tests. [Packaged byte checks](bench/engines/results/pressure/snapshot.json) covered JSON, binary and postMessage, including verification of the reader revision after reopening. Both geometry runs matched on 8,966 paragraphs. The preloading prototype passed the isolated packaged editor smoke suite with editor-first temporarily selected, including conflict and crash recovery. The final low-memory guard has a separate [browser test](browser/scorro-direct.spec.ts).
+- Linux passed type checking, production build, 1,397 frontend tests with five skipped, 56 Chromium open, save, reader, layout and wrapping tests, and the Home test under a Linux build target. The first 56-test run was interrupted after 53 results and the complete rerun passed. All 29 Mac driver tests passed.
+- Both Rust formatting checks and the locked desktop check passed. Desktop tests passed 412 plus four manifest tests, five ignored. The shared file module also passed the host's locked Clippy check and 119 unit and 67 integration tests.
+
 ## Scorro performance investigation (2026-12-23)
 
 - Compared isolated desktop-test builds against `ae310dd`. The [results and raw data](bench/engines/mac-representation.md) separate background WKWebView, Linux browser engines and the embedded reader. All three performance targets remain open.

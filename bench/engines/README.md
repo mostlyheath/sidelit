@@ -23,6 +23,8 @@ The indexed clock starts at the reader API call. App keyboard dispatch and the i
 
 ## Ownership and opening stages
 
+The [follow-up on physical pressure and latency](mac-pressure.md) records ten-visit collection traces without heap snapshots, optional graph capture, the worker reuse control, file transport diagnostics and the 40- and 100-visit Mac comparisons. Keep build IDs with the raw files because the experiments reuse disposable bundle identifiers.
+
 The [December 23 investigation](mac-representation.md) includes the Linux inspector runs, minimal native search control and large-first Mac diagnostics. It links the raw paired, geometry, lifetime and matched-return samples and gives commands to rerun them. Use the Linux probe for JavaScript ownership and the Mac process family for physical memory.
 
 ## First observations
