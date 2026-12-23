@@ -1,6 +1,7 @@
 // Recovery on by default (SID-30). `page.reload()` stands for the app being killed and started again: the mock keeps
 // what recovery.rs would have on disk, and nothing in the page survives.
 import { BASE, PLAN, dragSelect, editor, expect, modeButton, test, typeAtEnd } from "./fixtures";
+import type { CheckpointInput } from "../src/api";
 import type { Page } from "@playwright/test";
 
 const composer = (page: Page) => page.getByRole("region", { name: "Sidelit request" });
@@ -63,8 +64,9 @@ test.describe("a copy that never chose", () => {
     // Wait for a checkpoint that holds both, as the 500 ms writer would have written before a crash.
     await expect.poll(async () => {
       const calls = await mock.calls("save_session");
-      const last = calls.at(-1)?.args.session as { documents: { text: string }[]; unsent?: { kind: string; message: { instruction: string } } } | undefined;
-      return !!last?.documents[0]?.text.includes("Draft line.") && last.unsent?.message.instruction === "Make this one sent";
+      const last = calls.at(-1)?.args.session as CheckpointInput | undefined;
+      return typeof last?.documents[0]?.text === "string" && last.documents[0].text.includes("Draft line.") &&
+        last.unsent?.message.instruction === "Make this one sent";
     }).toBe(true);
 
     await page.reload();

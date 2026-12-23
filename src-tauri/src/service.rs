@@ -1209,8 +1209,9 @@ pub async fn save_session(
     app: AppHandle,
     state: State<'_, Service>,
     recovery: State<'_, Recovery>,
-    mut session: Session,
+    session: Session<crate::recovery::DraftInput>,
 ) -> Result<()> {
+    let mut session = session.expand();
     // A request that fails its checks must not cost the drafts their checkpoint.
     session.drop_invalid_unsent();
     state.0.lock().unwrap().validate_session(&session)?;

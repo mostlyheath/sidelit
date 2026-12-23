@@ -1,7 +1,7 @@
 // A fake Tauri backend for the browser suite. `installMock` runs in the page before the app loads
 // (Playwright serializes it with `addInitScript`), so it must not use anything from this module's scope.
 // It records every command the app invokes, with its arguments and result.
-import type { AgentAnswer, AgentSetup, AgentTarget, ClaudeHook, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, SystemFonts, WaitingEntry } from "../src/api";
+import type { CheckpointInput, AgentAnswer, AgentSetup, AgentTarget, ClaudeHook, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, SystemFonts, WaitingEntry } from "../src/api";
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
 import type { Place } from "../src/reading";
@@ -440,9 +440,14 @@ export function installMock(cfg: MockConfig) {
       writeRecovery({ folder: true, record: enabled ? { enabled: true, savedAt: Date.now(), session: now.record?.session ?? null } : null });
       return { ...recoveryStatus(), byDefault: false };
     },
-    save_session: ({ session }: { session: Session }) => {
+    save_session: ({ session }: { session: CheckpointInput }) => {
       if (!recoveryStatus().enabled) throw "Recovery is turned off";
-      writeRecovery({ folder: true, record: { enabled: true, savedAt: Date.now(), session } });
+      const documents = session.documents.map(doc => {
+        if (typeof doc.text === "string") return { ...doc, text: doc.text };
+        if (doc.text.from !== "disk-v1" || Object.keys(doc.text).length !== 1) throw "Invalid recovery draft";
+        return { ...doc, text: doc.disk.text };
+      });
+      writeRecovery({ folder: true, record: { enabled: true, savedAt: Date.now(), session: { ...session, documents } } });
       return null;
     },
     restore_session: () => readRecovery().record?.session ?? null,

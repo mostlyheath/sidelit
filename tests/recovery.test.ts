@@ -1,11 +1,26 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecoveryWriter, checkpointUnsent, sessionSnapshot } from "../src/recovery";
 import { Documents } from "../src/documents";
-import type { SavedUnsent, Session } from "../src/api";
+import { api, type SavedUnsent, type Session } from "../src/api";
+import { invoke } from "@tauri-apps/api/core";
 import { feedbackSelection, sourceSelection, type FeedbackMessage } from "../src/inspection";
 
 const session = (text: string): Session => ({ documents: [{ path: "/a.md", text, disk: { text: "base", hash: "base" }, mode: "source" }], workspace: "/", active: "/a.md" });
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 afterEach(() => vi.useRealTimers());
+
+it("shares only exact draft and baseline matches inside one checkpoint", async () => {
+  const snapshot = session("base");
+  const original = snapshot.documents[0];
+  const dirty = ["", "base\n", "base\r\n", "disk-v1", '{"from":"disk-v1"}', "baſe"];
+  for (const [i, text] of dirty.entries()) snapshot.documents.push({ ...original, path: `/${i}.md`, text });
+  const before = structuredClone(snapshot);
+  await api.storeSession(snapshot);
+  expect(invoke).toHaveBeenCalledWith("save_session", { session: {
+    ...before, documents: [{ ...original, text: { from: "disk-v1" } }, ...before.documents.slice(1)],
+  } });
+  expect(snapshot).toEqual(before);
+});
 
 it("checkpoints continuous input and serializes writes", async () => {
   vi.useFakeTimers();
