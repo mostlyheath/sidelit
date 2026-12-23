@@ -177,10 +177,10 @@
 .sc-source-only button:first-child { color: var(--sc-link); text-decoration: underline; }
 
 /* WKWebView lays out skipped content synchronously for Find. Prepare at
-   most 200 groups during drawing. Keep the same groups laid out after a
+   most 256 groups during drawing. Keep the same groups laid out after a
    visit so restoring pretty wrapping cannot leave stale line breaks. */
 @media screen and (min-width: 760px) and (pointer: fine) {
-  .reading-document .scorro-page.sc-long.sc-partial-layout > .sc-batch:nth-child(3n):nth-child(-n+600) {
+  .reading-document .scorro-page.sc-long.sc-partial-layout > .sc-batch:nth-child(even):nth-child(-n+512) {
     content-visibility: visible;
     contain: content;
     overflow-clip-margin: 1em;

@@ -44,10 +44,10 @@ test.describe("Mac partial layout", () => {
       await mock.queue([{ path: PLAN, directory: false, chosen: true, source: false, stops: [], append: false }]);
       const article = page.locator('.reading-document .scorro-reader[data-state="ready"] .scorro-page');
       await expect(article).toBeVisible();
-      const prepared = article.locator(":scope > .sc-batch.sc-unread:nth-child(3n)").nth(4);
+      const prepared = article.locator(":scope > .sc-batch.sc-unread:nth-child(even)").nth(4);
       if (memory === 8 && mac) {
         await expect(prepared).toHaveCSS("content-visibility", "visible");
-        await expect(article.locator(":scope > .sc-batch.sc-unread:nth-child(3n+1)").nth(4))
+        await expect(article.locator(":scope > .sc-batch.sc-unread:nth-child(odd)").nth(4))
           .toHaveCSS("content-visibility", "auto");
         // Keep the original group after promotion removes sc-unread.
         const group = await prepared.elementHandle();
@@ -81,7 +81,7 @@ for (const [kind, text] of [
       });
       await mock.queue([{ path: PLAN, directory: false, chosen: true, source: false, stops: [], append: false }]);
       const article = page.locator('.reading-document .scorro-reader[data-state="ready"] .scorro-page');
-      await expect(article.locator(":scope > .sc-batch.sc-unread:nth-child(3n)").nth(4))
+      await expect(article.locator(":scope > .sc-batch.sc-unread:nth-child(even)").nth(4))
         .toHaveCSS("content-visibility", "auto");
       await expect(article).not.toHaveClass(/sc-partial-layout/);
       expect(await mock.documentWrites()).toEqual([]);
