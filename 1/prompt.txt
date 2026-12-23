@@ -1,0 +1,11 @@
+continuous scrolling for PDFs is not the default, nor does it work when i press the 3-dot menu button and click continuous scrolling. please fix
+
+---
+
+> What happens when you try to scroll past the first page? I’m checking the menu and page movement separately.
+
+Scrolling stops at the page edge
+
+---
+
+ok push please. dont' cut a new nightly yet. i'm working in another thread on some things.

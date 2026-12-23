@@ -3,12 +3,15 @@
   "checkpoint_id": "01MAGJWQHBZZERDSC28SDRH1D8",
   "strategy": "manual-commit",
   "branch": "main",
-  "checkpoints_count": 1,
+  "checkpoints_count": 2,
   "files_touched": [
+    "bench/engines/mac-footprint.py",
     "bench/engines/mac-trial.py",
     "bench/engines/mac-wrapping.md",
     "bench/engines/mac-wrapping.py",
-    "scripts/scorro-mac.py"
+    "docs/architecture.md",
+    "scripts/scorro-mac.py",
+    "scripts/test_scorro_mac.py"
   ],
   "sessions": [
     {
@@ -17,24 +20,31 @@
       "compact_transcript": "/0/transcript.jsonl",
       "content_hash": "/0/content_hash.txt",
       "prompt": "/0/prompt.txt"
+    },
+    {
+      "metadata": "/1/metadata.json",
+      "transcript": "/1/full.jsonl",
+      "compact_transcript": "/1/transcript.jsonl",
+      "content_hash": "/1/content_hash.txt",
+      "prompt": "/1/prompt.txt"
     }
   ],
   "token_usage": {
-    "input_tokens": 12669,
+    "input_tokens": 12826,
     "cache_creation_tokens": 0,
-    "cache_read_tokens": 2007971,
-    "output_tokens": 4558,
-    "api_call_count": 18
+    "cache_read_tokens": 2160370,
+    "output_tokens": 4739,
+    "api_call_count": 19
   },
   "redaction": {
-    "replacements": 64,
+    "replacements": 80,
     "layers": {
       "betterleaks": 6,
       "connection_string": 0,
       "credential_key": 0,
       "credential_value": 2,
       "credentialed_uri": 0,
-      "entropy": 61,
+      "entropy": 77,
       "key_context": 0,
       "provider_token": 1,
       "shell_stdin": 0
