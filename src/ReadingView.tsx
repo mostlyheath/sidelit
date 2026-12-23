@@ -13,7 +13,12 @@ import { useReadingTime, type Reading } from "./reading";
 import { dirty, type Document } from "./documents";
 
 const loadReader = () => import("./scorro/Reader").then(({ ConfiguredReader }) => ({ default: ConfiguredReader }));
-const Reader = lazy(loadReader);
+const FallbackReader = lazy(loadReader);
+let loaded: typeof import("./scorro/Reader").ConfiguredReader | undefined;
+
+export function prepareReadingView() {
+  if (!loaded) void loadReader().then(module => { loaded = module.default; }, () => {});
+}
 
 // Read and Scorro share one DOM Selection. Remember the original endpoints, including direction.
 // Edit and Source own their selections and must not receive a programmatic selection change.
@@ -57,7 +62,7 @@ export default function ReadingView({ doc, title, file, reading, direct, target,
   const clipboard = isClipboard(doc.path);
   const machine = machineOf(doc.path);
   const history = useMemo(() => clipboard ? undefined : reading.scorro(doc.path), [clipboard, reading, doc.path]);
-  const [open, setOpen] = useState(false);
+  const [Reader, setReader] = useState<typeof FallbackReader | typeof loaded>(undefined);
   const { status, memory, reason } = useSyncExternalStore(file.subscribe, file.snapshot);
   const [confirmDiscard, setConfirmDiscard] = useState<number>();
   // Revision numbers restart on tab open. Only a saved snapshot can share a
@@ -117,9 +122,12 @@ export default function ReadingView({ doc, title, file, reading, direct, target,
     element?.showModal();
     // Fetch the parser in parallel with the lazy reader and its styles.
     prepareParser();
-    void loadReader().catch(() => {});
     // On a warm open the cached reader would otherwise try to focus its pane while the dialog is hidden.
-    setOpen(true);
+    if (loaded) setReader(() => loaded);
+    else void loadReader().then(module => {
+      loaded = module.default;
+      if (mounted.current) setReader(() => module.default);
+    }, () => { if (mounted.current) setReader(() => FallbackReader); });
     return () => { mounted.current = false; reading.rememberReader(); element?.close(); };
   }, [reading]);
 
@@ -130,9 +138,9 @@ export default function ReadingView({ doc, title, file, reading, direct, target,
     <div className="scorro-preview-body">
       <Contained name="Reading view" note="You can open Source from the View menu." resetKey={input.revision}>
         <Suspense fallback={opening}>
-          {open && (memory ? <Reader library={memory.temporary ? undefined : library} onReady={setReady} history={history} memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
+          {Reader && memory ? <Reader library={memory.temporary ? undefined : library} onReady={setReady} history={history} memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
             title={title} detail={machine ? "on " + machine + " · read only" : dirty(doc) && !changed ? "Unsaved draft" : undefined}
-            preferences={preferences} destination={target} workspace={workspace} onClose={workspace ? undefined : close} onLink={onLink} loadImage={clipboard ? undefined : loadImage} /> : opening)}
+            preferences={preferences} destination={target} workspace={workspace} onClose={workspace ? undefined : close} onLink={onLink} loadImage={clipboard ? undefined : loadImage} /> : opening}
         </Suspense>
       </Contained>
     </div>

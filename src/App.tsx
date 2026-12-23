@@ -63,7 +63,7 @@ import { checkDraft } from "./markdown-blocks";
 import Contained from "./Contained";
 import { annotations, type AnnotationFile } from "./annotations";
 import { useReadingPreferences, papers } from "./scorro/Appearance";
-import ReadingView, { rememberReadSelection } from "./ReadingView";
+import ReadingView, { prepareReadingView, rememberReadSelection } from "./ReadingView";
 import DiagramView from "./DiagramView";
 import { copyDiagnostics } from "./diagnostics";
 import { hold, messageTexts, requestTexts } from "./held";
@@ -946,6 +946,7 @@ export default function App() {
       if (!machines.snapshot().states[machineOf(file.path)!]) void api.remoteStatus().then((all) => all.forEach(applyStatus)).catch(() => {});
       await api.remoteWatch(file.path, (known ?? documents.get(file.path))?.disk.hash).catch(report);
     } else {
+      if (preferReader && !source && openScorroRef.current && formatForPath(path) === "markdown") prepareReadingView();
       const file = await api.open(path);
       show(file);
       if (!workspaceRef.current) await root(file.parent);

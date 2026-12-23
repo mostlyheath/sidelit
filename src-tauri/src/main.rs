@@ -30,6 +30,8 @@ mod recovery;
 mod remote;
 mod requests;
 mod review;
+#[cfg(any(test, target_os = "macos"))]
+mod running_mac;
 mod search;
 mod service;
 mod setup;
@@ -367,23 +369,36 @@ fn main() {
             .prefix("sidelit-handoff-")
             .tempfile()
             .expect("create handoff receipt");
-        // Start the real bundle even when the CLI was reached through a PATH symlink.
-        let child = env::current_exe()
-            .and_then(fs::canonicalize)
-            .and_then(|executable| {
-                Command::new(executable)
-                    .args(&args)
-                    .arg(ACK_FLAG)
-                    .arg(ack.path())
-                    .env("SIDELIT_GUI", "1")
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
-            });
-        if let Err(error) = child {
-            eprintln!("sidelit: {error}");
-            std::process::exit(1);
+        #[cfg(target_os = "macos")]
+        let sent = !args.is_empty()
+            && match running_mac::send(&args, &cwd, ack.path()) {
+                Ok(sent) => sent,
+                Err(_) => {
+                    eprintln!("sidelit: application handoff failed");
+                    std::process::exit(1);
+                }
+            };
+        #[cfg(not(target_os = "macos"))]
+        let sent = false;
+        if !sent {
+            // Start the real bundle even when the CLI was reached through a PATH symlink.
+            let child = env::current_exe()
+                .and_then(fs::canonicalize)
+                .and_then(|executable| {
+                    Command::new(executable)
+                        .args(&args)
+                        .arg(ACK_FLAG)
+                        .arg(ack.path())
+                        .env("SIDELIT_GUI", "1")
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn()
+                });
+            if let Err(error) = child {
+                eprintln!("sidelit: {error}");
+                std::process::exit(1);
+            }
         }
         let start = Instant::now();
         loop {
