@@ -52,11 +52,15 @@ function checkSelectionStyle(page: HTMLElement) {
     page.classList.remove("sc-inherit-selection");
 }
 
-function desktopLayout(view: HTMLElement) {
+function desktopPane(view: HTMLElement) {
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-  return typeof requestIdleCallback === "function" && !document.hidden &&
+  return !document.hidden &&
     (memory === undefined || memory > 4) && matchMedia("(min-width: 760px) and (pointer: fine)").matches &&
     view.clientWidth >= 560;
+}
+
+function desktopLayout(view: HTMLElement) {
+  return typeof requestIdleCallback === "function" && desktopPane(view);
 }
 
 // Large reports opened in quick succession can otherwise leave several
@@ -293,6 +297,38 @@ function atLine(blocks: HTMLCollection, line: number) {
   return blocks[Math.min(start, blocks.length - 1)] as HTMLElement;
 }
 
+// WebKit lays out even skipped groups for native Find. Use ordinary wrapping
+// for their estimates, then keep the final line breaks once approached.
+function watchWrapping(page: HTMLElement, view: HTMLElement, signal: AbortSignal) {
+  function promote() {
+    if (!page.childElementCount || signal.aborted) return;
+    const box = view.getBoundingClientRect();
+    let row: Element | null = atLine(page.children, box.top - box.height);
+    const nearby: Element[] = [];
+    while (row && row.getBoundingClientRect().top < box.bottom + box.height) {
+      if (row.classList.contains("sc-unread")) nearby.push(row);
+      row = row.nextElementSibling;
+    }
+    for (const group of nearby) group.classList.remove("sc-unread");
+  }
+  // A scrollbar jump can arrive before the next intersection notification.
+  view.addEventListener("scroll", promote, { signal, passive: true });
+  // A :focus-within selector on ancestors of prose makes WebKit reconsider
+  // the entire article when focus moves to the Find field.
+  page.addEventListener("focusin", event => {
+    if (event.target instanceof Element) event.target.closest(".sc-batch")?.classList.remove("sc-unread");
+  }, { signal });
+  const observer = new IntersectionObserver(entries => {
+    if (signal.aborted) return;
+    for (const entry of entries) if (entry.isIntersecting) {
+      entry.target.classList.remove("sc-unread");
+      observer.unobserve(entry.target);
+    }
+  }, { root: view, rootMargin: "100% 0px" });
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  return observer;
+}
+
 /** Relative to the first block at eye level. A block can span several screens. */
 export function place(view: HTMLElement, page: HTMLElement): Place {
   if (view.scrollTop < 1 || !page.childElementCount) return { block: 0, fraction: 0 };
@@ -323,7 +359,11 @@ export function prepareDestination(page: HTMLElement, block: number) {
 function markArrival(page: HTMLElement, block: number) {
   const blocks = blocksOf(page);
   for (let i = Math.max(0, block - 24); i <= block && i < blocks.length; i++) {
-    if (blocks[i]) (blocks[i].closest(".sc-batch") ?? blocks[i]).classList.add("sc-arrival");
+    if (blocks[i]) {
+      const row = blocks[i].closest(".sc-batch") ?? blocks[i];
+      row.classList.remove("sc-unread");
+      row.classList.add("sc-arrival");
+    }
   }
 }
 
@@ -491,6 +531,9 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     const navigable = bounded && !doc.root.children.some(block => block.type === "table" &&
       block.children.reduce((cells, row) => cells + row.children.length, 0) > 128);
     const deferred = batches && !eagerGroups;
+    const wrapping = deferred && typeof requestIdleCallback !== "function" &&
+      typeof IntersectionObserver === "function" && desktopPane(view) && CSS.supports("text-wrap", "pretty")
+      ? watchWrapping(page, view, signal) : undefined;
     const idle = desktop ? idleLayout(page, doc, signal, eagerGroups) : undefined;
     const eagerMath = !deferred && doc.input.text.includes("$");
     const renderer = createRenderer(doc, {
@@ -568,7 +611,8 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
             // the block cap. Leave room for one more indivisible block.
             if (eagerGroups) splitAt = doc.root.children[index - 1].position!.start.offset! + eagerReadLimit - eagerBlockLimit;
             group = document.createElement("div");
-            group.className = "sc-batch";
+            group.className = wrapping ? "sc-batch sc-unread" : "sc-batch";
+            wrapping?.observe(group);
             fragment.append(group);
             idle?.groups.push(group);
             topLevel++;
@@ -651,7 +695,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
   }
   // Keep unbounded parsing in the worker. A verified short opening can
   // paint in the first frame while the worker starts on the full input.
-  const prefix = input.text.length > 32768 && input.text.length <= SCORRO_LIMIT && desktopLayout(view)
+  const prefix = input.text.length > 32768 && input.text.length <= SCORRO_LIMIT && desktopPane(view)
     ? prosePreview(input.text) : undefined;
   if (prefix) {
     const source = snapshot(input);

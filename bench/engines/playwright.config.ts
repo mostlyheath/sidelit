@@ -7,7 +7,7 @@ const servers = Array.isArray(base.webServer) ? base.webServer : [base.webServer
 export default defineConfig({
   ...base,
   testDir: "../../browser",
-  testMatch: /scorro-(mac-probe|paragraph)\.spec\.ts$/,
+  testMatch: /scorro-(mac-probe|paragraph|wrapping)\.spec\.ts$/,
   outputDir: "../../test-results/scorro-webkit",
   webServer: servers.map(server => ({ ...server, cwd: process.cwd() })),
   timeout: 90_000,

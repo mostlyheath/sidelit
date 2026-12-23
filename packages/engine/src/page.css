@@ -95,6 +95,9 @@
 .scorro-page :is(h4,h5,h6) { font: 600 1em/1.4 var(--sc-sans); letter-spacing: 0; }
 .scorro-page > :first-child { margin-top: 0; }
 .scorro-page p { margin: 0 0 var(--sc-gap, .89em); text-align: var(--sc-align, start); text-wrap: pretty; }
+@media screen {
+  .scorro-page > .sc-unread p { text-wrap: wrap; }
+}
 .scorro-page strong { font-weight: 600; }
 .scorro-page :is(ol, ul) { padding-inline-start: 1.5em; margin: 0 0 1em; }
 .scorro-page li { margin: .22em 0; }
