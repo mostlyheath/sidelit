@@ -3,10 +3,14 @@
   "checkpoint_id": "01MAHS96JG55W7F7AXXBT1X94G",
   "strategy": "manual-commit",
   "branch": "main",
-  "checkpoints_count": 1,
+  "checkpoints_count": 3,
   "files_touched": [
+    "bench/engines/README.md",
     "bench/engines/mac-lifetime.py",
+    "bench/engines/mac-owners.md",
     "bench/engines/mac-owners.py",
+    "bench/engines/results/mac-owners/matched.json",
+    "docs/performance.md",
     "scripts/test_scorro_mac.py"
   ],
   "sessions": [
@@ -16,14 +20,21 @@
       "compact_transcript": "/0/transcript.jsonl",
       "content_hash": "/0/content_hash.txt",
       "prompt": "/0/prompt.txt"
+    },
+    {
+      "metadata": "/1/metadata.json",
+      "transcript": "/1/full.jsonl",
+      "compact_transcript": "/1/transcript.jsonl",
+      "content_hash": "/1/content_hash.txt",
+      "prompt": "/1/prompt.txt"
     }
   ],
   "token_usage": {
-    "input_tokens": 201329,
+    "input_tokens": 263263,
     "cache_creation_tokens": 0,
-    "cache_read_tokens": 14682475,
-    "output_tokens": 25929,
-    "api_call_count": 83
+    "cache_read_tokens": 15029291,
+    "output_tokens": 34312,
+    "api_call_count": 95
   },
   "redaction": {
     "replacements": 64,

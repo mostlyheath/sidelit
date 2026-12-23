@@ -1,0 +1,53 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAHS96JG55W7F7AXXBT1X94G",
+  "session_id": "ade99ea8-9df5-4924-9c77-33bf5e9e40f5",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-23T15:46:00.752572144Z",
+  "branch": "main",
+  "checkpoints_count": 2,
+  "save_step_count": 2,
+  "files_touched": [
+    "bench/engines/README.md",
+    "bench/engines/mac-lifetime.py",
+    "bench/engines/mac-owners.md",
+    "bench/engines/results/mac-owners/matched.json",
+    "docs/performance.md",
+    "scripts/test_scorro_mac.py"
+  ],
+  "agent": "Pi",
+  "model": "glm-5.4",
+  "turn_id": "5ef7768c5d56",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 61934,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 346816,
+    "output_tokens": 8383,
+    "api_call_count": 12
+  },
+  "session_token_usage": {
+    "input_tokens": 61934,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 346816,
+    "output_tokens": 8383,
+    "api_call_count": 12
+  },
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 2
+  }
+}

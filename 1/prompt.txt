@@ -1,0 +1,7 @@
+the skill used to interact with sidelit has been updated several times. I need it to be updated on arthur, marvin, and give me the updated skill.md so i can update it on zaphod
+
+---
+
+Your earlier AskUserQuestion tool call has finished. Its result:
+
+{"questions":[{"question":"marvin has host 0.12.4 (installed Dec 8) with the old 21 KB skill. The skill is bundled in the host binary, so the only clean way to update it is to update the host with its install script, which also runs setup (skill + Pi extension). No Sidelit app is connected to marvin now, so no restart is disruptive. Which host release do I install on marvin?","header":"marvin host","options":[{"label":"Stable v1.1.0 (Recommended)","description":"releases/latest. Its bundled skill is byte-identical to skills/sidelit/SKILL.md at main (hash afc938e8). Verified by tag diff."},{"label":"Nightly","description":"1.1.1-nightly.20261222 from the nightly install script. Same skill text; newer host code."},{"label":"Do not update marvin","description":"Leave marvin on 0.12.4. Its skill stays the old one."}],"multiSelect":false}],"answers":{"marvin has host 0.12.4 (installed Dec 8) with the old 21 KB skill. The skill is bundled in the host binary, so the only clean way to update it is to update the host with its install script, which also runs setup (skill + Pi extension). No Sidelit app is connected to marvin now, so no restart is disruptive. Which host release do I install on marvin?":"Stable v1.1.0 (Recommended)"}}
