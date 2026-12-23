@@ -115,7 +115,7 @@ describe('Notes layout and sessions', () => {
     const css = readFileSync('src/style.css', 'utf8');
     expect(css).toMatch(/\.review-note-actions \{[^}]*grid-column: 2[^}]*opacity: 0/);
     expect(css).not.toMatch(/\.review-note-actions \{[^}]*position: absolute/);
-    expect(css).toMatch(/\.review-list li:is\(:hover, :focus-within\) \.review-note-actions \{[^}]*opacity: 1/);
+    expect(css).toMatch(/\.review-list li:hover \.review-note-actions,\s*\.review-list li:focus-within \.review-note-actions \{[^}]*opacity: 1/);
     expect(css).not.toMatch(/\.review-note-actions \{[^}]*display: none/);
   });
   it('keeps Copy, Export and Delete all under More, exports, and asks before deleting', async () => {

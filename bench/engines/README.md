@@ -54,7 +54,7 @@ We rejected the eager policy. It moved substantial work into opening, and the fo
 
 ## Packaged Mac comparison
 
-Run **Benchmarks** manually with **Compare packaged Sidelit** checked. The job builds the selected ref and the source behind the public Nightly tag in separate folders on one Apple Silicon runner. Check both commit IDs in the log. Only the JSON results go into the `scorro-mac` artifact. The job has read-only repository access and no release step.
+Run **Benchmarks** manually with **Compare packaged Sidelit** checked. The job builds the selected ref and a baseline in separate folders on one Apple Silicon runner. The baseline defaults to the public Nightly tag. Set `mac_baseline` to a full commit ID to isolate a particular change. Check both commit IDs in the log. Only the JSON results go into the `scorro-mac` artifact. The job has read-only repository access and no release step.
 
 On a Mac with Node 24, install with `pnpm install --frozen-lockfile` and build the candidate as follows.
 
@@ -70,7 +70,8 @@ The [driver](../../scripts/scorro-mac.py) runs the baseline, candidate, candidat
 
 - `launchToDriverHome` includes app startup, a 500 ms WebDriver connection delay during navigation, session setup and polling until Home. It is an upper bound with coarse polling. All document measurements start after this step.
 - The [probe](mac.js) starts the opening clock just before the CLI request, including driver return, process launch, handoff and local reads. It records the first frame with the opening paragraph in the reading pane, readiness and the longest frame gap. Only the smallest report gets a fresh app process.
-- Indexed Find times the toolbar click to the input separately. Search begins with a synthetic whole-query input. Native Find begins at `window.find` and includes centering. Both record synchronous work and time through two animation frames, checking the exact final reference inside the pane. The probe then returns to the opening paragraph and measures the longest frame gap over 30 programmatic scroll steps.
+- Indexed Find times the toolbar click to focus and the first frame with the focused input separately. Search begins with a synthetic whole-query input. Native Find begins at `window.find` and includes centering. Both record synchronous work and time through two animation frames, checking the exact final reference inside the pane. The probe then returns to the opening paragraph and measures the longest frame gap over 30 programmatic scroll steps.
+- After the indexed scroll test, return to the top and wait one second. Open and dismiss the bar twice, first via the toolbar and then via a synthetic Meta+F event on the pane. These are repeat opens with a warm panel path. The shortcut measures the reader handler and excludes OS event delivery.
 - These release-mode test apps use real Rust and WKWebView. The transparent window uses forced focus and disables occlusion detection. Frame callbacks cannot establish on-screen presentation time. Confirm real keyboard handling, trackpad scrolling, VoiceOver, typography and combined app and WebKit memory in a separate foreground trial. The installed Nightly never exposes this test driver.
 
 ### Apple Silicon results on 22 December 2026
@@ -104,3 +105,43 @@ The following opening medians and worst frame gaps combine the four visits per b
 | 2.75 MB | Reopen | 286 / 265.5 | 6,632.5 / 6,192 | 232 / 192 | 62 / 42 |
 
 Small-report first prose and native Find, large-report first readiness and several worst gaps were slower in this sample. Large indexed reopens alone also had slower median first prose (248.5 / 320.5 ms). Repeat on physical hardware before attributing these differences to a code change. All focus guards, fixture hashes, document byte checks, result and return checks passed. Process memory, real Cmd+F, initial file launch from Finder and foreground presentation remain unmeasured.
+
+### Isolating Find panel work in Linux WebKit
+
+Run `pnpm build`, then `pnpm exec node bench/engines/panel.mjs` with Playwright WebKit installed. This diagnostic uses the production frontend with a mock file service. It changes one thing at a time on a page with the panel fix. The [Linux observations](results/panel-linux.jsonl) used WebKit 27.2 and deferred layout. Each synchronous panel time ends after a microtask, and each frame time ends at the next animation callback. These clocks differ from the Mac probe.
+
+On the large report, removing the hidden paragraph control and reading article width cost a median 398 ms over three attempts. Removing an extra hidden sibling while leaving the control in place cost 0 ms at this clock's resolution. Adding and removing extra pointer listeners failed to reproduce the stall. The control now stays mounted, hidden and disabled while Find is open. This keeps the scroll pane from becoming the last child. The listeners and resize observer remain attached until disposal.
+
+An unused rule with `.unused:is(:hover,:focus-within) .icon` raised median synchronous panel time to 115 ms, compared with 5 ms using separate hover and focus selectors. Neither rule matched anything. We split three such rules in the app, keeping specificity and appearance unchanged. These interventions isolate two triggers in Linux WebKit. The Mac comparison measures their combined effect.
+
+A separate delay affected the first frame on fresh Linux pages. On the 172 KB report a single trial took 1,662 ms with normal styles and 136 ms with the panel shadow removed. Changes to overflow, corner radius, isolation, transform and fixed positioning each took over 1,700 ms. A second open with normal styles took 24 ms. Keep the shadow pending measurements on a foreground Linux desktop with hardware acceleration. The test does not identify the graphics operation responsible.
+
+### Mac Find panel comparison
+
+[Run 51221831093](https://github.com/mostlyheath/sidelit/actions/runs/51221831093) compared the exact pre-fix build `1cb9cb1ee080c73ad2e1b3094393e72f358d595c` with `1053ed9f2fbfebdffeecab220803963ff86cfc5f` on one GitHub-hosted virtual M1 with 7 GiB RAM, macOS 15.8.3 and a 1024 × 653 webview at scale 1. The candidate's probe ran against both builds. The only application changes were keeping the paragraph control mounted behind panels and splitting hover and focus selectors. The [48 raw visits](results/mac-1053ed9.json) all used ungrouped layout. Fixture hashes, unchanged document bytes, focus guards, search results, dismissal and return checks passed.
+
+Each pair gives median milliseconds before / after. Each search cell has two observations per build. The first three timing columns end at the first frame with a focused Find input. The indexed total adds that visit's immediate toolbar and query intervals, including two frames and verification. It excludes a human typing pause. The native path ran in separate app processes without the panel.
+
+| Report | Visit | Immediate toolbar | Settled toolbar | Synthetic Meta+F | Indexed query | Indexed total | Native |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | First | 29 / 26.5 | 23 / 16 | 24 / 15.5 | 38 / 34.5 | 67 / 61 | 34 / 35.5 |
+| 172 KB | Reopen | 17.5 / 15.5 | 20 / 17 | 17.5 / 17.5 | 27 / 36 | 44.5 / 51.5 | 29.5 / 26 |
+| 901 KB | First | 58.5 / 25.5 | 74.5 / 22 | 64 / 17.5 | 33.5 / 26.5 | 92 / 52 | 51 / 51 |
+| 901 KB | Reopen | 58 / 22 | 50.5 / 19 | 47.5 / 16.5 | 33.5 / 28.5 | 91.5 / 50.5 | 57 / 56.5 |
+| 2.75 MB | First | 168.5 / 58 | 162 / 47 | 157.5 / 38 | 67 / 60.5 | 235.5 / 118.5 | 128.5 / 134 |
+| 2.75 MB | Reopen | 151.5 / 53 | 165.5 / 47 | 156 / 41 | 58.5 / 54.5 | 210 / 107.5 | 120.5 / 148 |
+
+On the largest first visits the immediate toolbar click to `focusin` fell from 122 to 9.5 ms. After searching, returning, scrolling and waiting a second, the same interval fell from 123 to 10.5 ms. The original delay survived settling and most of the improvement came before focus. The remaining interval between focus and the next frame needs separate profiling. The indexed input dispatch itself took 11 and 21 ms in both builds. The four candidate native Find measurements were 137 and 131 ms on first visits, then 121 and 175 ms on reopens. This sample supports a faster panel on large documents. It cannot establish consistent sub-200 ms native Find.
+
+Opening medians and maximum frame gaps below combine the four visits per build and visit type across the two workloads.
+
+| Report | Visit | First prose | Ready | Worst opening gap | Worst scroll gap |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 172 KB | First | 427 / 435.5 | 642.5 / 653.5 | 59 / 51 | 24 / 29 |
+| 172 KB | Reopen | 135.5 / 132.5 | 270.5 / 260 | 26 / 36 | 36 / 69 |
+| 901 KB | First | 149 / 154.5 | 991 / 1,048.5 | 77 / 61 | 23 / 21 |
+| 901 KB | Reopen | 128 / 132 | 903.5 / 1,019 | 63 / 63 | 23 / 63 |
+| 2.75 MB | First | 165.5 / 170 | 4,587 / 5,271 | 160 / 159 | 24 / 24 |
+| 2.75 MB | Reopen | 170.5 / 223.5 | 4,119 / 5,352 | 179 / 195 | 30 / 42 |
+
+Large reopens need follow-up. In the native sessions alone, median readiness rose from 3,888 to 5,332 ms. In the indexed sessions it fell from 5,431.5 to 5,352 ms. Small indexed reopens and all three worst reopen scroll gaps also warrant a repeat. Measure foreground presentation, real keyboard input and combined memory on a physical Mac before judging those differences. The later keyboard selection fix was outside this comparison.

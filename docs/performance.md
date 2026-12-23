@@ -126,6 +126,8 @@ Pele draws in one synchronous call, so a timer cannot stop a slow drawing; it co
 
 The [three-engine browser lab](../bench/engines/README.md) runs the same production native and indexed workloads across Chromium, WebKit and Firefox. Use `pnpm bench:scorro:engines` for a smoke run. The [packaged Mac comparison](../bench/engines/README.md#apple-silicon-results-on-22-december-2026) measures opening and both Find paths inside Sidelit on a hosted Apple Silicon Mac. Its timings are separate from the browser lab.
 
+In the [paired Mac Find panel trial](../bench/engines/README.md#mac-find-panel-comparison), the 2.75 MB toolbar click through verified indexed result fell from 235.5 to 118.5 ms on first opens. Most of the saving came before the input received focus. Native `window.find` through verification rose from 128.5 to 134 ms. Each figure is the midpoint of two observations. Larger samples on physical hardware are needed to assess outliers, slower large reopens and scroll gaps.
+
 See [paired table and equation results](scorro-corpus.md#paired-rendering-results) and [repeated opens and memory](scorro-corpus.md#repeated-opens-and-memory) for the latest engine trials. The older results below describe earlier builds.
 
 Run `pnpm bench:scorro:corpus` for the [eight-document reading corpus](scorro-corpus.md). It checks complete parser output and offsets, opening and scrolling delays, memory and search in a production playground. Run `pnpm bench:scorro:anchors` for [revision matching](scorro-anchors.md) on 512 passages. Both commands use shareable fixtures.

@@ -10,7 +10,15 @@ test("packaged reader probe checks the final match, returns and can repeat after
     await page.locator(".app:not([inert]) .home-bar").waitFor();
     await page.evaluate(probe + `\nwindow.result = measureReader(${JSON.stringify(LAST_REFERENCE)}, "${mode}"); void 0`);
     await mock.queue([{ path: PLAN, directory: false, chosen: true, source: false, stops: [], append: false }]);
-    const sample = await page.evaluate("window.result") as Record<string, number>;
+    const sample = await page.evaluate("window.result") as {
+      firstProse: number; ready: number; findThroughFrames: number; dispatch: number; scrollGap: number;
+      panels: Record<string, { focus: number; frame: number }>;
+    };
+    expect(Object.keys(sample.panels)).toEqual(mode === "indexed" ? ["immediate", "settled", "shortcut"] : []);
+    for (const { focus, frame } of Object.values(sample.panels)) {
+      expect(focus).toBeGreaterThanOrEqual(0);
+      expect(frame).toBeGreaterThanOrEqual(focus);
+    }
     expect(sample.firstProse).toBeGreaterThan(0);
     expect(sample.ready).toBeGreaterThanOrEqual(sample.firstProse);
     expect(sample.findThroughFrames).toBeGreaterThanOrEqual(sample.dispatch);
