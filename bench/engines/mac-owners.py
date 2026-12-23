@@ -117,6 +117,25 @@ class OwnerTrace(life.Trace):
         self.teardown = js('return window.teardown ?? []')
 
 
+def layout_probe(prepare):
+    # The same packaged build, handoff and document representation. Observe
+    # both arms until drawing starts, then leave the rest of the visit alone.
+    start = '''
+  let observed = false;
+  const watch = new MutationObserver(() => {
+    const page = document.querySelector(".sc-partial-layout");
+    if (!page) return;
+    watch.disconnect();
+    observed = true;
+    if (!PREPARE) page.classList.remove("sc-partial-layout");
+  });
+  watch.observe(document.body, {subtree:true, attributes:true, attributeFilter:["class"]});
+'''
+    source = probe('native')
+    return source.replace('  const wall =', start.replace('PREPARE', json.dumps(prepare)) + '  const wall =').replace(
+        '  return { wall,', '  if (!observed) throw Error("No partial layout");\n  return { wall,')
+
+
 def validate(run):
     visits = run['samples']
     focus = run['focus']
@@ -177,10 +196,13 @@ def main(modes):
     matched = modes == ['matched']
     if matched:
         modes = ['indexed', 'native', 'native', 'indexed']
+    layout = modes == ['layout']
+    if layout:
+        modes = ['auto', 'partial', 'partial', 'auto']
     for kind in modes or ['native', 'read', 'indexed', 'indexed', 'read', 'native']:
         strategy = kind if kind in ('untouched', 'groups', 'paragraphs') else None
-        mode = 'native' if strategy else kind
-        driver.PROBE = probe(mode, strategy, matched)
+        mode = 'native' if strategy or layout else kind
+        driver.PROBE = layout_probe(kind == 'partial') if layout else probe(mode, strategy, matched)
         trace = OwnerTrace(app, True, tail=15, track_pages=True)
         try:
             with tempfile.TemporaryDirectory(prefix='scorro-owners-') as folder:
@@ -188,6 +210,8 @@ def main(modes):
         finally:
             trace.close()
         result['columns'] = COLUMNS
+        if layout:
+            result['preparation'] = kind
         if strategy:
             result.update(strategy=strategy, teardown=trace.teardown)
         runs.append(trace.attach(result))

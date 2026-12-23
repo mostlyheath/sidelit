@@ -22,6 +22,13 @@ def milliseconds():
     return time.time_ns() // 1_000_000
 
 
+def mixed_reports(reports):
+    small, medium, large = reports
+    # The driver visits every path twice. Keep the same 70/20/10 mix as
+    # the Chromium lifetime run, with a different file for each pair.
+    return [small, small, medium, small, small, small, small, medium, small, large] * 5
+
+
 def probe(track_pages=False, controls=False):
     # Match the OS wall clock once. Keep all intervals on the webview clock.
     source = trial.PROBE
@@ -194,7 +201,7 @@ def summarize(record):
     events = [s['events'] for s in record['samples']]
     focus = record['focus']
     if (not focus['focusSamples'] or focus['visibleWindows'] or focus['focusStolen'] or
-            len(events) not in (6, 20, 40) or record['mode'] != 'native' or
+            len(events) not in (6, 20, 40, 100) or record['mode'] != 'native' or
             bool(record['writes']) != record['recovery']):
         raise ValueError('Incomplete session or invalid window state')
     maxima = visit_peaks(rows, events)
@@ -238,24 +245,28 @@ def main(mode):
     app = Path(os.environ['SIDELIT_TEST_BINARY']).resolve()
     if mode == 'recovery':
         sessions = [(app, enabled) for enabled in (True, False, False, True)]
-    elif mode in ('pair', 'repeat', 'extended', 'pages', 'controls'):
+    elif mode in ('pair', 'repeat', 'extended', 'pages', 'controls', 'mixed'):
         base = Path(os.environ['SIDELIT_BASE_BINARY']).resolve()
         if driver.identify(base) == driver.identify(app):
             raise ValueError('Choose different builds')
-        if mode != 'pair':
+        if mode == 'mixed':
+            fixture['reports'] = mixed_reports(fixture['reports'])
+        elif mode != 'pair':
             # Distinct paths. Each gets a first visit and a reopen.
             fixture['reports'] = [fixture['reports'][-1]] * (20 if mode == 'extended' else 10)
         order = (app, base, base, app) if mode in ('extended', 'pages') else (base, app, app, base)
+        if mode == 'mixed':
+            order = (base, app)
         sessions = [(binary, True) for binary in order]
     else:
-        raise SystemExit('Choose recovery, pair, repeat, extended, pages or controls')
+        raise SystemExit('Choose recovery, pair, repeat, extended, mixed, pages or controls')
     tracking = mode in ('pages', 'controls')
     driver.PROBE = probe(track_pages=tracking, controls=mode == 'controls')
     output = trial.ROOT / 'test-results/scorro-mac' / f'lifetime-{time.time_ns()}.json'
     output.parent.mkdir(parents=True, exist_ok=True)
     runs = []
     for binary, recovery in sessions:
-        trace = Trace(binary, recovery, tail=15 if mode == 'extended' or tracking else 3,
+        trace = Trace(binary, recovery, tail=15 if mode in ('extended', 'mixed') or tracking else 3,
                       track_pages=tracking)
         try:
             with tempfile.TemporaryDirectory(prefix='scorro-life-') as folder:
@@ -271,7 +282,11 @@ def main(mode):
 if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == '--summary':
         runs = json.loads(Path(sys.argv[2]).read_text())
-        if len(runs) != 4:
+        if runs and len(runs[0]['samples']) == 100:
+            if [r['bundle'] for r in runs] != ['app.sidelit.scorro-b', 'app.sidelit.scorro-a'] or any(
+                    len(r['samples']) != 100 for r in runs):
+                raise ValueError('Incomplete mixed comparison')
+        elif len(runs) != 4:
             raise ValueError('Incomplete four-session comparison')
         for record in runs:
             summarize(record)

@@ -78,6 +78,12 @@ lifetime = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-lif
 
 
 class LifetimeTest(unittest.TestCase):
+    def test_mixed_paths_include_all_sizes_in_each_cycle(self):
+        paths = lifetime['mixed_reports'](['s', 'm', 'l'])
+        self.assertEqual(len(paths), 50)
+        for i in range(0, len(paths), 10):
+            self.assertEqual(sorted(paths[i:i+10]), list('lmmsssssss'))
+
     def setUp(self):
         with patch.object(lifetime['trial'], 'processes', return_value={}):
             self.trace = lifetime['Trace'](Path('test'), False)
@@ -137,6 +143,15 @@ owners = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-owner
 
 
 class OwnersTest(unittest.TestCase):
+    def test_layout_arms_change_only_promotion_during_drawing(self):
+        auto = owners['layout_probe'](False)
+        self.assertEqual(auto.replace('if (!false)', 'if (!true)'), owners['layout_probe'](True))
+        self.assertIn('No partial layout', auto)
+        start = '  const wall ='
+        end = '  return { wall,'
+        original = owners['probe']('native')
+        self.assertIn(original[original.index(start):original.index(end)], auto)
+
     def test_summary_rejects_missing_teardown_and_nonempty_closed_wrapper(self):
         row = [0] + [False] * (len(owners['COLUMNS']) - 1)
         observations = [(t, [row] * 20) for t in (3200, 15200)]
@@ -241,3 +256,47 @@ class NavigationTest(unittest.TestCase):
                          driver['PROBE'])
         self.assertLess(source.index('Wrong or offscreen result'), source.index(edits))
         self.assertLess(source.index(edits), source.index('Close search'))
+
+
+stages = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-stages.py'))
+
+
+class StagesTest(unittest.TestCase):
+    def test_truncated_or_reversed_pairs_are_not_complete(self):
+        for order in ['b', 'baa', 'abba']:
+            with self.assertRaises(ValueError):
+                stages['summarize']([dict(variant='indexed', bundle='app.sidelit.scorro-' + arm) for arm in order])
+
+    def test_budget_is_strict_and_misses_count_from_one(self):
+        self.assertEqual(stages['target']([210, 170, 200, 199], 200),
+                         dict(n=4, median=199.5, worst=210, misses=[1, 3]))
+
+    def test_measure_the_original_find_and_check_exact_visible_text(self):
+        for kind in stages['CSS']:
+            probe = stages['probe'](kind)
+            self.assertEqual(probe.count('window.find(query)'), 1)
+            self.assertLess(probe.index('findStart = performance.now()'), probe.index('window.find(query)'))
+            self.assertLess(probe.index('window.find(query)'), probe.index('scrollIntoView'))
+            self.assertLess(probe.index('Wrong or offscreen result'), probe.index('const findThroughFrames'))
+            self.assertNotIn('window.find =', probe)
+            self.assertEqual('Worker.prototype.postMessage = post' in probe, kind == 'worker')
+            if kind == 'indexed':
+                self.assertLess(probe.index('firstFrame = await frame()'), probe.index('inPane(firstTarget'))
+                self.assertLess(probe.index('inPane(firstTarget'), probe.index('Wrong or offscreen result'))
+            else:
+                self.assertNotIn('firstTarget', probe)
+            if kind == 'settled':
+                self.assertLess(probe.index('setTimeout(r, 5000)'), probe.index('findStart = performance.now()'))
+
+    def test_report_simultaneous_peak_and_keep_reading_separate(self):
+        run = dict(mode='read', samples=[dict(events=dict(ready=100, close=200, home=300))],
+                   memory=[[t, 2**20 * app, 2**20 * web, 2**20, 2**20] for t, app, web in
+                           [(90, 10, 3), (210, 3, 11), (295, 1, 2), (3301, 3, 4), (15300, 1, 1)]])
+        summary = stages['footprint'](run)
+        self.assertEqual(summary['peakMiB'], 16)
+        self.assertEqual(summary['maxGapMs'], 11999)
+        self.assertEqual(summary['appAndWebMiB'], {'ready': [10, 3], 'close': [3, 11], 'home': [1, 2],
+                                                  '+3s': [3, 4], '+15s': [1, 1]})
+        run['memory'].pop()
+        with self.assertRaises(ValueError):
+            stages['footprint'](run)

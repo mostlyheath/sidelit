@@ -47,6 +47,7 @@ for (const chapters of [64, 420]) {
           }), { path, direct });
           await expect(page.locator(".scorro-page p[data-block]").last()).toHaveText(LAST_REFERENCE);
           observations.push({ direct, ...timing });
+          console.log(JSON.stringify({ bytes: Buffer.byteLength(text), round, direct, ...timing }));
         } finally { await page.close(); }
       }
     }
