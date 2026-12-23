@@ -1,0 +1,14 @@
+> Continue the Scorro performance investigation from commit ae310dd, the verified December 23 Nightly. Read test-results/retained/scorro-next-thread.md for the complete handoff and follow it.
+> Pursue three goals simultaneously.
+> Predictable memory consumption, targeting under 500 MiB peak through rapid document switching.
+> Consistently sub-200 ms native Find on large reports.
+> First readable paragraph under 50 ms.
+> Start with memory ownership and document representation. Challenge our architectural assumptions, investigate WebKit internals, run competing experiments and retain only demonstrated improvements.
+> Scorro renderer-independent, Sidelit platform-aware, performance continuously measurable.
+> Be ambitious. Preserve reading quality and document safety. Keep Linear current. Commit locally and ask before pushing or releasing.
+
+---
+
+> Automatic approval review blocked posting to Linear twice because it treated the destination as unverified. I confirmed the issue belongs to the Steppe AI Sidelit project. Do you approve posting generated-fixture benchmark results and methodology to https://linear.app/steppe-ai/issue/SID-153?
+
+Approve posting aggregate results to SID-153
