@@ -298,6 +298,14 @@ class StagesTest(unittest.TestCase):
         self.assertEqual(stages['target']([210, 170, 200, 199], 200),
                          dict(n=4, median=199.5, worst=210, misses=[1, 3]))
 
+    def test_switching_uses_a_strictly_prior_sample_and_stops_at_home(self):
+        run = dict(samples=[dict(events=dict(start=0, visible=7, home=10)),
+                            dict(events=dict(start=20, visible=25, home=35))],
+                   memory=[[t, 2**20 * mib, 0, 0, 0] for t, mib in
+                           [(1, 450), (7, 460), (19, 500), (20, 620), (30, 600), (40, 650)]])
+        self.assertEqual(stages['switching'](run), dict(switches=1, alreadyAtBudget=1,
+                         maxAgeMs=1, maxBeforeMiB=500, peaksFromVisible=1))
+
     def test_measure_the_original_find_and_check_exact_visible_text(self):
         for kind in stages['CSS']:
             probe = stages['probe'](kind)

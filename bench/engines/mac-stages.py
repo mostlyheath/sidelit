@@ -216,6 +216,23 @@ def target(values, limit):
                 misses=[i for i, value in enumerate(values, 1) if value >= limit])
 
 
+def switching(run):
+    """Compare the last reading before each new request with its active peak."""
+    rows = run['memory']
+    visits = [s['events'] for s in run['samples']]
+    before, ages, after = [], [], 0
+    for i, event in enumerate(visits):
+        if i:
+            prior = next(row for row in reversed(rows) if row[0] < event['start'])
+            before.append(sum(prior[1:]) / 2**20)
+            ages.append(event['start'] - prior[0])
+        peak = max((row for row in rows if event['start'] <= row[0] <= event['home']),
+                   key=lambda row: sum(row[1:]))
+        after += peak[0] >= event['visible']
+    return dict(switches=len(before), alreadyAtBudget=sum(m >= 500 for m in before),
+                maxAgeMs=max(ages), maxBeforeMiB=round(max(before), 1), peaksFromVisible=after)
+
+
 def home_footprint(run):
     samples = run['homeBytes']
     expected = {'sidelit', 'com.apple.WebKit.WebContent', 'com.apple.WebKit.Networking', 'com.apple.WebKit.GPU'}
@@ -245,6 +262,8 @@ def summarize(records):
             raise ValueError('Invalid window state')
         if 'memory' in run:
             print(run['build'], run['mode'], run.get('preparation', ''), len(run['samples']), footprint(run))
+            if run['mode'] == 'native' and len(run['samples']) > 1:
+                print('before next request and through Home', switching(run))
             for size in sorted({s['bytes'] for s in run['samples']}):
                 visits = [s for s in run['samples'] if s['bytes'] == size]
                 print(size, 'firstProse', target([s['firstProse'] for s in visits], 50))
