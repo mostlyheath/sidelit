@@ -1,0 +1,1 @@
+ok yeah let's measure the actual mac application. how will do you do that? and at what point do you think it's a good idea for us to cut a nightly?
