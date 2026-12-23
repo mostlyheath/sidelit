@@ -259,9 +259,36 @@ class NavigationTest(unittest.TestCase):
 
 
 stages = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-stages.py'))
+pressure = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-pressure.py'))
 
 
 class StagesTest(unittest.TestCase):
+    def test_home_requires_a_complete_process_family_and_both_orders(self):
+        data = {key: 2**20 for key in lifetime['COMPONENTS']}
+        self.assertEqual(stages['home_footprint'](dict(homeBytes=data)), 4)
+        data.pop('com.apple.WebKit.GPU')
+        with self.assertRaises(ValueError):
+            stages['home_footprint'](dict(homeBytes=data))
+        with self.assertRaises(ValueError):
+            stages['summarize']([dict(variant='home', bundle='app.sidelit.scorro-' + arm) for arm in 'baab'])
+
+    def test_pool_only_changes_lifetime_of_completed_workers(self):
+        for pool in (True, False):
+            source = pressure['probe'](pool)
+            self.assertIn('if (' + json.dumps(pool) + ' && complete && !spare)', source)
+            self.assertIn('spare.key === String(args[0])', source)
+            self.assertIn('parser: {...window.parserCounts}', source)
+            self.assertEqual(source.count('window.find(query)'), 1)
+            self.assertIn('Wrong or offscreen result', source)
+
+    def test_bridge_stops_observing_fetch_at_the_open_command(self):
+        source = stages['probe']('bridge')
+        self.assertIn('convertFileSrc("open_document", "ipc")', source)
+        self.assertLess(source.index('url !== openCommand'), source.index('window.fetch = fetchFile'))
+        self.assertLess(source.index('window.fetch = fetchFile'), source.index('times.request'))
+        self.assertLess(source.index('times.request'), source.index('times.headers'))
+        self.assertIn('value instanceof ArrayBuffer', source)
+
     def test_truncated_or_reversed_pairs_are_not_complete(self):
         for order in ['b', 'baa', 'abba']:
             with self.assertRaises(ValueError):

@@ -63,7 +63,7 @@ def fixtures():
     '''], cwd=ROOT))
 
 
-def run(binary, fixture, mode, folder, visit_started=None, trace=None):
+def run(binary, fixture, mode, folder, visit_started=None, trace=None, home_ready=None):
     build = identify(binary)
     samples = []
     with isolated_app(binary) as identifier:
@@ -98,6 +98,8 @@ def run(binary, fixture, mode, folder, visit_started=None, trace=None):
             raise RuntimeError('No window.find in this WKWebView')
         if trace:
             trace.start()
+        if home_ready:
+            home_ready()
         for i, text in enumerate(fixture['reports']):
             path = folder / f'report-{i}.md'
             original = text.encode()

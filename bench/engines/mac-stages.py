@@ -1,4 +1,5 @@
 """Large-first background WKWebView. Diagnostics only, separate from the paired benchmark."""
+import ctypes
 import importlib.util
 import json
 import os
@@ -24,7 +25,7 @@ OPENING = '''
     return function(value) {
       const elapsed = performance.now() - start;
       if (value?.event === "open-requests") times.handoff ??= elapsed;
-      if (value?.snapshot?.hash) times.file ??= elapsed;
+      if (value?.snapshot?.hash || value instanceof ArrayBuffer) times.file ??= elapsed;
       return callback(value);
     };
   };
@@ -38,6 +39,20 @@ OPENING = '''
     }
   });
   observer.observe(document.body, { childList: true, subtree: true });
+'''
+BRIDGE = '''
+  const fetchFile = window.fetch;
+  const openCommand = window.__TAURI_INTERNALS__.convertFileSrc("open_document", "ipc");
+  window.fetch = function(url, options) {
+    if (url !== openCommand) return fetchFile.call(this, url, options);
+    window.fetch = fetchFile;
+    times.request = performance.now() - start;
+    return fetchFile.call(this, url, options).then(response => {
+      times.headers = performance.now() - start;
+      times.binary = response.headers.get("content-type")?.startsWith("application/octet-stream") ?? false;
+      return response;
+    });
+  };
 '''
 SCROLL = '''
     for (let i = 0; i < 30; i++) {
@@ -71,6 +86,8 @@ CSS = {
     'now': '',
     'indexed': '',
     'worker': '',
+    'bridge': '',
+    'home': '',
     'early': '',
     'middle': '',
     'scroll': '',
@@ -101,7 +118,7 @@ def probe(kind):
     source = trial.PROBE
     for marker, change in [
         ('const start = performance.now();', setup + 'let search, firstFrame; const start = performance.now();'
-         + OPENING + (WORKER if kind == 'worker' else '')),
+         + OPENING + (WORKER if kind == 'worker' else BRIDGE if kind == 'bridge' else '')),
         ('const firstProse =', 'delete callbacks.get; observer.disconnect(); const firstProse ='),
         ('getSelection().removeAllRanges();\n    findStart', before + 'getSelection().removeAllRanges();\n    findStart'),
         ('if (!window.find(query) ||', 'const found = window.find(query); search = performance.now() - findStart; if (!found ||'),
@@ -124,27 +141,45 @@ def main(mode):
     if mode == 'styles':
         order = ['now', 'quarter', 'half', 'simple', 'inline']
         sessions = [(base, k) for k in order + order[::-1]]
-    elif mode in ('pair', 'indexed', 'worker'):
+    elif mode in ('pair', 'indexed', 'worker', 'bridge', 'home'):
         app = Path(os.environ['SIDELIT_TEST_BINARY']).resolve()
         if driver.identify(base) == driver.identify(app):
             raise ValueError('Choose different builds')
         kinds = ['now', 'early', 'middle', 'scroll', 'settled'] if mode == 'pair' else [mode]
         sessions = [(binary, k) for k in kinds
                     for binary in (base, app, app, base)]
+        if mode == 'home':
+            sessions += [(binary, mode) for binary in (app, base, base, app)]
+            trial.lib = ctypes.CDLL('/usr/lib/libSystem.B.dylib')
+            trial.owner = trial.lib.responsibility_get_pid_responsible_for_pid
     else:
-        raise ValueError('Choose styles, pair, worker or indexed')
+        raise ValueError('Choose styles, pair, worker, bridge, home or indexed')
     output = trial.ROOT / 'test-results/scorro-mac' / f'stages-{mode}-{time.time_ns()}.json'
     output.parent.mkdir(parents=True, exist_ok=True)
     runs = []
     for binary, kind in sessions:
         driver.PROBE = probe(kind)
         single = dict(fixture, reports=fixture['reports'][-1:], query=QUERIES.get(kind, fixture['query']))
+        if mode == 'home':
+            before = set(trial.processes(binary))
+            at_home = {}
+
+            def measure():
+                # Take a single reading before the first CLI invocation.
+                at_home.update(trial.sample(binary, before))
+
         with tempfile.TemporaryDirectory(prefix='scorro-stages-') as folder:
-            result = driver.run(binary, single, 'indexed' if kind == 'indexed' else 'native', Path(folder).resolve())
+            result = driver.run(binary, single, 'indexed' if kind == 'indexed' else 'native', Path(folder).resolve(),
+                                home_ready=measure if mode == 'home' else None)
+        if mode == 'home':
+            result['homeBytes'] = at_home
+            home_footprint(result)
         for sample in result['samples']:
             expected = {'handoff', 'file', 'workspace', 'reader', 'paragraph'}
             if mode == 'worker':
                 expected.update(('sent', 'reply', 'complete'))
+            if mode == 'bridge':
+                expected.update(('request', 'headers', 'binary'))
             if set(sample['times']) != expected:
                 raise ValueError('Missing opening stage')
         result['variant'] = kind
@@ -181,13 +216,23 @@ def target(values, limit):
                 misses=[i for i, value in enumerate(values, 1) if value >= limit])
 
 
+def home_footprint(run):
+    samples = run['homeBytes']
+    expected = {'sidelit', 'com.apple.WebKit.WebContent', 'com.apple.WebKit.Networking', 'com.apple.WebKit.GPU'}
+    if set(samples) != expected or min(samples.values()) <= 0:
+        raise ValueError('Incomplete Home footprint')
+    return round(sum(samples.values()) / 2**20, 1)
+
+
 def summarize(records):
     if not records:
         raise ValueError('No sessions')
     if 'memory' not in records[0]:
         first = records[0]['variant']
-        if first in ('worker', 'indexed') or any(r['bundle'].endswith('-a') for r in records):
-            kinds = [first] if first in ('worker', 'indexed') else ['now', 'early', 'middle', 'scroll', 'settled']
+        if first == 'home':
+            order = [('home', arm) for arm in 'baababba']
+        elif first in ('worker', 'indexed', 'bridge') or any(r['bundle'].endswith('-a') for r in records):
+            kinds = [first] if first in ('worker', 'indexed', 'bridge') else ['now', 'early', 'middle', 'scroll', 'settled']
             order = [(kind, arm) for kind in kinds for arm in 'baab']
         else:
             styles = ['now', 'quarter', 'half', 'simple', 'inline']
@@ -212,6 +257,10 @@ def summarize(records):
             keys = ['handoff', 'file', 'workspace', 'reader', 'paragraph']
             if run['variant'] == 'worker':
                 keys += ['sent', 'reply', 'complete']
+            if run['variant'] == 'bridge':
+                keys += ['request', 'headers', 'binary']
+            if run['variant'] == 'home':
+                print(run['build'], 'Home MiB', home_footprint(run), 'launch ms', run['launchToDriverHome'])
             print(run['build'], run['variant'], [[s['times'][key] for key in keys] + [s['firstProse'],
                 s['ready'], s['findPanel'], s['dispatch'], s['firstFrame'], s['search'], s['findThroughFrames']]
                 for s in visits])
