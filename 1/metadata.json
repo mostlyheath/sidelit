@@ -1,0 +1,51 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAGJNN6G78ZZN8M0EYWVPBWH",
+  "session_id": "01a2a11d-b9a4-7381-9d20-771702166f37",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-23T04:31:14.281637265Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    "bench/engines/playwright.config.ts",
+    "browser/scorro-wrapping.spec.ts",
+    "packages/engine/src/page.css",
+    "packages/engine/src/surface.ts"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "378049f2259d",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 153437,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 9443430,
+    "output_tokens": 14637,
+    "api_call_count": 89
+  },
+  "session_token_usage": {
+    "input_tokens": 153437,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 9443430,
+    "output_tokens": 14637,
+    "api_call_count": 89
+  },
+  "redaction": {
+    "replacements": 16,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 16,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 1
+  }
+}
