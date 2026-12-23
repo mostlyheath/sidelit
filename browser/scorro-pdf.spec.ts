@@ -183,6 +183,38 @@ test.describe("native PDF opens", () => {
       expect(await mock.documentWrites()).toEqual([]);
     });
 
+    test("choosing Continuous scrolling always lets the wheel cross page edges", async ({ page, mock }) => {
+      await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
+      const pdf = page.getByRole("region", { name: "PDF reader" });
+      const button = (name: string) => pdf.getByRole("button", { name, exact: true });
+      const menu = button("Document actions");
+      const scroll = pdf.locator(".pdf-scroll");
+      await expectPage(pdf, "Introduction", "blue");
+      await menu.click();
+      await expect(button("Continuous scrolling")).toHaveAttribute("aria-pressed", "true");
+      await button("Continuous scrolling").click();
+      const height = await pdf.locator('[data-page="1"]').evaluate(el => Math.ceil(el.getBoundingClientRect().height));
+      // A scrollTop write when the page number changes cuts a smooth scroll short.
+      await scroll.evaluate((el, top) => el.scrollTo({ top, behavior: "smooth" }), height + 320);
+      await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeCloseTo(height + 320, -1);
+      await expectPage(pdf, "Second timeline", "green");
+
+      await menu.click();
+      await button("Single page").click();
+      await expect(pdf.locator(".pdf-page")).toHaveCount(1);
+      await expectPage(pdf, "Second timeline", "green");
+      await menu.click();
+      await expect(button("Single page")).toHaveAttribute("aria-pressed", "true");
+      await button("Continuous scrolling").click();
+      await expectPage(pdf, "Second timeline", "green");
+      await scroll.hover();
+      await page.mouse.wheel(0, -height);
+      await expectPage(pdf, "Introduction", "blue");
+      await page.mouse.wheel(0, height + 100);
+      await expectPage(pdf, "Second timeline", "green");
+      expect(await mock.documentWrites()).toEqual([]);
+    });
+
     test("phone PDF actions keep Find and continuous scrolling available across tab switches", async ({ page, mock }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
@@ -207,7 +239,7 @@ test.describe("native PDF opens", () => {
       await expect(number).toHaveValue("1");
       await menu.click();
       await expect(scroll).toHaveAttribute("aria-pressed", "true");
-      await scroll.click();
+      await pdf.getByRole("button", { name: "Single page", exact: true }).click();
       await expect(pdf.locator(".pdf-continuous")).toHaveCount(0);
       await expectPage(pdf, "Introduction", "blue");
       await mock.queue([{ path: second, directory: false, source: false, chosen: true, stops: [], append: false }]);
@@ -371,9 +403,12 @@ test("read a PDF locally, zoom a vector figure and close back to the same editor
   await (await chooser).setFiles(example());
   const dialog = page.getByRole("dialog", { name: "PDF reader" });
   await expectPage(dialog, "Introduction", "blue");
-  await button("Next page").click();
+  await expect(button("Scroll")).toHaveAttribute("aria-pressed", "true");
+  const scroll = dialog.getByRole("region", { name: "Continuous pages" });
+  await scroll.hover();
+  await page.mouse.wheel(0, await scroll.evaluate(el => el.scrollHeight));
   await expectPage(dialog, "Second timeline", "green");
-  const canvas = dialog.locator(".pdf-page canvas:visible");
+  const canvas = dialog.locator('[data-page="2"] canvas:visible');
   const width = await canvas.evaluate((el: HTMLCanvasElement) => el.width);
   await button("Zoom in").click();
   await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width)).toBeGreaterThan(width);

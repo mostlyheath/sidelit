@@ -191,7 +191,7 @@ function Sheet({ doc, number, width, zoom, measure, ready }: {
 }
 
 function Continuous({ doc, number, zoom, jump, turn, position }: {
-  position?: PdfWorkspace["position"];
+  position?: PdfPosition;
   doc: PDFDocumentProxy; number: number; zoom: number; jump: number; turn: (n: number) => void;
 }) {
   const pane = useRef<HTMLDivElement>(null);
@@ -226,16 +226,20 @@ function Continuous({ doc, number, zoom, jump, turn, position }: {
       result.push(result[i - 1] + (ratios.get(i) ?? 1.3) * width * zoom + 14);
     return result;
   }, [doc, ratios, width, zoom]);
-  const anchor = useRef({ jump, fraction: position?.fraction ?? 0 });
+  const anchor = useRef({ jump, fraction: position?.fraction ?? 0, top: 0, span: 0 });
+  const top = offsets[number - 1];
+  const span = offsets[number] - top;
   useLayoutEffect(() => {
     if (!width) return;
-    const view = pane.current!;
-    const top = offsets[number - 1];
-    const fraction = anchor.current.jump === jump ? anchor.current.fraction : 0;
-    anchor.current = { jump, fraction };
+    const previous = anchor.current;
+    // Writing scrollTop back during a wheel gesture interrupts WebKit's momentum.
+    // Only reposition for navigation or a change to the anchored page's geometry.
+    if (previous.jump === jump && previous.top === top && previous.span === span) return;
+    const fraction = previous.jump === jump ? previous.fraction : 0;
+    anchor.current = { jump, fraction, top, span };
     if (position) position.fraction = fraction;
-    view.scrollTop = scrollCoordinate(top + fraction * (offsets[number] - top));
-  }, [offsets, width, jump, number, position]);
+    pane.current!.scrollTop = scrollCoordinate(top + fraction * span);
+  }, [top, span, width, jump, position]);
   function scroll() {
     const view = pane.current!;
     if (!width) return;
@@ -244,8 +248,10 @@ function Continuous({ doc, number, zoom, jump, turn, position }: {
     while (page < doc.numPages && offsets[page] <= y) page++;
     while (page > 1 && offsets[page - 1] > y) page--;
     const start = offsets[page - 1];
-    anchor.current.fraction = Math.max(0, Math.min(1, (view.scrollTop - start) / (offsets[page] - start)));
-    if (position) position.fraction = anchor.current.fraction;
+    const span = offsets[page] - start;
+    const fraction = Math.max(0, Math.min(1, (view.scrollTop - start) / span));
+    anchor.current = { jump, fraction, top: start, span };
+    if (position) position.fraction = fraction;
     if (page !== number) turn(page);
   }
   const sheets = [];
@@ -260,7 +266,7 @@ function Continuous({ doc, number, zoom, jump, turn, position }: {
   }
   return <div className="pdf-scroll pdf-continuous" ref={pane} tabIndex={0} role="region" aria-label="Continuous pages" onScroll={scroll}>
     <div style={{ position: "relative", margin: "0 auto", width: width * zoom,
-      height: offsets[doc.numPages], minHeight: 'calc(100cqh + ' + offsets[doc.numPages - 1] + 'px)' }}>
+      height: offsets[doc.numPages], minHeight: 'calc(100% + ' + offsets[doc.numPages - 1] + 'px)' }}>
       {sheets}
       {!painted && <p role="status" style={{ top: offsets[number - 1], bottom: "auto" }}>Loading page {number}…</p>}
     </div>
@@ -271,25 +277,27 @@ function Continuous({ doc, number, zoom, jump, turn, position }: {
 // A host sends a path first. Its size is known only when the native read completes.
 export type PdfFile = Pick<File, "name" | "arrayBuffer"> & { size?: number; machine?: string };
 
+export interface PdfPosition {
+  page: number; fraction?: number; continuous: boolean; level?: number;
+  layoutChanged: (continuous: boolean) => void;
+  changed?: (page: number, total: number, level: number) => void;
+}
+
 export interface PdfWorkspace {
   openNotes: () => import("../annotations").AnnotationFile;
   find?: RefObject<((delta?: number) => void) | null>;
   findCount?: (count: number | undefined) => void;
-  position: {
-    page: number; fraction?: number; continuous: boolean; level?: number;
-    layoutChanged: (continuous: boolean) => void;
-    changed?: (page: number, total: number, level: number) => void;
-  };
   sidebar: boolean;
   toggleSidebar: () => void;
   tabbed: boolean;
   action: (id: string) => void;
 }
 
-export default function PdfReader({ file, onClose, claim, workspace }: { file: PdfFile; workspace?: PdfWorkspace; onClose: () => void; claim: (file: PdfFile) => PdfInput }) {
+export default function PdfReader({ file, onClose, claim, workspace, position }: {
+  file: PdfFile; workspace?: PdfWorkspace; position?: PdfPosition; onClose: () => void; claim: (file: PdfFile) => PdfInput;
+}) {
   const frame = useRef<HTMLElement>(null);
   const attach = useCallback((element: HTMLElement | null) => { frame.current = element; }, []);
-  const position = workspace?.position;
   const [doc, setDoc] = useState<PDFDocumentProxy>();
   const [error, setError] = useState<string>();
   const [receiving, setReceiving] = useState(!!file.machine);
@@ -337,14 +345,14 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
     setPanel(undefined);
     frame.current?.focus({ preventScroll: true });
   }
-  function toggleScrolling() {
+  function chooseLayout(on: boolean) {
     if (position) {
-      position.continuous = !continuous;
-      position.fraction = 0;
-      position.layoutChanged(!continuous);
+      position.continuous = on;
+      if (on !== continuous) position.fraction = 0;
+      position.layoutChanged(on);
     }
-    if (!continuous) frames.clear();
-    setContinuous(!continuous);
+    if (on && !continuous) frames.clear();
+    setContinuous(on);
     frame.current?.focus({ preventScroll: true });
   }
   function go(target: number) {
@@ -493,13 +501,14 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
           <button aria-label="Find in PDF" title="Find in PDF" aria-expanded={panel === "find"} onClick={openFind}><Icon name="find" /></button>
           {workspace && <button aria-label="Highlights and notes" title="Highlights and notes" aria-expanded={panel === "notes"}
             onClick={() => panel === "notes" ? dismiss() : setPanel("notes")}><Icon name="bookmark" /></button>}
-          {!workspace && <button aria-pressed={continuous} onClick={toggleScrolling}>Scroll</button>}
+          {!workspace && <button aria-pressed={continuous} onClick={() => chooseLayout(!continuous)}>Scroll</button>}
         </div>}
         {workspace && <ReadingTools onOpen={closeLibrary} workspace={{ action: workspace.action, pdf: true, pdfActions: doc ? [
           { label: "Find in PDF", icon: <Icon name="find" />, run: openFind },
           { label: "PDF contents", icon: <Icon name="contents" />, run: () => setPanel("contents") },
           { label: "Highlights and notes", icon: <Icon name="bookmark" />, run: () => setPanel("notes") },
-          { label: "Continuous scrolling", pressed: continuous, run: toggleScrolling },
+          { label: "Continuous scrolling", pressed: continuous, run: () => chooseLayout(true) },
+          { label: "Single page", pressed: !continuous, run: () => chooseLayout(false) },
         ] : [] }} />}
         {workspace && !workspace.tabbed && <button type="button" aria-label="Close PDF" title="Close PDF" onClick={onClose}><Icon name="close" /></button>}
       </div>

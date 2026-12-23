@@ -345,7 +345,7 @@ Open the PDF to keep its original figures, equations and layout. Use the page nu
 
 Press **⌘F** to find selectable text. Enter moves to the next match and Shift+Enter moves back. Escape closes Find. Scans need an existing text layer. **PDF contents** lists the document’s own outline when available. On narrow screens both tools are under **Document actions**.
 
-In the reading workspace, scroll through a PDF with a mouse wheel, trackpad or touch. Turn off **Document actions → Continuous scrolling** for one page at a time. Sidelit remembers that choice for new PDFs. Other open tabs keep their layout.
+PDFs scroll continuously by default. Use a mouse wheel, trackpad or touch to move between pages. In the **…** menu, choose **Single page** to turn pages one at a time or **Continuous scrolling** to scroll through the whole document. The classic workspace has a **Scroll** toggle instead. Sidelit remembers your choice for new PDFs. Other open tabs keep their layout.
 
 Select text on a single page to highlight it or add a private note. Open **Highlights and notes** to bookmark the current page or return to a passage. Local marks stay on this device. For a PDF from another machine the marks last until you close its tab. After following an internal reference, choose **Back to page** or press **Alt+Left** to return.
 

@@ -74,7 +74,7 @@ import Icon from "./Icon";
 import Toolbar from "./Toolbar";
 import Sidebar, { type SidebarView } from "./Sidebar";
 import StatusFooter, { CHECKING_UPDATES, NIGHTLY_ON_STABLE, type SetupFooter } from "./StatusFooter";
-import type { PdfFile, PdfWorkspace } from "./scorro/PdfReader";
+import type { PdfFile, PdfPosition } from "./scorro/PdfReader";
 import PdfTrial, { usePdfPreparation } from "./PdfTrial";
 import Welcome from "./Welcome";
 import Dialogs, { type Prompt } from "./Dialogs";
@@ -143,7 +143,15 @@ interface PdfTab {
   id: string;
   file: PdfFile;
   path?: string;
-  position: PdfWorkspace["position"];
+  position: PdfPosition;
+}
+
+function newPdfPosition(): PdfPosition {
+  return {
+    page: 1,
+    continuous: windowStore.getItem("pdfContinuousScrolling") !== "false",
+    layoutChanged: on => windowStore.setItem("pdfContinuousScrolling", String(on)),
+  };
 }
 
 function localPdf(path: string, bytes: ArrayBuffer): PdfFile {
@@ -409,7 +417,7 @@ export default function App() {
   const codeFont = fontStack(fonts.codeFont.choice, installed?.fixed, true);
   const [fullWidth, setFullWidth] = useState(() => savedFullWidth(windowStore.getItem(READING_WIDTH_KEY)));
   const [notify, setNotify] = useState(() => savedNotify(windowStore.getItem(NOTIFY_KEY)));
-  const [pdf, setPdf] = useState<{ file: PdfFile; key: number }>();
+  const [pdf, setPdf] = useState<{ file: PdfFile; key: number; position: PdfPosition }>();
   const pdfVisit = useRef(0);
   const pdfPicker = useRef<HTMLInputElement>(null);
   const pdfPreparation = usePdfPreparation();
@@ -857,10 +865,9 @@ export default function App() {
   const addPdfTab = useCallback((file: PdfFile, id: string, path?: string) => {
     const saved = path && rememberPosition.current ? reading.pdf(path) : undefined;
     let first = true;
-    const position: PdfTab["position"] = {
+    const position: PdfPosition = {
+      ...newPdfPosition(),
       page: saved?.page ?? 1, level: saved?.level,
-      continuous: windowStore.getItem("pdfContinuousScrolling") !== "false",
-      layoutChanged: on => windowStore.setItem("pdfContinuousScrolling", String(on)),
       changed(page, total, level) {
         if (path) reading.recordPdf(path, rememberPosition.current ? { page, total, level } : undefined, first);
         first = false;
@@ -869,7 +876,7 @@ export default function App() {
     setPdfTabs(old => old.some(tab => tab.id === id) ? old : [...old, { id, file, path, position }]);
   }, [reading]);
   const openPdfTab = useCallback((file: PdfFile, key: number, path?: string) => {
-    if (!openScorroRef.current) { setPdf({ file, key }); return; }
+    if (!openScorroRef.current) { setPdf({ file, key, position: newPdfPosition() }); return; }
     const id = "pdf:" + (path ?? key);
     addPdfTab(file, id, path);
     activate(id, false);
@@ -2327,8 +2334,8 @@ export default function App() {
           <Contained name="The document view" note={doc ? "Your draft is kept, and Save still works." : undefined}
             resetKey={`${active}\n${serverUrl}\n${mode}\n${comparison?.kind ?? ""}`} className="contained-fill">
           {activePdf && !serverUrl ? (
-            <PdfTrial key={activePdf.id} preparation={pdfPreparation} file={activePdf.file}
-              workspace={{ openNotes: () => annotations.open(activePdf.path ?? activePdf.id), find: pdfFind, findCount: setPdfMatches, position: activePdf.position, sidebar, toggleSidebar, tabbed: showTabs, action: actions.action }}
+            <PdfTrial key={activePdf.id} preparation={pdfPreparation} file={activePdf.file} position={activePdf.position}
+              workspace={{ openNotes: () => annotations.open(activePdf.path ?? activePdf.id), find: pdfFind, findCount: setPdfMatches, sidebar, toggleSidebar, tabbed: showTabs, action: actions.action }}
               onClose={() => closePdfTab(activePdf.id)} />
           ) : inReader && readerView ? readerView : doc?.editorPending ? null : doc ? (
             <>
@@ -2603,7 +2610,7 @@ export default function App() {
           else pdfPreparation.cancel();
           event.target.value = "";
         }} />
-      {pdf && <PdfTrial key={`pdf-${pdf.key}`} preparation={pdfPreparation} file={pdf.file} onClose={() => setPdf(undefined)} />}
+      {pdf && <PdfTrial key={`pdf-${pdf.key}`} preparation={pdfPreparation} file={pdf.file} position={pdf.position} onClose={() => setPdf(undefined)} />}
       {!inReader && readerView}
       {diagram && <Contained name="The diagram" note="The document is not affected.">
         <DiagramView drawing={diagram.drawing} from={diagram.from} onClose={() => setDiagram(undefined)} />
