@@ -1,0 +1,11 @@
+> Both Macs timed out over SSH. May I push the candidate and benchmark to a temporary public branch and run the comparison on a GitHub-hosted Apple Silicon Mac? This would leave main, Nightly and Stable unchanged.
+
+Yes, use a temporary branch
+
+---
+
+slarti should work?
+
+---
+
+weird. this may be an issue with my tailscale ssh policy
