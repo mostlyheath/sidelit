@@ -23,6 +23,8 @@ def request(path, body=None):
                                  headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=15) as response:
         value = json.load(response)['value']
+    if isinstance(value, dict) and value.get('error') in ('script timeout', 'timeout'):
+        raise TimeoutError('WebDriver timed out')
     if isinstance(value, dict) and value.get('error'):
         raise RuntimeError('WebDriver operation failed')
     return value
@@ -35,7 +37,7 @@ def wait(check, description, timeout=20):
             value = check()
             if value:
                 return value
-        except (ConnectionError, urllib.error.URLError):
+        except (ConnectionError, TimeoutError, urllib.error.URLError):
             pass
         time.sleep(.1)
     raise TimeoutError(description)
@@ -69,7 +71,11 @@ def run(binary, fixture, mode, folder):
         start = time.monotonic()
         subprocess.run([binary], check=True, capture_output=True, timeout=20)
         wait(lambda: request('/status')['ready'], 'WebDriver')
+        # As in desktop-smoke, navigation can discard a script even when the driver is up.
+        # Only retry the read-only Home poll. No document has been requested yet.
+        time.sleep(.5)
         session = request('/session', {'capabilities': {}})['sessionId']
+        request(f'/session/{session}/timeouts', {'script': 5000})
 
         def js(script, *args):
             return request(f'/session/{session}/execute/sync', {'script': script, 'args': args})
@@ -79,8 +85,12 @@ def run(binary, fixture, mode, folder):
 
         home()
         startup = (time.monotonic() - start) * 1000
+        request(f'/session/{session}/timeouts', {'script': 30000})
         environment = js('''return {width:innerWidth, height:innerHeight, scale:devicePixelRatio,
             webkit:navigator.userAgent, idle:typeof requestIdleCallback==="function",
+            overflowAnchor:CSS.supports("overflow-anchor","auto"),
+            contentVisibility:CSS.supports("content-visibility","auto"),
+            intrinsicSize:CSS.supports("contain-intrinsic-block-size","auto 1lh"),
             nativeFind:typeof window.find==="function"}''')
         if mode == 'native' and not environment['nativeFind']:
             raise RuntimeError('No window.find in this WKWebView')

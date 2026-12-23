@@ -87,5 +87,7 @@ async function measureReader(query, mode) {
   await frame();
   await frame();
   if (!inPane(prose, pane)) throw Error("Return failed");
-  return { firstProse, ready, openingGap, findPanel, dispatch, findThroughFrames, findGap, scrollGap };
+  const classes = reader.querySelector(".scorro-page").classList;
+  const layout = classes.contains("sc-eager") ? "eager" : classes.contains("sc-long") ? "deferred" : "ungrouped";
+  return { firstProse, ready, openingGap, findPanel, dispatch, findThroughFrames, findGap, scrollGap, layout };
 }
