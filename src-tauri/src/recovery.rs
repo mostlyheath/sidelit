@@ -247,25 +247,40 @@ fn now() -> u64 {
         .as_secs()
 }
 
-// Check the whole file on every write, but skip allocating all the previous
-// drafts just to inspect their envelope.
-fn newer_checkpoint(path: &Path) -> Option<u64> {
-    #[derive(Deserialize)]
-    struct Header {
-        version: u64,
-    }
-    let mut file = files::open_private(path).ok()?;
-    let bounded = files::bounded_reader(&file, files::MAX_VERSION_PROBE).ok()?;
-    let mut reader = BufReader::with_capacity(64 * 1024, bounded);
-    // Serde also accepts positional arrays for structs. Only fast-path objects.
-    if reader.fill_buf().ok()?.first() == Some(&b'{') {
-        if let Ok(header) = serde_json::from_reader::<_, Header>(&mut reader) {
-            return (reader.get_ref().limit() > 0 && header.version > FORMAT)
-                .then_some(header.version);
+// The previous session is already in memory. Compare its serialized bytes
+// with the file in bounded chunks, falling back to the version probe on any
+// difference. Never infer that a checkpoint is unchanged from its metadata.
+struct CompareCheckpoint<R>(R);
+
+impl<R: BufRead> Write for CompareCheckpoint<R> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let disk = self.0.fill_buf()?;
+        let n = disk.len().min(bytes.len());
+        if disk[..n] != bytes[..n] {
+            return Err(io::Error::other("Checkpoint changed"));
         }
+        self.0.consume(n);
+        Ok(n)
     }
-    // Preserve the existing probe for duplicate version fields and unusual JSON.
-    file.rewind().ok()?;
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn newer_checkpoint(path: &Path, previous: Option<&Record>) -> Option<u64> {
+    let mut file = files::open_private(path).ok()?;
+    if let Some(record) = previous {
+        let bounded = files::bounded_reader(&file, files::MAX_VERSION_PROBE).ok()?;
+        let mut disk = CompareCheckpoint(BufReader::with_capacity(64 * 1024, bounded));
+        let mut writer = BufWriter::with_capacity(64 * 1024, &mut disk);
+        let matched = serde_json::to_writer(&mut writer, record).is_ok() && writer.flush().is_ok();
+        drop(writer);
+        if matched && disk.0.fill_buf().is_ok_and(|tail| tail.is_empty()) {
+            return None;
+        }
+        file.rewind().ok()?;
+    }
     let bytes = files::read_file(&file, files::MAX_VERSION_PROBE).ok()?;
     files::newer_format(&serde_json::from_slice(&bytes).ok()?, "version", FORMAT)
 }
@@ -347,7 +362,7 @@ impl Store {
     }
     fn write(&mut self, path: &Path, mut record: Record) -> Result<()> {
         // A newer Sidelit may have written here since this one read the file.
-        if let Some(version) = newer_checkpoint(path) {
+        if let Some(version) = newer_checkpoint(path, self.record.as_ref()) {
             self.newer = Some(version);
             self.record = Some(Record::default());
             self.by_default = false;
@@ -853,6 +868,34 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_comparison_handles_short_reads_and_detects_late_changes() {
+        let bytes = "☀🌖\r\n".repeat(32_768).into_bytes();
+        let mut disk = CompareCheckpoint(BufReader::with_capacity(13, bytes.as_slice()));
+        disk.write_all(&bytes).unwrap();
+        assert!(disk.0.fill_buf().unwrap().is_empty());
+
+        let mut short = CompareCheckpoint(&bytes[..bytes.len() - 1]);
+        assert_eq!(
+            short.write_all(&bytes).unwrap_err().kind(),
+            io::ErrorKind::WriteZero
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("private/session.json");
+        let mut store = Store::default();
+        let mut draft = session();
+        draft.documents[0].text = String::from_utf8(bytes).unwrap();
+        store.checkpoint(&path, draft).unwrap();
+        let mut edited = fs::read(&path).unwrap();
+        assert_eq!(edited.pop(), Some(b'}'));
+        // The file agrees for many chunks before a duplicate version at the end.
+        edited.extend_from_slice(br#","version":2}"#);
+        fs::write(&path, &edited).unwrap();
+        assert_eq!(store.checkpoint(&path, session()).unwrap_err(), LEFT_ALONE);
+        assert_eq!(fs::read(&path).unwrap(), edited);
+    }
+
+    #[test]
     fn streamed_version_check_matches_the_file_probe() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("session.json");
@@ -870,7 +913,7 @@ mod tests {
         ] {
             fs::write(&path, json).unwrap();
             assert_eq!(
-                newer_checkpoint(&path),
+                newer_checkpoint(&path, Some(&Record::default())),
                 files::newer_file(&path, "version", FORMAT)
             );
         }
