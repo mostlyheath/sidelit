@@ -476,6 +476,21 @@ mod tests {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
 
+    #[test]
+    fn snapshot_digest_matches_standard_sha256_across_backends() {
+        let text = "\u{feff}# Document\r\n\0\n🙂";
+        let opened = snapshot_of(text.as_bytes().to_vec()).unwrap();
+        assert_eq!(opened.text, text);
+        assert_eq!(
+            opened.hash,
+            "a5483372bf463425863353fdc106305369fe77010fa6a170fc7511918c9d34ea"
+        );
+        assert_eq!(
+            hash(&vec![b'a'; 1_000_000]),
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+        );
+    }
+
     // A temporary folder by its canonical path, as a grant names it (on macOS the temporary
     // folder is reached through the `/var` link).
     fn folder() -> (tempfile::TempDir, PathBuf) {
