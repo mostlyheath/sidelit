@@ -6,7 +6,7 @@ import { bodyOffset } from "./frontmatter";
 type Mark = [kind: "emphasis" | "strong", from: number, to: number] |
   [kind: "linkReference", from: number, to: number, captionEnd: number];
 
-interface ProseLine {
+export interface ProseLine {
   type: "prose";
   line: number;
   offset: number;
@@ -66,9 +66,24 @@ function block(source: string, offset: number, line: number, links?: ReadonlySet
     depth: prefix ? prefix[1].length as Heading["depth"] : 0, marks: spans };
 }
 
+// Keep rendering, indexed text and the full inline tree on the same
+// half-open UTF-16 intervals. All marks are non-nested and verified.
+export function visitProse(line: ProseLine, visit: (kind: "text" | Mark[0], from: number, to: number,
+  start: number, end: number) => void) {
+  let start = line.depth ? line.depth + 1 : 0;
+  for (const [kind, from, to, captionEnd] of line.marks) {
+    visit("text", start, from, start, from);
+    const n = kind === "strong" ? 2 : 1;
+    visit(kind, from, to, from + n, captionEnd ?? to - n);
+    start = to;
+  }
+  const length = line.end - line.offset;
+  if (start < length) visit("text", start, length, start, length);
+}
+
 export function expandBlock(input: string, block: ParsedBlock): Root["children"][number] {
   if (block.type !== "prose") return block;
-  const { line, offset, end, depth, marks } = block;
+  const { line, offset, end, depth } = block;
   const source = input.slice(offset, end);
   const point = (i: number) => ({ line, column: i + 1, offset: offset + i });
   // These nodes are frozen before publication. Adjacent siblings can
@@ -84,20 +99,15 @@ export function expandBlock(input: string, block: ParsedBlock): Root["children"]
     type: "text", value: source.slice(a, b), position,
   });
   const children: PhrasingContent[] = [];
-  let start = depth ? depth + 1 : 0;
-  for (const [type, from, to, captionEnd] of marks) {
-    children.push(text(start, from, sibling(start, from)));
-    if (type === "linkReference") {
-      const label = source.slice(captionEnd + 2, to - 1);
+  visitProse(block, (type, from, to, start, end) => {
+    const position = sibling(from, to);
+    if (type === "text") children.push(text(start, end, position));
+    else if (type === "linkReference") {
+      const label = source.slice(end + 2, to - 1);
       children.push({ type, referenceType: "full", label, identifier: label.toLowerCase(),
-        children: [text(from + 1, captionEnd)], position: sibling(from, to) });
-    } else {
-      const n = type === "strong" ? 2 : 1;
-      children.push({ type, children: [text(from + n, to - n)], position: sibling(from, to) });
-    }
-    start = to;
-  }
-  if (start < source.length) children.push(text(start, source.length, sibling(start, source.length)));
+        children: [text(start, end)], position });
+    } else children.push({ type, children: [text(start, end)], position });
+  });
   if (depth) return { type: "heading", depth, children, position: range };
   return { type: "paragraph" as const, children, position: range };
 }

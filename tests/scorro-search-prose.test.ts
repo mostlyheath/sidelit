@@ -1,7 +1,9 @@
+// @vitest-environment happy-dom
 import { expect, it, vi } from "vitest";
-import { findMatches, parseDocument } from "@sidelit/scorro";
+import { createRenderer, selectionAnchor } from "@sidelit/scorro/render";
+import { blockText, createAnchor, findMatches, parseDocument } from "@sidelit/scorro";
 import { loadDocument, type ParseReply } from "@sidelit/scorro/loader";
-import { indexRichBlocks } from "../packages/engine/src/document";
+import { indexRichBlocks, isCompact } from "../packages/engine/src/document";
 import { proseRun } from "../packages/engine/src/prose";
 
 const input = {
@@ -42,7 +44,7 @@ async function open(reset: boolean) {
   vi.stubGlobal("Worker", class { constructor() { return worker; } });
   try {
     const doc = await loadDocument(input, new AbortController().signal);
-    expect(doc).toEqual(full);
+    if (reset) expect(doc).toEqual(full);
     return { doc, full };
   } finally { vi.unstubAllGlobals(); }
 }
@@ -78,4 +80,44 @@ it("skips only verified lines when indexing definitions, footnotes and math", as
   if (paragraph.type !== "paragraph") throw Error("Missing paragraph");
   expect(paragraph.children[0].position?.end).toBe(paragraph.children[1].position?.start);
   expect(Object.isFrozen(paragraph.children[0].position?.end)).toBe(true);
+});
+
+it("renders and searches without expanding paragraph children, then captures exact frozen evidence", async () => {
+  const { doc, full } = await open(false);
+  const paragraph = doc.root.children[2];
+  if (paragraph.type !== "paragraph") throw Error("Missing paragraph");
+  const follow = vi.fn();
+  const renderer = createRenderer(doc, { onLink: follow });
+  const ordinary = createRenderer(full, { onLink: follow });
+  const article = document.createElement("article");
+  document.body.append(article);
+  try {
+    for (const block of [2, 3]) {
+      const node = doc.root.children[block];
+      expect(isCompact(node)).toBe(true);
+      const p = renderer.renderBlock(block);
+      article.append(p);
+      expect(p.outerHTML).toBe(ordinary.renderBlock(block).outerHTML);
+      expect(blockText(doc, block)).toBe(blockText(full, block));
+      expect(isCompact(node)).toBe(true);
+      expect(Object.isFrozen(node.position?.end)).toBe(true);
+    }
+    const link = article.querySelector("a")!;
+    link.click();
+    expect(follow).toHaveBeenCalledWith("/hidden", link);
+    const match = findMatches(doc, "the letter").matches[0];
+    expect(isCompact(paragraph)).toBe(true);
+    const selection = document.getSelection()!;
+    selection.setBaseAndExtent(link.firstChild!, 0, link.firstChild!, 10);
+    expect(selectionAnchor(article, doc)).toEqual(createAnchor(full, match));
+    expect(isCompact(paragraph)).toBe(false);
+    expect(isCompact(doc.root.children[3])).toBe(true);
+    expect(Object.isFrozen(paragraph.children)).toBe(true);
+    expect(paragraph.children).toBe(paragraph.children);
+    expect(doc).toStrictEqual(full);
+    expect(renderer.renderBlock(2).outerHTML).toBe(article.firstElementChild!.outerHTML);
+  } finally {
+    document.getSelection()?.removeAllRanges();
+    article.remove();
+  }
 });

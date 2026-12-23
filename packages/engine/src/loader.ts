@@ -1,7 +1,7 @@
 import { expandRow, type ParsedRow } from "./table";
 import { expandBlock, unpackBlocks, type ParsedBlock } from "./prose";
 import type { Root, TableRow } from "mdast";
-import { assemble, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
+import { assemble, compactParagraph, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
 
 export type ParseRequest = { text: string; preview: boolean; proseVersion?: 1 } | { type: "resume" };
 export type ParseReply =
@@ -96,6 +96,10 @@ export async function loadDocument(
               if (block.type === "prose") {
                 if (children.length > first && prose.at(-1) === children.length) prose[prose.length - 1]++;
                 else prose.push(children.length, children.length + 1);
+                if (!block.depth && !rows.length) {
+                  children.push(compactParagraph(input.text, block));
+                  continue;
+                }
               }
               const node = expandBlock(input.text, block);
               if (rows.length) {

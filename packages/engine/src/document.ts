@@ -1,4 +1,5 @@
-import type { Nodes, Root } from "mdast";
+import { expandBlock, visitProse, type ProseLine } from "./prose";
+import type { Nodes, Paragraph, Root } from "mdast";
 
 /** The bound for this experimental read path, in UTF-16 code units. */
 export const SCORRO_LIMIT = 4 * 1024 * 1024;
@@ -55,6 +56,52 @@ export function childSeparator(node: Nodes): string {
     node.type === "link" || node.type === "linkReference" ? "" : "\n";
 }
 
+const lines = new WeakMap<Paragraph, ProseLine>();
+
+// The loader owns these decoded marks. Keep them private and materialize
+// exact frozen mdast children only for consumers that walk the inline tree.
+export function compactParagraph(input: string, line: ProseLine): Paragraph {
+  const { offset, end, line: number } = line;
+  const position = Object.freeze({
+    start: Object.freeze({ line: number, column: 1, offset }),
+    end: Object.freeze({ line: number, column: end - offset + 1, offset: end }),
+  });
+  let children: Paragraph["children"] | undefined;
+  const paragraph: Paragraph = {
+    type: "paragraph", position,
+    get children() {
+      if (!children) {
+        const node = expandBlock(input, line);
+        if (node.type !== "paragraph") throw Error("Invalid prose");
+        freezeTree(node);
+        children = node.children;
+        lines.delete(paragraph);
+      }
+      return children;
+    },
+  };
+  lines.set(paragraph, line);
+  return Object.freeze(paragraph);
+}
+
+export function isCompact(node: Nodes) {
+  return node.type === "paragraph" && lines.has(node);
+}
+
+export function visitParagraph(node: Paragraph, input: string, visit: (kind: "text" | "strong" | "emphasis" | "linkReference",
+  value: string, identifier?: string, raw?: string) => void) {
+  const line = lines.get(node);
+  if (!line) return false;
+  const { offset } = line;
+  visitProse(line, (kind, from, to, start, end) => {
+    const value = input.slice(offset + start, offset + end);
+    if (kind === "linkReference") {
+      visit(kind, value, input.slice(offset + end + 2, offset + to - 1).toLowerCase(), input.slice(offset + from, offset + to));
+    } else visit(kind, value);
+  });
+  return true;
+}
+
 // A WeakMap keeps repeated searches cheap, without retaining a closed document.
 const indices = new WeakMap<ScorroDocument, string[]>();
 export function blockText(doc: ScorroDocument, block: number): string {
@@ -65,7 +112,14 @@ export function blockText(doc: ScorroDocument, block: number): string {
     index = [];
     indices.set(doc, index);
   }
-  return index[block] ??= plainText(node);
+  if (index[block] !== undefined) return index[block];
+  const line = node.type === "paragraph" && lines.get(node);
+  if (!line) return index[block] = plainText(node);
+  let text = "";
+  visitProse(line, (_, _from, _to, start, end) => {
+    text += doc.input.text.slice(line.offset + start, line.offset + end);
+  });
+  return index[block] = text;
 }
 
 export function freezeTree(node: Nodes) {

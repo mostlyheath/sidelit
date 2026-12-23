@@ -1,5 +1,5 @@
 import type { Definition, Nodes, Parents, Table } from "mdast";
-import { indexRichBlocks, type ScorroDocument } from "./document";
+import { indexRichBlocks, visitParagraph, type ScorroDocument } from "./document";
 import { diagramRenderer, mathRenderer } from "./render-graphics";
 import { registerBlock } from "./render-anchor";
 
@@ -235,11 +235,26 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
     return from !== undefined && to !== undefined ? doc.input.text.slice(from, to) : "";
   }
 
+  function paragraph(node: Extract<Nodes, { type: "paragraph" }>) {
+    const p = element("p");
+    const compact = visitParagraph(node, doc.input.text, (kind, value, identifier, raw) => {
+      if (kind === "text") p.appendChild(document.createTextNode(value));
+      else if (kind === "linkReference") {
+        const target = definitions.get(identifier!);
+        if (!target) return p.appendChild(document.createTextNode(raw!));
+        const a = link(target.url, target.title);
+        a.textContent = value;
+        p.appendChild(a);
+      } else p.appendChild(element(kind === "strong" ? "strong" : "em", undefined, value));
+    });
+    return compact ? p : children(p, node);
+  }
+
   function draw(node: Nodes, parent?: Parents): HTMLElement | Text {
     switch (node.type) {
       case "text": return document.createTextNode(node.value);
       case "heading": return children(element(`h${node.depth}`), node);
-      case "paragraph": return children(element("p"), node);
+      case "paragraph": return paragraph(node);
       case "strong": return children(element("strong"), node);
       case "emphasis": return children(element("em"), node);
       case "delete": return children(element("del"), node);

@@ -1,5 +1,5 @@
 import type { Nodes } from "mdast";
-import { assemble, freezeTree, matchTarget, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
+import { assemble, isCompact, freezeTree, matchTarget, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
 import { prosePreview } from "./prose";
 import { loadDocument, prepareParser } from "./loader";
 import { createRenderer, installMathSelection, type ScorroRenderer } from "./render";
@@ -169,6 +169,7 @@ const destinations = new WeakMap<HTMLElement, (block: number) => void>();
 
 function equationCount(node: Nodes): number {
   if (node.type === "math" || node.type === "inlineMath") return 1;
+  if (isCompact(node)) return 0;
   let count = 0;
   if ("children" in node) for (const child of node.children) count += equationCount(child);
   return count;
