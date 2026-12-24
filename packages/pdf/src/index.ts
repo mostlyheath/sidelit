@@ -141,6 +141,7 @@ export type PdfInput = {
   port: Worker;
   renderer?: ReturnType<typeof prepareRenderer>;
   bytes?: Promise<ArrayBuffer>;
+  cancelRead?: () => void;
   ranges?: PdfRangeSource;
 };
 
@@ -154,7 +155,7 @@ interface LoadOptions {
 }
 
 /** Claim a dedicated parser and optional prepared renderer. Dispose on close, even during loading. */
-export function loadPdf({ port, bytes, ranges, renderer }: PdfInput, options: LoadOptions = {}) {
+export function loadPdf({ port, bytes, cancelRead, ranges, renderer }: PdfInput, options: LoadOptions = {}) {
   let loading: PDFDocumentLoadingTask | undefined;
   let worker: PDFWorker | undefined;
   let transport: RangeTransport | undefined;
@@ -165,6 +166,7 @@ export function loadPdf({ port, bytes, ranges, renderer }: PdfInput, options: Lo
     if (disposed) return;
     disposed = true;
     transport?.abort();
+    cancelRead?.();
     port.onerror = null;
     rejectOpen(new DOMException("Closed PDF", "AbortError"));
     const release = () => { worker?.destroy(); port.terminate(); renderer?.dispose(); };

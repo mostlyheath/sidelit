@@ -999,6 +999,36 @@ test.describe("PDFs handed over by connected Sidelit hosts", () => {
     expect(await mock.calls("remote_pdf")).toHaveLength(1);
   });
 
+  test("closing before native reservation returns never starts the PDF transfer", async ({ page, mock }) => {
+    await mock.hold("remote_pdf_start");
+    await mock.fromHost("arthur", [arrival(a)]);
+    await expect.poll(async () => (await mock.calls("remote_pdf_start")).length).toBe(1);
+    await page.getByRole("button", { name: "Close PDF", exact: true }).click();
+    await expect(page.locator(".pdf-reader")).toHaveCount(0);
+    await mock.release("remote_pdf_start");
+    await expect.poll(async () => (await mock.calls("remote_pdf_cancel")).length).toBe(1);
+    expect(await mock.calls("remote_pdf")).toHaveLength(0);
+  });
+
+  test("switching hosts cancels only the pending PDF and ignores its late bytes", async ({ page, mock }) => {
+    await mock.hold("remote_pdf");
+    await mock.fromHost("arthur", [arrival(a)]);
+    await expect.poll(async () => (await mock.calls("remote_pdf")).length).toBe(1);
+    const first = (await mock.calls("remote_pdf"))[0].args.transfer;
+    await mock.fromHost("marvin", [arrival(b)]);
+    await page.locator(".tabs .tab button").filter({ hasText: "on marvin" }).click();
+    await expect.poll(async () => (await mock.calls("remote_pdf_cancel")).map(c => c.args.transfer)).toEqual([first]);
+    await expect.poll(async () => (await mock.calls("remote_pdf")).length).toBe(2);
+    expect((await mock.calls("remote_pdf"))[1].args.transfer).not.toBe(first);
+    await mock.release("remote_pdf");
+    const pdf = page.locator(".pdf-reader");
+    await expectPage(pdf, "Other paper", "red");
+    await page.getByTitle("Close paper.pdf on marvin").click();
+    await expectPage(pdf, "Introduction", "blue");
+    expect((await mock.calls("remote_pdf_cancel")).map(c => c.args.transfer)).toEqual([first]);
+    expect((await mock.calls("remote_pdf")).map(c => c.args.id)).toEqual([a, b, a]);
+  });
+
   test("one client keeps same-name papers separate and reads only the active tab", async ({ page, mock }) => {
     const pdf = page.getByRole("region", { name: "PDF reader" });
     await mock.fromHost("arthur", [arrival(a)]);

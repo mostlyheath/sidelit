@@ -524,7 +524,25 @@ export const api = {
   remoteRoot: (machine: string) => invoke<string>("remote_root", { machine }),
   /** Asks the person in a native dialog; the identity it granted, or null if they declined. */
   remoteChoose: (id: string, folder: boolean) => withPaths([id], () => invoke<string | null>("remote_choose", { id, folder })),
-  remotePdf: (id: string) => withPaths([id], () => invoke<ArrayBuffer>("remote_pdf", { id })),
+  remotePdf: (id: string, signal?: AbortSignal) => withPaths([id], async () => {
+    signal?.throwIfAborted();
+    // Reserve before starting the blocking job. An early close can then
+    // retire this exact read even if the two IPC calls arrive out of order.
+    const transfer = await invoke<number>("remote_pdf_start");
+    const cancel = () => { void invoke<void>("remote_pdf_cancel", { transfer }).catch(() => {}); };
+    if (signal?.aborted) {
+      cancel();
+      throw new DOMException("Closed PDF", "AbortError");
+    }
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      const bytes = await invoke<ArrayBuffer>("remote_pdf", { id, transfer });
+      signal?.throwIfAborted();
+      return bytes;
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+    }
+  }),
   remoteOpen: (id: string) => withPaths([id], () => invoke<Opened>("remote_open", { id })),
   /** Null when the document's hash is still `ifHash`. */
   remoteRead: (id: string, ifHash?: string) => withPaths([id], () => invoke<Snapshot | null>("remote_read", { id, ifHash: ifHash ?? null })),

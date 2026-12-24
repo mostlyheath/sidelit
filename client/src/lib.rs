@@ -3,6 +3,7 @@
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
+pub mod cancel;
 pub mod embedded;
 pub mod pdf;
 pub mod session;

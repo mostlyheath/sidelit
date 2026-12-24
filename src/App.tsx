@@ -997,7 +997,7 @@ export default function App() {
         const machine = machineOf(path);
         const key = ++pdfVisit.current;
         if (machine) {
-          openPdfTab({ name: name(path), machine, arrayBuffer: () => api.remotePdf(path) }, key, path);
+          openPdfTab({ name: name(path), machine, arrayBuffer: (signal?: AbortSignal) => api.remotePdf(path, signal) }, key, path);
           return;
         }
         const index = reading.index(path);
@@ -1322,7 +1322,7 @@ export default function App() {
                     // belongs to activation, and unused workers expire.
                     const foreground = request.chosen || (!activeRef.current && !server.current);
                     if (!foreground && activeRef.current !== id) pdfPreparation.prepare();
-                    const file = { name: name(path), machine, arrayBuffer: () => api.remotePdf(path) };
+                    const file = { name: name(path), machine, arrayBuffer: (signal?: AbortSignal) => api.remotePdf(path, signal) };
                     addPdfTab(file, id, path);
                     if (!reading.has(path)) reading.handoff(path);
                     if (!machines.snapshot().states[machine]) void api.remoteStatus().then(all => all.forEach(applyStatus)).catch(() => {});

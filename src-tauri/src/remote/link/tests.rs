@@ -313,3 +313,63 @@ fn a_pipe_is_one_connection_taken_once() {
     assert!(Stream::open(&local).is_ok());
     assert!(Stream::open(&local).is_err());
 }
+
+#[test]
+fn cancelling_a_stalled_pdf_retires_only_its_request() {
+    use std::io::BufRead;
+    let (socket, peer) = UnixStream::pair().unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let conn = Arc::new(Conn {
+        writer: Mutex::new(Stream::Unix(socket.try_clone().unwrap())),
+        stream: Stream::Unix(socket),
+        pending: Mutex::new(Some(HashMap::new())),
+        next: AtomicU64::new(1),
+    });
+    let mut reader = BufReader::new(peer);
+    let mut next = || {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        serde_json::from_str::<Value>(&line).unwrap()
+    };
+    let cancel = Arc::new(Cancellation::default());
+    let (done, finished) = mpsc::channel();
+    let transfer = {
+        let conn = conn.clone();
+        let cancel = cancel.clone();
+        thread::spawn(move || {
+            let result = conn.call_with_cancel("pdfChunk", Map::new(), CALL_WAIT, Some(&cancel));
+            done.send(result).unwrap();
+        })
+    };
+    let pdf = next();
+    assert_eq!(pdf["op"], "pdfChunk");
+    let ping = {
+        let conn = conn.clone();
+        thread::spawn(move || conn.call("ping", Map::new(), CALL_WAIT))
+    };
+    let other = next();
+    assert_eq!(other["op"], "ping");
+    let start = Instant::now();
+    cancel.cancel();
+    assert!(finished
+        .recv_timeout(Duration::from_secs(1))
+        .unwrap()
+        .is_err());
+    eprintln!("Cancelled stalled PDF in {:?}", start.elapsed());
+    transfer.join().unwrap();
+    // Simulate the receiver routing the two responses, late PDF first.
+    let mut pending = conn.pending.lock().unwrap();
+    let requests = pending.as_mut().unwrap();
+    assert!(requests.remove(&pdf["id"].as_u64().unwrap()).is_none());
+    requests
+        .remove(&other["id"].as_u64().unwrap())
+        .unwrap()
+        .send(json!({"ok":true}))
+        .unwrap();
+    drop(pending);
+    assert_eq!(ping.join().unwrap().unwrap()["ok"], true);
+    assert!(conn
+        .call_with_cancel("pdfChunk", Map::new(), CALL_WAIT, Some(&cancel))
+        .is_err());
+    assert!(conn.pending.lock().unwrap().as_ref().unwrap().is_empty());
+}

@@ -588,6 +588,8 @@ fn main() {
             remote::remote_root,
             remote::remote_choose,
             remote::remote_open,
+            remote::remote_pdf_start,
+            remote::remote_pdf_cancel,
             remote::remote_pdf,
             remote::remote_read,
             remote::remote_image,

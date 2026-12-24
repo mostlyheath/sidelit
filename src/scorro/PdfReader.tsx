@@ -275,7 +275,7 @@ function Continuous({ doc, number, zoom, jump, turn, position }: {
 
 
 // A host sends a path first. Its size is known only when the native read completes.
-export type PdfFile = Pick<File, "name" | "arrayBuffer"> & { size?: number; machine?: string };
+export type PdfFile = { name: string; arrayBuffer(signal?: AbortSignal): Promise<ArrayBuffer>; size?: number; machine?: string };
 
 export interface PdfPosition {
   page: number; fraction?: number; continuous: boolean; level?: number;

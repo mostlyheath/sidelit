@@ -108,7 +108,24 @@ The adapter captures a single authorized connection and an exact path. It gives 
 
 `Ranges::read(start..end)` validates the half-open interval, rechecks access before each host call and again before returning the complete interval. A malformed reply, changed revision, lost connection or revoked grant invalidates the reader. The adapter must discard rendered content and pending work on failure. A fresh grant and connection require a fresh reader. Bytes already delivered cannot be recalled.
 
-The desktop adapter uses `assemble_checked` to retain whole-file delivery and the same grant checks. The [live benchmark](../bench/remote/README.md#live-sidelit-host-and-tern) exercises random access with a generated fixture. Its test process and browser scheduler are outside the SDK. The browser chooses when to request data and the host protocol remains v1.
+The desktop adapter uses `assemble_checked` to retain whole-file delivery and the same grant checks. Each active read owns an [SDK cancellation handle](../client/src/cancel.rs). The transport registers one wake function for the current chunk while waiting. Cancellation removes that request’s sender, wakes the blocked read and drops partial bytes. The host might finish an already transmitted request. Its late response is ignored. The connection stays usable for other documents, watches and reviews.
+
+```mermaid
+sequenceDiagram
+    participant Tab as Reader tab
+    participant App as Desktop adapter
+    participant Link as Host connection
+    Tab->>App: Reserve a transfer number
+    Tab->>App: Read an approved PDF
+    App->>Link: Request chunk on pinned connection
+    Tab->>App: Switch away and cancel
+    App->>Link: Retire this request ID
+    Link-->>App: Wake pending read
+    App->>App: Drop partial buffer
+    Link->>Link: Ignore late reply
+```
+
+The [live benchmark](../bench/remote/README.md#live-sidelit-host-and-tern) exercises random access with a generated fixture. Its test process and browser scheduler are outside the SDK. The browser chooses when to request data and the host protocol remains v1.
 
 ## SDK language decision
 

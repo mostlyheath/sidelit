@@ -57,7 +57,10 @@ export function usePdfPreparation() {
 }
 
 function read(file: PdfFile) {
-  return file.size === undefined || file.size <= pdfLimit ? file.arrayBuffer() : undefined;
+  if (file.size !== undefined && file.size > pdfLimit) return {};
+  if (!file.machine) return { bytes: file.arrayBuffer() };
+  const controller = new AbortController();
+  return { bytes: file.arrayBuffer(controller.signal), cancelRead: () => controller.abort() };
 }
 
 export default class PdfTrial extends Component<{ workspace?: PdfWorkspace; position?: PdfPosition; preparation: PdfPreparation; file: PdfFile; onClose: () => void }, State> {
@@ -75,7 +78,7 @@ export default class PdfTrial extends Component<{ workspace?: PdfWorkspace; posi
       const prepare = this.props.workspace && (file.size ?? 0) <= rendererLimit;
       this.pending = { file, port, renderer: renderer ?? (prepare ? prepareRenderer() : undefined) };
       port.onerror = this.fail;
-      this.pending.bytes = read(file);
+      Object.assign(this.pending, read(file));
       // The read may reject before the renderer claims it and handles the error.
       void this.pending.bytes?.catch(() => {});
       void import("./scorro/PdfReader").then(module => {
@@ -88,6 +91,7 @@ export default class PdfTrial extends Component<{ workspace?: PdfWorkspace; posi
     this.setState({ failed: true });
   };
   private dispose() {
+    this.pending?.cancelRead?.();
     this.pending?.port.terminate();
     this.pending?.renderer?.dispose();
     this.pending = undefined;
@@ -101,7 +105,9 @@ export default class PdfTrial extends Component<{ workspace?: PdfWorkspace; posi
     this.pending = undefined;
     const port = pending?.port ?? startWorker();
     port.onerror = null;
-    return { port, renderer: pending?.renderer, bytes: pending?.file === file ? pending.bytes : read(file) };
+    if (pending?.file === file) return pending;
+    pending?.cancelRead?.();
+    return { port, renderer: pending?.renderer, ...read(file) };
   };
   render(): ReactNode {
     const { file, onClose } = this.props;

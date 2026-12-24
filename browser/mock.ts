@@ -310,6 +310,7 @@ export function installMock(cfg: MockConfig) {
   const callbacks = new Map<number, (event: unknown) => void>();
   const listeners = new Map<number, string>();
   let nextCallback = 0;
+  let nextPdfTransfer = 0;
   const gates = new Map<string, (() => void)[]>((cfg.hold ?? []).map((cmd) => [cmd, []]));
 
   // Set-up: what is at ~/.local/bin/sidelit, and each place Set Up Agents writes, changed only by its commands.
@@ -662,6 +663,8 @@ export function installMock(cfg: MockConfig) {
       remote.grants.push(id);
       return id;
     },
+    remote_pdf_start: () => ++nextPdfTransfer,
+    remote_pdf_cancel: () => null,
     remote_pdf: ({ id }: { id: string }) => {
       servedThere(id, machineOf(id));
       if (!remote.grants.includes(id) || !/\.pdf$/i.test(id) || !(id in remote.disk)) throw "PDF unavailable.";

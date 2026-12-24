@@ -29,6 +29,7 @@ pub const MIN_HOST: (u64, u64, u64) = (0, 11, 1);
 const MAX_LINE: usize = 6 * crate::files::MAX_BYTES as usize + 64 * 1024;
 const MAX_HELLO: usize = 64 * 1024;
 const MAX_PENDING: usize = 64;
+use sidelit_client::cancel::Cancellation;
 use sidelit_client::session::{Reconnect, Session, WatchRequest};
 const HELLO_WAIT: Duration = Duration::from_secs(10);
 // Over `ssh -W` the wait also holds ssh's own connecting and login, which `ConnectTimeout` bounds only in part.
@@ -329,10 +330,24 @@ struct Conn {
 }
 
 impl Conn {
+    fn remove_pending(&self, id: u64) {
+        if let Some(pending) = self.pending.lock().unwrap().as_mut() {
+            pending.remove(&id);
+        }
+    }
+
     fn write(&self, value: &Value) -> bool {
+        self.write_if_active(value, None)
+    }
+
+    fn write_if_active(&self, value: &Value, cancel: Option<&Cancellation>) -> bool {
         let mut line = value.to_string();
         line.push('\n');
         let mut writer = self.writer.lock().unwrap();
+        // A previous write may have held the socket while this tab closed.
+        if cancel.is_some_and(Cancellation::cancelled) {
+            return false;
+        }
         writer
             .write_all(line.as_bytes())
             .and_then(|()| writer.flush())
@@ -346,12 +361,22 @@ impl Conn {
     }
 
     fn call(
-        &self,
+        self: &Arc<Self>,
         op: &str,
         fields: Map<String, Value>,
         wait: Duration,
     ) -> Result<Map<String, Value>, String> {
-        self.exchange(op, fields, wait)
+        self.call_with_cancel(op, fields, wait, None)
+    }
+
+    fn call_with_cancel(
+        self: &Arc<Self>,
+        op: &str,
+        fields: Map<String, Value>,
+        wait: Duration,
+        cancel: Option<&Cancellation>,
+    ) -> Result<Map<String, Value>, String> {
+        self.exchange_with_cancel(op, fields, wait, cancel)
             .map_err(|failed| match failed {
                 Delivery::Refused(code) => refusal(code.as_deref()),
                 Delivery::Unsent(words) | Delivery::Uncertain(words) => words.into(),
@@ -359,10 +384,20 @@ impl Conn {
     }
 
     fn exchange(
-        &self,
+        self: &Arc<Self>,
+        op: &str,
+        fields: Map<String, Value>,
+        wait: Duration,
+    ) -> Result<Map<String, Value>, Delivery> {
+        self.exchange_with_cancel(op, fields, wait, None)
+    }
+
+    fn exchange_with_cancel(
+        self: &Arc<Self>,
         op: &str,
         mut fields: Map<String, Value>,
         wait: Duration,
+        cancel: Option<&Cancellation>,
     ) -> Result<Map<String, Value>, Delivery> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (send, receive) = mpsc::channel();
@@ -376,11 +411,27 @@ impl Conn {
             }
             pending.insert(id, send);
         }
+        // Removing this one sender wakes recv_timeout. Late replies carry
+        // this retired id and cannot be mistaken for another request.
+        let _waiting = if let Some(cancel) = cancel {
+            let conn = Arc::downgrade(self);
+            let Some(guard) = cancel.waiting(move || {
+                if let Some(conn) = conn.upgrade() {
+                    conn.remove_pending(id);
+                }
+            }) else {
+                self.remove_pending(id);
+                return Err(Delivery::Unsent("PDF read cancelled."));
+            };
+            Some(guard)
+        } else {
+            None
+        };
         fields.insert("v".into(), json!(PROTOCOL));
         fields.insert("id".into(), json!(id));
         fields.insert("op".into(), json!(op));
         // Once writing starts, part of the line may have gone: from then on the host may have acted on it.
-        let answer = if self.write(&Value::Object(fields)) {
+        let answer = if self.write_if_active(&Value::Object(fields), cancel) {
             receive.recv_timeout(wait).map_err(|error| match error {
                 mpsc::RecvTimeoutError::Timeout => {
                     Delivery::Uncertain("The Sidelit host did not answer in time.")
@@ -390,9 +441,7 @@ impl Conn {
         } else {
             Err(Delivery::Uncertain(NOT_CONNECTED))
         };
-        if let Some(pending) = self.pending.lock().unwrap().as_mut() {
-            pending.remove(&id);
-        }
+        self.remove_pending(id);
         match answer? {
             Value::Object(mut reply) => match reply.remove("error") {
                 Some(error) => Err(Delivery::Refused(
@@ -532,6 +581,15 @@ impl std::fmt::Debug for Pinned {
 }
 
 impl Pinned {
+    pub(super) fn pdf_chunk(
+        &self,
+        fields: Map<String, Value>,
+        cancel: &Cancellation,
+    ) -> Result<Map<String, Value>, String> {
+        self.conn
+            .call_with_cancel("pdfChunk", fields, CALL_WAIT, Some(cancel))
+    }
+
     pub fn call(&self, op: &str, fields: Map<String, Value>) -> Result<Map<String, Value>, String> {
         self.conn.call(op, fields, CALL_WAIT)
     }

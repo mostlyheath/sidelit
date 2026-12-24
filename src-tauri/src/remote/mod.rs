@@ -253,6 +253,7 @@ pub struct Resolved {
 type Lister = dyn Fn() -> Result<Vec<String>> + Send + Sync;
 
 pub struct Inner {
+    transfers: Mutex<pdf::Transfers>,
     links: Mutex<HashMap<String, Arc<Link>>>,
     grants: Mutex<Grants>,
     /// Each connected machine's list of documents waiting, as its host last gave it.
@@ -310,6 +311,7 @@ impl Remote {
         store: Option<Arc<ssh::Store>>,
     ) -> Self {
         Remote(Arc::new(Inner {
+            transfers: Mutex::default(),
             links: Mutex::default(),
             grants: Mutex::default(),
             waiting: Mutex::default(),
@@ -1610,9 +1612,35 @@ fn confirm(app: &AppHandle, question: String) -> bool {
 }
 
 #[tauri::command]
-pub async fn remote_pdf(remote: Managed<'_, Remote>, id: String) -> Result<tauri::ipc::Response> {
+pub fn remote_pdf_start(remote: Managed<'_, Remote>) -> Result<u32> {
+    remote.0.transfers.lock().unwrap().reserve()
+}
+
+#[tauri::command]
+pub fn remote_pdf_cancel(remote: Managed<'_, Remote>, transfer: u32) {
+    let read = remote.0.transfers.lock().unwrap().remove(transfer);
+    if let Some(cancel) = read {
+        cancel.cancel();
+    }
+}
+
+#[tauri::command]
+pub async fn remote_pdf(
+    remote: Managed<'_, Remote>,
+    id: String,
+    transfer: u32,
+) -> Result<tauri::ipc::Response> {
     let inner = Arc::clone(&remote.0);
-    blocking(move || inner.pdf(&id).map(tauri::ipc::Response::new)).await
+    let cancel = inner.transfers.lock().unwrap().claim(transfer)?;
+    let result = blocking(move || inner.read_pdf(&id, &cancel)).await;
+    remote
+        .0
+        .transfers
+        .lock()
+        .unwrap()
+        .remove(transfer)
+        .ok_or("PDF read cancelled.")?;
+    result.map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]
