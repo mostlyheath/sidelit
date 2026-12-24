@@ -11,10 +11,11 @@ export const fixtures = {
   atlas: { pages: 320, points: 1500 },
   opaque: { pages: 4, points: 48, mask: "opaque" },
   transparent: { pages: 4, points: 48, mask: "transparent" },
+  plates: { pages: 12, points: 48, plate: true },
   scans: { pages: 8, points: 48, raster: true },
 };
 
-export function report({ pages, points, raster, brotli, mask }) {
+export function report({ pages, points, raster, plate, brotli, mask }) {
   const objects = [null, null, null];
   const add = value => objects.push(Buffer.from(value));
   const stream = (body, attrs = "") => add(Buffer.concat([
@@ -45,6 +46,18 @@ export function report({ pages, points, raster, brotli, mask }) {
       const id = stream(deflateSync(rgb), `${attrs} /Width ${width} /ColorSpace /DeviceRGB /SMask ${smask} 0 R`);
       image = `/XObject << /Chart ${id} 0 R >>`;
       commands.push("q 514 0 0 194 43 310 cm /Chart Do Q");
+    } else if (plate) {
+      // Deterministic sensor noise in a shaded plate, one referenced image per page.
+      const width = 1024, height = 1024;
+      const pixels = Buffer.alloc(width * height);
+      let state = p;
+      for (let i = 0; i < pixels.length; i++) {
+        state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+        pixels[i] = (state >>> 25) + ((i % width) >>> 3);
+      }
+      const id = stream(deflateSync(pixels), `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`);
+      image = `/XObject << /Plate ${id} 0 R >>`;
+      commands.push("q 510 0 0 510 45 120 cm /Plate Do Q");
     } else if (raster) {
       const width = 2048, height = 3072;
       // Uncompressed grayscale to exercise local file transfer and image decoding separately.

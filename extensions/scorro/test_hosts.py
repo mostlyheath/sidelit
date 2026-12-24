@@ -31,6 +31,29 @@ class Hosts(unittest.TestCase):
             with self.assertRaises(ValueError):
                 command(host, Path(file), {"TERN_PANE": "3", "BB_THREAD_ID": "test"}, "native", "ranges")
 
+    def test_page_blocks_are_bounded_and_consumed_even_for_false_matches(self):
+        unit = tern["CHUNK"]
+        data = bytearray(9 * 1048576 + 32)
+        data[:5] = b"%PDF-"
+        for offset, marker in [(15, b"/Type/Page"), (unit, b"/Type /Pages"),
+                               (2 * unit, b"/Type /Page /Type/Page"), (len(data) - 32, b"/Type\n/Page")]:
+            data[offset:offset + len(marker)] = marker
+        blocks = [2 * unit, len(data) - 32]
+        self.assertEqual(tern["page_blocks"](data), blocks)
+        with tempfile.TemporaryDirectory() as folder:
+            doc = Path(folder).resolve() / "report.pdf"
+            doc.write_bytes(data)
+            page, ranges = tern["prepare"](doc, delivery="ranges")
+            html = gzip.decompress(page)
+            meta = json.loads(html.split(b'id="snapshot">', 1)[1].split(b'</script>', 1)[0])
+            self.assertEqual(meta["version"], 3)
+            self.assertEqual(meta["blocks"], blocks)
+            self.assertEqual(ranges.pending, set(range(unit, len(data), unit)) - set(blocks))
+            for start in blocks:
+                end = min(start + unit, len(data))
+                self.assertEqual(ranges.claim(f"bytes={start}-{end-1}", '"' + ranges.revision + '"'), 409)
+        self.assertEqual(len(tern["page_blocks"](b"/Type/Page " * 900000)), 16)
+
     def test_tern_ranges_are_one_use_and_pinned_to_the_opened_bytes(self):
         unit = tern["CHUNK"]
         data = b"%PDF-" + os.urandom(20 * unit)

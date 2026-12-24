@@ -1025,4 +1025,4 @@ Decided (SID-59, 2026-12-11). The seven promises, [Also promised](#also-promised
 
 ## Embedded PDF handoff
 
-Build the Tern launcher and its reader assets together. Their private v1 page contains the whole PDF. The v2 page carries the first 64 KiB and adds a random resource key and revision to the title and byte size. Readers accept both versions and reject unknown versions. Rebuild older assets before using adaptive delivery. The Sidelit Host wire protocol stays at v1.
+Build the Tern launcher and its reader assets together. Their private v1 page contains the whole PDF. The v2 page carries the first 64 KiB and adds a random resource key and revision to the title and byte size. The v3 page adds an ordered list of up to 16 aligned offsets and appends the corresponding blocks after the first 64 KiB. The last block can be short. Readers accept all three versions and reject unknown versions. Rebuild older assets before using adaptive delivery. The Sidelit Host wire protocol stays at v1.

@@ -32,7 +32,7 @@ sequenceDiagram
     H->>T: Open a browser block
     T->>H: Request the one-use page
     alt Large PDF with little compression
-        H-->>T: Reader and first 64 KiB
+        H-->>T: Reader, first 64 KiB and likely page metadata
         T->>H: Request chunks needed to display page one
         H-->>T: Return bytes from the frozen copy
         T->>T: Display page one
@@ -48,7 +48,7 @@ sequenceDiagram
 
 The launcher packages the reader and document in memory. A temporary listener on 127.0.0.1 serves a single compressed page at a random address. Tern forwards the request through its existing host connection. The address contains no filename. It grants access for one retrieval, so keep it private. There is no directory listing, permanent web service or exposed network port. The response asks the browser not to cache it. Scorro makes no guarantee about the host app’s own history, session storage or screenshots.
 
-For PDFs, the default `--delivery auto` keeps files up to 8 MiB together. Above that size, the launcher compresses a sample from the beginning, middle and end. If gzip saves more than half, it sends the whole page. Otherwise the reader requests parts of the frozen PDF over the same forwarded connection. Each part is available once. This works with direct reads and with `--via sidelit`.
+For PDFs, the default `--delivery auto` keeps files up to 8 MiB together. Above that size, the launcher compresses a sample from the beginning, middle and end. If gzip saves more than half, it sends the whole page. Otherwise the reader requests parts of the frozen PDF over the same forwarded connection. To reduce round trips, the launcher can bundle up to 1 MiB of likely page metadata with the first 64 KiB. Each part is available once. This works with direct reads and with `--via sidelit`.
 
 **Reading** means the first page is on screen. **Ready** means the entire document has arrived. This can shorten the wait to start reading. It still transfers the whole file if you leave the pane open. Some PDFs require most of their bytes for the first page. If a transfer fails, reopen the file. For comparisons, use `--delivery snapshot` or `--delivery ranges`. A PDF that fits in the first 64 KiB always travels in the page.
 

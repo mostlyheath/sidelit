@@ -98,3 +98,25 @@ On December 24, 2026, two paired runs opened the same generated PDF in connected
 | 4 | auto (ranges) | 1502 | 5935 |
 
 Start the clock immediately before calling the launcher's `show`. Record the first poll that observes Reading or Ready and then the time of return after block release. Polling intervals and the connection affect both measurements. After every return, Next reached page 2 and Find located Observation 7 on page 7. Both ranged runs showed the first page earlier and finished later. These four observations do not establish a crossover size for ordinary reports.
+
+### Bundling page dictionaries
+
+PDF.js checks the last page when opening a document. With a flat page tree, it can read a separate dictionary for each page. The [plates fixture](../pdf/fixtures.mjs) places 12 selectable headings and 12 distinct, compressed grayscale images in a 12,234,407-byte PDF. Every image is referenced. The Tern launcher can include likely dictionary blocks in the opening page, up to 16 additional 64 KiB blocks. Detection is optional. Compressed dictionaries may be invisible to the scan, and an incidental marker may move an unrelated block earlier.
+
+Run from a connected Tern pane with a debug host and matching generated assets. The [driver](launcher.py) starts an isolated host, opens only generated reports, closes its own blocks and prints aggregate timings. Set ROUNDS from 1 to 6 to change the number of pairs.
+
+```sh
+cargo build --manifest-path host/Cargo.toml --locked
+pnpm scorro:plugins
+pnpm exec python3 -I bench/remote/launcher.py
+```
+
+On December 24, 2026, three pairs used the same timing boundaries as the launcher comparison above. Both modes used ranges and transferred the full PDF. Only the placement of likely dictionary blocks varied. Bundling reduced range requests per open from 24 to 12. The opening page is separate.
+
+| First mode | Ordinary first (ms) | Bundled first (ms) | Ordinary return (ms) | Bundled return (ms) |
+|---|---:|---:|---:|---:|
+| Bundled | 3048 | 2860 | 10893 | 7116 |
+| Ordinary | 2490 | 2147 | 4285 | 3083 |
+| Bundled | 2483 | 1844 | 4247 | 2760 |
+
+The median first observation improved from 2,490 to 2,147 ms. Timings varied with the connection. After each launch the reader turned to page 2 and found Station log 7 on page 7. An additional driver check measured 2,770 and 2,189 ms respectively. The [browser suite](../../extensions/scorro/verify.mjs) compares pages 1 and 7 pixel for pixel with whole delivery in each engine. These measurements cover one layout and do not establish a benefit on all PDFs.

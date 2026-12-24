@@ -35,6 +35,21 @@ def adaptive(data):
     return len(gzip.compress(sample, compresslevel=2)) * 2 >= len(sample)
 
 
+def page_blocks(data):
+    # PDF.js walks page dictionaries to validate the last page. These are
+    # placement hints only. A match inside a stream just moves a block earlier.
+    if len(data) <= 8 * 1024 * 1024:
+        return []
+    blocks = []
+    marker = re.compile(rb"/Type[\x00\t\n\f\r ]{0,16}/Page\b")
+    start = CHUNK
+    while len(blocks) < 16 and (match := marker.search(data, start)):
+        block = match.start() // CHUNK * CHUNK
+        blocks.append(block)
+        start = block + CHUNK
+    return blocks
+
+
 class Ranges:
     """One immutable snapshot. Claim each aligned block at most once under the handoff lock."""
     def __init__(self, data):
@@ -72,7 +87,11 @@ def prepare(path, via_host=False, delivery="auto"):
         if len(data) > CHUNK and (delivery == "ranges" or (delivery == "auto" and adaptive(data))):
             ranges = Ranges(data)
             snapshot.update(version=2, key=ranges.key, revision=ranges.revision)
-            data = data[:CHUNK]
+            blocks = page_blocks(data)
+            if blocks:
+                snapshot.update(version=3, blocks=blocks)
+                ranges.pending.difference_update(blocks)
+            data = b"".join(data[i:i + CHUNK] for i in [0, *blocks])
     else:
         snapshot.update(text=fetch(path).decode("utf-8-sig") if via_host else read_markdown(path))
     metadata = json.dumps(snapshot, ensure_ascii=True).replace("<", "\\u003c")

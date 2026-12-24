@@ -23,18 +23,36 @@ function embedded(size: number) {
   return data;
 }
 
-function source(size: number, key: string, revision: string, finishAfter: Promise<void>): PdfRangeSource {
+function source(size: number, key: string, revision: string, blocks: number[], finishAfter: Promise<void>): PdfRangeSource {
   if (size <= rangeChunk || typeof key !== "string" || typeof revision !== "string" ||
       !/^[a-f0-9]{48}$/.test(key) || !/^[a-f0-9]{48}$/.test(revision)) throw Error();
+  if (!Array.isArray(blocks) || blocks.length > 16) throw Error();
+  let length = rangeChunk;
+  for (const [i, start] of blocks.entries()) {
+    if (!Number.isSafeInteger(start) || start <= (blocks[i - 1] ?? 0) || start >= size ||
+        start % rangeChunk) throw Error();
+    length += Math.min(rangeChunk, size - start);
+  }
+  const inline = embedded(length);
+  const seeded = new Map<number, Uint8Array>();
+  blocks.forEach((start, i) => seeded.set(start, inline.subarray((i + 1) * rangeChunk, (i + 2) * rangeChunk)));
   const tag = '"' + revision + '"';
   return {
-    size, initial: embedded(rangeChunk), finishAfter,
+    size, initial: inline.slice(0, rangeChunk), finishAfter,
     onComplete() { document.title = "Scorro · Ready"; },
     async read(begin, end, signal) {
       // PDF.js may group many consecutive missing chunks into one request.
       const bytes = new Uint8Array(end - begin);
-      for (let start = begin; start < end; start += 1048576) {
-        const stop = Math.min(end, start + 1048576);
+      for (let start = begin; start < end;) {
+        const chunk = seeded.get(start);
+        if (chunk) {
+          bytes.set(chunk, start - begin);
+          seeded.delete(start);
+          start += chunk.length;
+          continue;
+        }
+        // Even a merged read must never request a block already sent inline.
+        const stop = Math.min(end, start + 1048576, blocks.find(offset => offset > start) ?? end);
         // The forwarded origin authenticates the browser with its own cookie.
         const response = await fetch("/" + key, {
           headers: { Range: `bytes=${start}-${stop - 1}`, "If-Match": tag },
@@ -45,6 +63,7 @@ function source(size: number, key: string, revision: string, finishAfter: Promis
         const part = new Uint8Array(await response.arrayBuffer());
         if (part.byteLength !== stop - start) throw Error();
         bytes.set(part, start - begin);
+        start = stop;
       }
       return bytes;
     },
@@ -52,13 +71,13 @@ function source(size: number, key: string, revision: string, finishAfter: Promis
 }
 
 function open() {
-  const { version, title, size, key, revision } = JSON.parse(element.textContent!);
+  const { version, title, size, key, revision, blocks } = JSON.parse(element.textContent!);
   element.remove();
-  if ((version !== 1 && version !== 2) || typeof title !== "string" ||
+  if ((version !== 1 && version !== 2 && version !== 3) || typeof title !== "string" ||
       !Number.isSafeInteger(size) || size < 5 || size > pdfLimit) throw Error();
   let finish!: () => void;
   const visible = new Promise<void>(resolve => { finish = resolve; });
-  const ranges = version === 2 ? source(size, key, revision, visible) : undefined;
+  const ranges = version === 1 ? undefined : source(size, key, revision, version === 3 ? blocks : [], visible);
   const data = ranges ? undefined : embedded(size);
   const file = { name: title, size, arrayBuffer: async () => {
     if (!data) throw Error();

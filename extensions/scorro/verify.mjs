@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { fixtures, report } from "../../bench/pdf/fixtures.mjs";
 import { paper } from "../../browser/pdf-fixture.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "scorro test "));
@@ -51,7 +52,8 @@ async function check(engine) {
           const length = Number(match[2]) - Number(match[1]) + 1;
           ranges.bytes += length;
           if (ranges.fault && length > 65536) return route.fulfill({ status: 206, body: "short" });
-          if (length > 65536) await ranges.gate;
+          ranges.reads++;
+          if (length > 65536 && Number(match[1]) >= ranges.holdFrom) await ranges.gate;
           return route.continue();
         }
       }
@@ -130,9 +132,24 @@ async function check(engine) {
       console.log(engine.name(), "bb PDF", encoding);
       await exercisePdf(frame);
     }
+    const plates = report(fixtures.plates);
+    let reference;
+    async function checkPlates(frame) {
+      const digest = () => frame.locator(".pdf-page canvas").first().evaluate(async canvas => {
+        const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+        return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", pixels.data)));
+      });
+      const first = await digest();
+      await exercisePdf(frame, "Station log");
+      const seventh = await digest();
+      expect(first).not.toEqual(seventh);
+      if (reference) expect([first, seventh]).toEqual(reference);
+      else reference = [first, seventh];
+    }
     const large = paper(12, randomBytes(9 * 1048576)).buffer;
     for (const [name, content, test, mode] of [[title, text, exercise], ["Remote test.pdf", binary, exercisePdf],
-      ["Large.pdf", large, exercisePdf, "ranges"], ["Broken.pdf", large, null, "fault"]]) {
+      ["Large.pdf", large, exercisePdf, "ranges"], ["Broken.pdf", large, null, "fault"],
+      ["Whole.pdf", plates, checkPlates], ["Plates.pdf", plates, checkPlates, "plates"]]) {
       const path = join(folder, name);
       await writeFile(path, content);
       const host = spawn("python3", ["-I", "-c", `import runpy,sys
@@ -150,16 +167,21 @@ class Forwarded(base):
             return False
         return True
 api["handoff"].__wrapped__.__globals__["BaseHTTPRequestHandler"] = Forwarded
-with api["handoff"](Path(sys.argv[1])) as url:
+with api["handoff"](Path(sys.argv[1]), delivery=sys.argv[2]) as url:
     print(url, flush=True)
-    input()`, path], { stdio: ["pipe", "pipe", "inherit"] });
+    input()`, path, mode ? "auto" : "snapshot"], { stdio: ["pipe", "pipe", "inherit"] });
       const exit = once(host, "exit");
       try {
         permit = await Promise.race([once(host.stdout, "data").then(([s]) => s.toString().trim()),
           exit.then(() => { throw Error("Tern handoff failed"); })]);
         const gate = Promise.withResolvers();
         if (mode) await page.context().addCookies([{ name: "forwarded", value: "test", url: new URL(permit).origin + "/" }]);
-        if (mode) ranges = { origin: new URL(permit).origin, bytes: 65536, gate: gate.promise, fault: mode === "fault" };
+        if (mode) {
+          // Each plate ends with its own page dictionary. The final block is short.
+          const seeded = mode === "plates" ? 11 * 65536 + content.length % 65536 : 0;
+          ranges = { origin: new URL(permit).origin, bytes: 65536 + seeded, reads: 0,
+            holdFrom: mode === "plates" ? 1048576 : 0, gate: gate.promise, fault: mode === "fault" };
+        }
         await page.goto(permit);
         if (mode === "fault") {
           await expect(page).toHaveTitle("Scorro · Failed", { timeout: 15000 });
@@ -173,6 +195,7 @@ with api["handoff"](Path(sys.argv[1])) as url:
             } finally { gate.resolve(); }
           }
           await expect(page).toHaveTitle("Scorro · Ready", { timeout: 15000 });
+          if (mode === "plates") expect(ranges.reads).toBe(12);
           if (mode) expect(ranges.bytes).toBe(content.length);
         }
       } finally {
@@ -186,17 +209,17 @@ with api["handoff"](Path(sys.argv[1])) as url:
     console.log(engine.name(), "embedded reader passed");
   } finally { await browser.close(); }
 }
-async function exercisePdf(frame) {
+async function exercisePdf(frame, label = "Observation") {
   const input = frame.getByRole("textbox", { name: "Page number" });
   await expect(input).toHaveValue("1");
   await expect(frame.locator(".pdf-page canvas")).toBeVisible();
   await frame.getByRole("button", { name: "Next page" }).click();
-  await expect(frame.locator(".pdf-text")).toContainText("Observation 2");
+  await expect(frame.locator(".pdf-text")).toContainText(label + " 2");
   await frame.getByRole("button", { name: "Find in PDF" }).click();
-  await frame.getByRole("textbox", { name: "Find in PDF" }).fill("Observation 7");
+  await frame.getByRole("textbox", { name: "Find in PDF" }).fill(label + " 7");
   await expect(frame.locator(".pdf-find [role=status]")).toHaveText(/^1 of (1|11)$/);
   await expect(input).toHaveValue("7");
-  await expect(frame.locator(".pdf-text")).toContainText("Observation 7");
+  await expect(frame.locator(".pdf-text")).toContainText(label + " 7");
   await frame.getByRole("button", { name: "Close Find" }).click();
 }
 
