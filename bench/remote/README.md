@@ -126,3 +126,38 @@ The median first observation improved from 2,490 to 2,147 ms. Timings varied wit
 The [embedded browser suite](../../extensions/scorro/verify.mjs) holds responses covering offsets 3,500,000 and 4,500,000 of the plates PDF. Once a response is waiting, the test jumps to page 7 and back to page 1, checking selectable text before releasing the gate. It then verifies all bytes arrived once, the 12-request budget, offline navigation and pixel equality with whole delivery.
 
 On December 24, 2026, the eager completion path in 07c6aa9 passed when holding only page 4. Holding both regions left Chromium displaying “Loading page 7…” until the gate opened. Incremental PDF.js loading let page 7 overtake the blocked transfer. A live Tern check also found the page 7 heading while page 4 was held, then turned to page 8 and found page 7 after launcher exit. The experiment tests independence from unrelated reads. It does not set an upper bound on page-turn latency.
+
+## Packaged Mac PDF handoffs
+
+The manual **Benchmarks** workflow with only `mac_pdf` selected compares the requested branch with `ecbba39`, the last whole-file desktop build. This option fixes the baseline and takes precedence over the Markdown switches. Both builds run on one Apple Silicon runner. No SSH, installed client, saved host or personal document is involved.
+
+```mermaid
+sequenceDiagram
+    participant D as Benchmark driver
+    participant H as Disposable Sidelit Host
+    participant A as Packaged desktop adapter
+    participant W as WKWebView
+    D->>H: Hand off a generated file via the host CLI
+    H->>A: Request open on the authenticated loopback connection
+    A->>W: Queue the granted PDF
+    W->>A: Activate the tab
+    loop Requested chunks
+        A->>H: Read an aligned offset
+        H-->>A: Return a versioned chunk
+        A->>A: Record timestamp, offset and total size
+        A-->>W: Deliver verified range or completed snapshot
+    end
+    W->>W: Check heading, wait two frames and sample the chart
+    W->>A: Close immediately and cancel pending work
+    D->>A: Collect numeric observations after Home
+```
+
+[Preparation](mac_prepare.py) instruments both disposable checkouts identically. The [test adapter](mac_fixture.rs) replaces connection discovery with a single private loopback endpoint. The real host CLI, handoff, Rust grants, SDK, binary IPC, PDF.js workers and viewer run normally. The driver uses a fresh host runtime for each session and verifies the generated files after every session. The application source tree and production builds contain no benchmark commands.
+
+[The driver](mac_pdf.py) runs baseline, candidate, candidate, baseline with 20 alternating opens per session. The second pair reverses the fixture order. Count the first visit separately as a cold reader in an already running app with an established connection. Each build starts once with the 48 MiB scan and once with the 2.09 MiB atlas. The workflow logs warm medians and uploads `remote-pdf.json` in the `scorro-mac` artifact after all four sessions succeed.
+
+- `firstPageMs` starts immediately before spawning the host CLI. [The probe](mac_page.js) checks page one's selectable heading and canvas and waits two animation frames. It verifies chart color before accepting the timestamp. This approximates a readable page in the background test window.
+- `firstReplyMs`, `bytesAtPage` and `bytesAtClose` use the desktop link's reply timestamps and the length of each distinct aligned chunk. These count PDF payload, excluding Base64 overhead and replies discarded by cancellation. Close counts through the return to Home. Both clocks use the same machine's wall time in milliseconds.
+- `peakMiB` sums physical footprint for the app and attributed WebContent, GPU and Networking processes at each sample before taking the peak. Sampling targets 10 ms and includes three seconds after the last close. The driver rejects changes in process ownership and gaps over 250 ms. The host and test driver are outside this total.
+
+Loopback isolates desktop overhead. Results exclude connection setup, forwarding, bandwidth limits and network delay. Keep these measurements separate from the Linux simulator and from laptop observations.

@@ -8,6 +8,10 @@ on:
         description: Compare packaged Sidelit builds on one Apple Silicon runner
         type: boolean
         default: false
+      mac_pdf:
+        description: Compare progressive PDF opens against the last whole-file desktop build on Apple Silicon
+        type: boolean
+        default: false
       mac_switching:
         description: Run the packaged Mac comparison with 40 large and 100 mixed visits per session
         type: boolean
@@ -40,6 +44,7 @@ on:
       - "browser/pdf-fixture.ts"
       - "playwright.perf.config.ts"
       - "bench/pdf/**"
+      - "bench/remote/**"
       - "bench/renderer-memory.ts"
       - "bench/scorro-report.ts"
       - "bench/scorro-anchors.bench.ts"
@@ -56,7 +61,7 @@ permissions:
 
 jobs:
   mac-reader:
-    if: github.event_name == 'workflow_dispatch' && (inputs.mac_reader || inputs.mac_switching)
+    if: github.event_name == 'workflow_dispatch' && (inputs.mac_reader || inputs.mac_switching || inputs.mac_pdf)
     runs-on: macos-15
     timeout-minutes: 75
     steps:
@@ -67,7 +72,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: baseline
-          ref: ${{ inputs.mac_baseline || 'refs/tags/nightly' }}
+          ref: ${{ inputs.mac_pdf && 'ecbba394d98166d03cf1063db4d53ba598172782' || inputs.mac_baseline || 'refs/tags/nightly' }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -76,6 +81,11 @@ jobs:
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           package_json_file: candidate/package.json
+      - name: Prepare the disposable PDF transport and build the host
+        if: inputs.mac_pdf
+        run: |
+          python3 candidate/bench/remote/mac_prepare.py
+          cargo build --manifest-path candidate/host/Cargo.toml --locked --release --bin sidelit-host
       - name: Build isolated release-mode test apps
         run: |
           test "$(uname -m)" = arm64
@@ -88,10 +98,15 @@ jobs:
       - name: Compare WKWebView sessions
         working-directory: candidate
         env:
+          RUN_PDF: ${{ inputs.mac_pdf }}
           RUN_SWITCHING: ${{ inputs.mac_switching }}
         run: |
           export SIDELIT_BASE_BINARY="$PWD/../baseline/src-tauri/target/release/bundle/macos/Scorro Check A.app/Contents/MacOS/sidelit"
           export SIDELIT_TEST_BINARY="$PWD/src-tauri/target/release/bundle/macos/Scorro Check B.app/Contents/MacOS/sidelit"
+          if [[ "$RUN_PDF" == true ]]; then
+            python3 bench/remote/mac_pdf.py
+            exit 0
+          fi
           pnpm bench:scorro:mac
           if [[ "$RUN_SWITCHING" == true ]]; then
             for mode in extended mixed mixed-reverse; do
@@ -107,7 +122,7 @@ jobs:
           if-no-files-found: error
 
   corpus:
-    if: ${{ !inputs.mac_reader && !inputs.mac_switching }}
+    if: ${{ !inputs.mac_reader && !inputs.mac_switching && !inputs.mac_pdf }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -123,6 +138,7 @@ jobs:
           cache: true
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      - run: python3 -I -m unittest discover -s bench/remote -p test_mac_pdf.py
       - name: Verify standalone Scorro packages, examples and site
         run: |
           pnpm scorro:site
@@ -167,7 +183,7 @@ jobs:
             test-results/scorro-engines/results.json
             test-results/scorro-engines/report.md
   bench:
-    if: github.event_name == 'workflow_dispatch' && !inputs.mac_reader && !inputs.mac_switching
+    if: github.event_name == 'workflow_dispatch' && !inputs.mac_reader && !inputs.mac_switching && !inputs.mac_pdf
     runs-on: macos-15
     timeout-minutes: 45
     defaults:

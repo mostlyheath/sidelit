@@ -1134,6 +1134,6 @@ Run `cargo build --locked --manifest-path host/Cargo.toml` and then `python3 -I 
 
 ## Remote access experiments
 
-See the [live host and Tern comparison](../bench/remote/README.md#live-sidelit-host-and-tern) for measured first-page latency, bytes and range cancellation checks.
+See the [live host and Tern comparison](../bench/remote/README.md#live-sidelit-host-and-tern) for measured first-page latency, bytes and range cancellation checks. The [packaged Mac handoff benchmark](../bench/remote/README.md#packaged-mac-pdf-handoffs) compares whole-file and progressive desktop clients over loopback.
 
 [Generated transfer and switching results](../bench/remote/README.md) compare full snapshots, two PDF range sizes and two Markdown preview strategies. Run `pnpm bench:remote` for transport and `SWITCH_ONLY=1 pnpm bench:remote` for parser cancellation and renderer memory. The fixtures run on Linux in Chromium over a loopback simulator. Measure the live host and the native reader separately.

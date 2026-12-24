@@ -88,3 +88,22 @@ for (const [kind, text] of [
     });
   });
 }
+
+test.describe("Mac remote PDF probe", () => {
+  const path = "remote://fixture/reports/atlas.pdf";
+  test.use({ config: { ...BASE, open: [], remote: { machines: ["fixture"], files: { [path]: "" } } } });
+  test("checks chart pixels and selectable heading on consecutive host visits", async ({ page, mock }) => {
+    const module = "../bench/pdf/fixtures.mjs";
+    const { fixtures, report } = await import(module);
+    const source = readFileSync("bench/remote/mac_page.js", "utf8");
+    for (const fixture of [fixtures.atlas, { ...fixtures.scans, pages: 1 }]) {
+      await mock.changeRemote(path, report(fixture).toString("latin1"));
+      await page.locator(".home-bar").waitFor();
+      await page.evaluate(source + "\nwindow.result = measureRemotePage(); void 0");
+      await mock.fromHost("fixture", [{ path, directory: false, source: false, stops: [], append: false }]);
+      expect(await page.evaluate("window.result")).toBeGreaterThan(0);
+      await page.locator(".pdf-reader").waitFor({ state: "detached" });
+    }
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+});
