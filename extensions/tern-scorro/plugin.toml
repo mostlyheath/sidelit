@@ -1,0 +1,6 @@
+schema = 1
+id = "scorro"
+name = "Scorro"
+version = "0.1.0"
+description = "Read a saved Markdown document beside its file block."
+window = "window.luau"

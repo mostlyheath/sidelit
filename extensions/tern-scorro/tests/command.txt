@@ -1,0 +1,3 @@
+size 720 400 1
+plugins run plugin.scorro.read
+shot choose-file

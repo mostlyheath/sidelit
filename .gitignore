@@ -22,3 +22,5 @@ sidelit-the-fold-icons.zip
 
 # The previous release the compatibility check builds (scripts/compat.py).
 .compat/
+
+/extensions/*/generated/

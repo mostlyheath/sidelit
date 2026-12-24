@@ -11,6 +11,6 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "packages/engine/src", "packages/pdf/src", "site/scorro", "vite.scorro-site.config.ts", "playground", "vite.scorro.config.ts", "tests", "browser", "bench", "playwright.config.ts", "playwright.perf.config.ts", "scripts/stillwater-roles.ts", "vite.config.ts", "vite.preview.config.ts"],
+  "include": ["extensions/scorro/*.tsx", "extensions/scorro/*.ts", "src", "packages/engine/src", "packages/pdf/src", "site/scorro", "vite.scorro-site.config.ts", "playground", "vite.scorro.config.ts", "tests", "browser", "bench", "playwright.config.ts", "playwright.perf.config.ts", "scripts/stillwater-roles.ts", "vite.config.ts", "vite.preview.config.ts"],
   "exclude": ["tests/fixtures"]
 }
