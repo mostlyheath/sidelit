@@ -167,6 +167,74 @@ class Bridge(unittest.TestCase):
             pdf.write_bytes(b"%PDF-1.7\n" + b"\xff" * 1048576)
             self.assertEqual(bridge["snapshot"](pdf), pdf.read_bytes())
 
+    @unittest.skipUnless(sys.platform == "linux" and os.access("/dev/shm", os.W_OK)
+                         and (HERE.parent / "bb-plugin-scorro/dist/host.js").exists(), "Build bb on Linux")
+    def test_bb_worker_rotates_tickets_and_cannot_choose_a_path(self):
+        with isolated() as root:
+            doc = root / "hosted.md"
+            doc.write_text("# Initial")
+            real = subprocess.run
+            descriptors = []
+
+            def opened(args, **kwargs):
+                if args[0] != "bb":
+                    return real(args, **kwargs)
+                staged = Path(args[4])
+                self.assertTrue(staged.parent.name.startswith("scorro-session-"))
+                self.assertEqual(staged.stat().st_mode & 0o777, 0o600)
+                descriptors.append(json.loads(staged.read_bytes()))
+
+            with patch.object(subprocess, "run", opened):
+                bridge["bb_snapshot"](doc, "thr_test", session=True)
+            first, = descriptors
+            self.assertEqual(set(first), {"v", "ticket"})
+
+            def redeem(ticket, ok=False):
+                result = real(["sidelit-host", "snapshot", "--redeem"], input=ticket.encode(),
+                              capture_output=True, timeout=10)
+                if ok:
+                    self.assertEqual(result.returncode, 0)
+                    return json.loads(result.stdout)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
+
+            with isolated():
+                redeem(first["ticket"])
+            worker = """
+import entry from "./dist/host.js";
+import server from "./dist/server.js";
+import { readFileSync } from "node:fs";
+const ticket = readFileSync(0, "utf8");
+const signal = new AbortController().signal;
+let handlers;
+server({
+  hosts: { experimental_client: () => ({ call(method, input, options) {
+    if (options.hostId !== "test") throw Error();
+    return entry.handlers[method](entry.contract[method].input.parse(input), { signal });
+  } }) },
+  rpc: { register(contract, implementation) {
+    if (contract.redeem.input.safeParse({ ticket, hostId: "test", path: "/other" }).success) throw Error();
+    handlers = implementation;
+  } },
+});
+const result = await handlers.redeem({ hostId: "test", ticket },
+  { experimental_signal: signal, experimental_caller: { kind: "client" } });
+process.stdout.write(JSON.stringify(result));
+"""
+            result = real(["node", "--input-type=module", "-e", worker], cwd=HERE.parent / "bb-plugin-scorro",
+                          input=first["ticket"].encode(), capture_output=True, check=True, timeout=15)
+            second = json.loads(result.stdout)
+            self.assertEqual(set(second), {"v", "ticket", "text"})
+            self.assertEqual(second["text"], "# Initial")
+            redeem(first["ticket"])
+            doc.write_text("# Revised")
+            third = redeem(second["ticket"], True)
+            self.assertEqual(third["text"], "# Revised")
+            doc.unlink()
+            redeem(third["ticket"])
+            doc.write_text("returned")
+            redeem(third["ticket"])
+
     @unittest.skipUnless(sys.platform == "linux" and os.access("/dev/shm", os.W_OK), "Linux tmpfs")
     def test_bb_handoff_is_private_and_removed_on_success_and_failure(self):
         with isolated() as root:

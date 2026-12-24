@@ -219,11 +219,118 @@ fn session(path: &str) -> Option<Vec<u8>> {
     serde_json::to_vec(&response).ok()
 }
 
+// Only the local issuer can name a document. The bb worker accepts a
+// single-use ticket on stdin and has no API to choose a path.
+struct Grant {
+    path: String,
+    expires: std::time::Instant,
+    redeem_by: std::time::Instant,
+}
+type Tickets = std::sync::Mutex<std::collections::HashMap<String, Grant>>;
+fn tickets() -> &'static Tickets {
+    static TABLE: std::sync::OnceLock<Tickets> = std::sync::OnceLock::new();
+    TABLE.get_or_init(Default::default)
+}
+
+fn valid_ticket(value: &str) -> bool {
+    value.len() == 48 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn ticket(host: &Host, request: &Map<String, Value>) -> Option<Value> {
+    use std::time::Instant;
+    let issue = request.get("op")?.as_str()? == "issueSnapshot";
+    let grant = if issue {
+        let now = Instant::now();
+        Grant {
+            path: request.get("path")?.as_str()?.to_owned(),
+            expires: now + Duration::from_secs(600),
+            // bb's default preview may consume the descriptor instead of Scorro.
+            redeem_by: now + Duration::from_secs(30),
+        }
+    } else {
+        let key = request.get("ticket")?.as_str()?;
+        if !valid_ticket(key) {
+            return None;
+        }
+        let mut grant = tickets().lock().ok()?.remove(key)?;
+        if grant.redeem_by <= Instant::now() {
+            return None;
+        }
+        grant.redeem_by = grant.expires;
+        grant
+    };
+    let mut reply = refresh(host, &Map::from_iter([("path".into(), json!(grant.path))]))?;
+    let mut random = [0; 24];
+    getrandom::fill(&mut random).ok()?;
+    let key = random
+        .iter()
+        .fold(String::with_capacity(48), |mut s, byte| {
+            use std::fmt::Write;
+            let _ = write!(s, "{byte:02x}");
+            s
+        });
+    let mut table = tickets().lock().ok()?;
+    let now = Instant::now();
+    table.retain(|_, grant| grant.redeem_by > now);
+    if grant.redeem_by <= now || table.len() >= 64 || table.contains_key(&key) {
+        return None;
+    }
+    table.insert(key.clone(), grant);
+    let mut result = json!({"v":VERSION,"ticket":key});
+    if !issue {
+        result["snapshot"] = reply.get_mut("snapshot")?.take();
+    }
+    Some(result)
+}
+
+fn exchange_ticket(path: Option<&str>) -> Option<Vec<u8>> {
+    let request = if let Some(path) = path {
+        json!({"v":VERSION,"op":"issueSnapshot","path":path})
+    } else {
+        if io::stdin().is_terminal() {
+            return None;
+        }
+        let Line::Text(input) = protocol::read_line(&mut io::stdin().lock(), 64).ok()? else {
+            return None;
+        };
+        let key = std::str::from_utf8(&input).ok()?;
+        if !valid_ticket(key) {
+            return None;
+        }
+        json!({"v":VERSION,"op":"redeemSnapshot","ticket":key})
+    };
+    let socket = local::connect(&request).ok()?;
+    socket.set_read_timeout(Some(local::COMMAND_WAIT)).ok()?;
+    let Line::Text(bytes) =
+        protocol::read_line(&mut BufReader::new(socket), 6 * TEXT_MAX + 65536).ok()?
+    else {
+        return None;
+    };
+    let reply: Map<String, Value> = serde_json::from_slice(&bytes).ok()?;
+    let key = reply.get("ticket")?.as_str()?;
+    if reply.get("v") != Some(&json!(VERSION)) || !valid_ticket(key) {
+        return None;
+    }
+    let mut result = json!({"v":VERSION,"ticket":key});
+    if path.is_none() {
+        let snapshot = sidelit_client::text_snapshot(reply)?;
+        if snapshot.text.len() > TEXT_MAX || snapshot.text.contains('\0') {
+            return None;
+        }
+        result["text"] = Value::String(snapshot.text);
+    }
+    serde_json::to_vec(&result).ok()
+}
+
 pub fn command(args: &[String]) -> i32 {
     if !io::stdout().is_terminal() {
         let bytes = match args {
             [separator, path] if separator == "--" => receive(path),
             [mode, separator, path] if mode == "--session" && separator == "--" => session(path),
+            [mode, separator, path] if mode == "--issue" && separator == "--" => {
+                exchange_ticket(Some(path))
+            }
+            [mode] if mode == "--redeem" => exchange_ticket(None),
             _ => None,
         };
         if let Some(bytes) = bytes {

@@ -40,7 +40,7 @@ def command(host, path, env, via="native", delivery="auto"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", choices=["bb", "tern", "rex"])
-    parser.add_argument("--session", action="store_true", help="Keep Tern Markdown refresh available for up to ten minutes")
+    parser.add_argument("--session", action="store_true", help="Keep bb or Tern Markdown refresh available for up to ten minutes")
     parser.add_argument("--via", choices=["native", "sidelit"], default="native")
     parser.add_argument("--delivery", choices=["auto", "snapshot", "ranges"], default="auto")
     parser.add_argument("file", type=Path)
@@ -54,7 +54,11 @@ if __name__ == "__main__":
         parser.error("Choose --host bb, tern or rex inside the target application.")
     try:
         host = args.host or hosts[0]
-        if args.session:
+        if args.session and host == "bb":
+            if (args.more or args.via != "sidelit" or args.delivery != "auto" or not os.environ.get("BB_THREAD_ID")
+                    or args.file.suffix.lower() not in {".md", ".markdown"}):
+                parser.error("bb sessions require --via sidelit and one Markdown file in a bb thread.")
+        elif args.session:
             if host != "tern" or args.via != "sidelit" or args.file.suffix.lower() not in {".md", ".markdown"}:
                 parser.error("--session requires --host tern --via sidelit and a Markdown document.")
             cmd = command(host, args.file.absolute(), os.environ, args.via, args.delivery)
@@ -64,7 +68,7 @@ if __name__ == "__main__":
         if host == "bb" and args.via == "sidelit" and os.environ.get("BB_THREAD_ID"):
             sys.path.insert(0, str(EXTENSIONS / "scorro"))
             from bridge import bb_snapshot
-            bb_snapshot(args.file.absolute(), os.environ["BB_THREAD_ID"])
+            bb_snapshot(args.file.absolute(), os.environ["BB_THREAD_ID"], session=args.session)
         else:
             cmd = command(host, args.file.absolute(), os.environ, args.via, args.delivery)
             subprocess.run(cmd, check=True, capture_output=True, timeout=250 if host == "tern" else 90)

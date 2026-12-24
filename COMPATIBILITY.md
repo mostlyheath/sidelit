@@ -1025,7 +1025,7 @@ Decided (SID-59, 2026-12-11). The seven promises, [Also promised](#also-promised
 
 ## Embedded Markdown handoff
 
-The v1 reader accepts a single snapshot. The v2 reader supports refresh scoped to its original source through either a bb message port or a temporary Tern session. Tern v3 adds numbered filenames, index-based switching and metadata checks. Tern sessions require the matching [private command](docs/host-protocol.md#conditional-embedded-markdown) on the document machine. No network protocol change is required.
+The v1 reader accepts a single snapshot. The v2 reader supports refresh scoped to its original source through either a bb message port or a temporary Tern session. The optional bb session uses a private [v1 ticket exchange](docs/host-protocol.md#private-bb-tickets) outside the v2 reader. Tern v3 adds numbered filenames, index-based switching and metadata checks. Tern sessions require the matching [private command](docs/host-protocol.md#conditional-embedded-markdown) on the document machine. No network protocol change is required.
 
 ## Embedded PDF handoff
 

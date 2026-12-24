@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { definePluginApp, useSdk } from "@get-bb/plugin-sdk/app";
 import type { PluginFileOpenerProps } from "@get-bb/plugin-sdk";
+import { response, ticket } from "./contract";
 import markdown from "./generated/reader";
 import pdf from "./generated/pdf";
 
+const sessionPath = /^\/dev\/shm\/scorro-session-[a-z0-9_]{8}\/[^/]+\.(md|markdown)$/i;
 type Target = Pick<PluginFileOpenerProps, "path" | "source">;
 
 async function resolve(sdk: ReturnType<typeof useSdk>, { path, source }: Target, signal: AbortSignal) {
@@ -76,18 +78,38 @@ export async function snapshot(sdk: ReturnType<typeof useSdk>, target: Target, s
     template = pdf.replace("__SCORRO_PDF__", () => parts.join(""));
     payload = { size: file.sizeBytes };
   } else {
-    const text = markdownText(file);
+    let text = markdownText(file);
     if (text === undefined) return;
-    payload = { text };
-    // Private tmpfs handoffs are consumed once. Never reopen a recycled staging name.
-    if (bind && !path.startsWith("/dev/shm/")) {
-      const key = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, "0")).join("");
-      bind({ key, async refresh() {
+    let read: (() => Promise<string>) | undefined;
+    if (sessionPath.test(path)) {
+      if (target.source.kind !== "host" || text.length > 128) return;
+      const descriptor = JSON.parse(text);
+      if (descriptor?.v !== 1) return;
+      let next = ticket.parse(descriptor.ticket);
+      read = async () => {
+        if (!await stillSelected()) throw Error();
+        const reply = response.parse(await sdk.plugins.callRpc({
+          pluginId: "scorro", method: "redeem", input: { hostId: location.hostId, ticket: next },
+          signal, outputSchema: response,
+        }));
+        if (reply.ticket === next || reply.text.includes("\0") ||
+            new TextEncoder().encode(reply.text).length > 4194304 || !await stillSelected()) throw Error();
+        next = reply.ticket;
+        return reply.text.replace(/^\uFEFF/, "");
+      };
+      text = await read();
+    } else if (!path.startsWith("/dev/shm/")) {
+      read = async () => {
         if (!await stillSelected()) throw Error();
         const value = markdownText(await sdk.files.read({ ...location, signal }));
         if (value === undefined || signal.aborted || !await stillSelected()) throw Error();
         return value;
-      } });
+      };
+    }
+    payload = { text };
+    if (bind && read) {
+      const key = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, "0")).join("");
+      bind({ key, refresh: read });
       payload = { version: 2, channel: "bb", key, text };
     }
   }
@@ -147,7 +169,7 @@ function Frame({ path, source, Original }: PluginFileOpenerProps) {
     };
   }, [sdk, path, kind, threadId, projectId, environmentId, experimental_hostId]);
   if (html === undefined) return <p role="status">Opening Scorro…</p>;
-  if (!html) return <Original />;
+  if (!html) return sessionPath.test(path) ? <p role="status">Host session unavailable. Reopen from the host.</p> : <Original />;
   return <iframe title="Scorro reader" style={{ width: "100%", height: "100%", border: 0 }}
     onLoad={event => connect(event.currentTarget)} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={html} />;
 }

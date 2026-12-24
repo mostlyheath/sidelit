@@ -43,7 +43,7 @@ The UI can ask for a document. The trusted adapter still checks every request. C
 | --- | --- | --- |
 | Mac | Sidelit Host over an approved connection. The Rust client tracks the connection, watches and verified snapshots. | Verify packaged Mac behavior across a real network change. |
 | Tern | One-use page, adaptive PDF ranges and optional sessions for up to 16 Markdown documents on one host. | Compare host watches against foreground change checks. |
-| bb | bb file API pinned to the selected source with in-place Markdown refresh. Optional one-shot host snapshot on Linux. | Prove a trusted adapter can reach the selected Sidelit Host without exposing credentials or widening file access. |
+| bb | bb file API pinned to the selected source with in-place Markdown refresh. Linux also supports a one-shot host snapshot or a ticket for manual Markdown refresh through the bb host worker. | Verify the compiled adapter on an enrolled machine with the installed desktop client. |
 | Rex | Local terminal integration for Markdown. | Evaluate the same contract within the terminal's capabilities. |
 | Swift | [Standalone Swift and Rust probe](../client/examples/swift/README.md) verified on Linux with two simultaneous clients and two hosts. | Prove discovery and authorization on iPhone and iPad. |
 

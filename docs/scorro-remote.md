@@ -116,7 +116,31 @@ This mode requires the updated `sidelit-host` on PATH and a running host serving
 
 ## Refresh a saved report
 
-In bb, open an ordinary saved Markdown file with Scorro and choose **Refresh document**. The signed-in plugin checks the original host ID, root and path before and after its read. The sandbox can request another copy of that document only. Private tmpfs handoffs through `--via sidelit` stay one-shot.
+In bb, open an ordinary saved Markdown file with Scorro and choose **Refresh document**. The signed-in plugin checks the original host ID, root and path before and after its read. The sandbox can request another copy of that document only. Without `--session`, bb handoffs through `--via sidelit` stay one-shot.
+
+For one host-approved Markdown file, set Scorro as the Markdown opener in bb first. Use the matching plugin with its host entry, a running Sidelit Host and the matching `sidelit-host` on the bb daemon’s PATH on the Linux document machine.
+
+```sh
+scorro --host bb --via sidelit --session "reports/Review.md"
+```
+
+The private temporary file now contains a single-use ticket. The name still includes the document basename. If another preview shows the ticket, keep it private and reopen with Scorro. The first ticket expires in 30 seconds. The launcher exits after the descriptor is read. The app can then refresh for up to ten minutes from issue. Every refresh transfers the full verified Markdown again. Host restart, denial or a lost reply requires reopening.
+
+```mermaid
+sequenceDiagram
+    participant L as Launcher on document machine
+    participant H as Sidelit Host
+    participant B as Trusted bb plugin
+    participant R as Scorro frame
+    L->>H: Request read access to selected path
+    H-->>L: Single-use ticket
+    L->>B: Private temporary descriptor via bb
+    loop Open or manual refresh
+        B->>H: Redeem ticket through selected bb host worker
+        H-->>B: Verified text and next ticket
+        B-->>R: Read-only text
+    end
+```
 
 In a connected Tern pane with the matching host and launcher, choose one to 16 distinct .md or .markdown files from that machine.
 

@@ -32,7 +32,7 @@ In a nested session specify `--host bb`, `--host tern` or `--host rex`. The laun
 
 ## Host-backed reads
 
-Use `--via sidelit` in a connected Tern pane or bb thread to request a verified snapshot from the running local host. Both host binaries must support `snapshot`. This option never falls back after denial. Tern sends the verified page directly from memory. The bb launcher needs Linux tmpfs at /dev/shm and temporarily stages a private file until a read or timeout. See the [storage and targeting details](../../docs/scorro-remote.md#choosing-where-a-document-opens).
+Use `--via sidelit` in a connected Tern pane or bb thread to request a verified snapshot from the running local host. Both host binaries must support `snapshot`. This option never falls back after denial. Tern sends the verified page directly from memory. The bb launcher needs Linux tmpfs at /dev/shm and temporarily stages a private file until a read or timeout. With Scorro already selected as the Markdown opener, use `--host bb --via sidelit --session report.md` for manual refresh through the matching bb host worker. Only a short-lived ticket is staged. See the [storage and targeting details](../../docs/scorro-remote.md#choosing-where-a-document-opens).
 
 ## Verify
 

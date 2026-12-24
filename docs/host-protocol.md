@@ -419,6 +419,12 @@ The command sends `{"v":1,"op":"snapshot","path":"/reports/a.md"}`. The host val
 
 The private socket op `refreshSnapshot` carries path and optionally instance, ifHash and checkOnly. The host rejects a different instance before opening a file. Each call checks direct canonical identity, the held root and the 4 MiB Markdown limit. The SDK checks the text hash. This operation uses the ordinary five-second command deadline. A missing or older host fails closed. No watch, network credential, or desktop client registration is involved.
 
+### Private bb tickets
+
+The local issuer runs `sidelit-host snapshot --issue -- ABSOLUTE_PATH` (private op `issueSnapshot`). It receives v1 JSON with a 48-character lowercase hexadecimal ticket. The bb host worker invokes only `sidelit-host snapshot --redeem` (op `redeemSnapshot`), supplying the ticket on stdin. A successful v1 response contains the next ticket and the verified text. The trusted bb plugin carries those fields over signed-in RPC. The rendering frame gets neither ticket nor filesystem access.
+
+The running host holds at most 64 path grants. The first redemption must occur within 30 seconds and every subsequent redemption within ten minutes of original issue. Expired entries are unusable and pruned on insertion. Remove the old ticket before reading, recheck canonical Markdown access on every use, and never retry an ambiguous result. A host restart invalidates all grants. There is no network protocol addition.
+
 ## The command on the machine
 
 ```sh

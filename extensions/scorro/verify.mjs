@@ -127,6 +127,28 @@ async function check(engine) {
         source: { kind: "workspace", projectId: "shared", experimental_hostId: "marvin" } });
     });
     await expect(frame.locator(".scorro-page")).toContainText("From Marvin");
+    await page.evaluate(() => {
+      const content = JSON.stringify({ v: 1, ticket: "a".repeat(48) });
+      window.sdk.files.read = async () => ({ content, contentEncoding: "utf8", sizeBytes: content.length });
+      let count = 0;
+      window.sdk.plugins = { callRpc: async ({ method, pluginId, input }) => {
+        if (pluginId !== "scorro" || method !== "redeem" || input.hostId !== "arthur" ||
+            input.ticket !== "abc"[count].repeat(48) || Object.keys(input).length !== 2 || count >= 2) throw Error();
+        count++;
+        return { v: 1, ticket: "abc"[count].repeat(48), text: "# Host revision " + count };
+      } };
+      window.mount(window.openerComponent, { ...window.props, path: "/dev/shm/scorro-session-1234_abd/test.md",
+        source: { kind: "host", experimental_hostId: "arthur" } });
+    });
+    await expect(frame.locator(".scorro-page")).toContainText("Host revision 1");
+    const src = await page.locator("iframe").getAttribute("srcdoc");
+    expect(src).not.toContain("a".repeat(48));
+    expect(src).not.toContain("b".repeat(48));
+    await refresh.click();
+    await expect(frame.locator(".scorro-page")).toContainText("Host revision 2");
+    await refresh.click();
+    await expect(frame.getByRole("button", { name: /Refresh unavailable/ })).toBeDisabled();
+    await expect(frame.locator(".scorro-page")).toContainText("Host revision 2");
     for (const [path, content, contentEncoding, sizeBytes] of [
       ["short.md", "# incomplete", "utf8", 16],
       ["wrong.md", "🙂", "utf8", 2],

@@ -92,7 +92,7 @@ class Documents:
         return text
 
 
-def bb_snapshot(path, thread):
+def bb_snapshot(path, thread, session=False):
     """bb's file opener needs a path. Use a private, temporary Linux memory file."""
     root = Path("/dev/shm")
     if sys.platform != "linux" or root.is_symlink() or not any(
@@ -100,11 +100,21 @@ def bb_snapshot(path, thread):
         for line in Path("/proc/self/mounts").read_text().splitlines()
     ):
         raise ValueError()
-    data = snapshot(path)
+    if session:
+        TextSession(path)  # Validate the same restricted Markdown path syntax.
+        result = subprocess.run(["sidelit-host", "snapshot", "--issue", "--", str(path)],
+                                capture_output=True, check=True, timeout=12)
+        ticket = json.loads(result.stdout)
+        if (not isinstance(ticket, dict) or ticket.get("v") != 1
+                or not re.fullmatch(r"[0-9a-f]{48}", str(ticket.get("ticket")))):
+            raise ValueError()
+        data = json.dumps({"v": 1, "ticket": ticket["ticket"]}).encode()
+    else:
+        data = snapshot(path)
     space = os.statvfs(root)
     if len(data) > space.f_bavail * space.f_frsize:
         raise OSError()
-    with tempfile.TemporaryDirectory(prefix="scorro-", dir=root) as folder:
+    with tempfile.TemporaryDirectory(prefix="scorro-session-" if session else "scorro-", dir=root) as folder:
         staged = Path(folder) / path.name
         with os.fdopen(os.open(staged, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as stream:
             stream.write(data)
