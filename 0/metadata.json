@@ -1,0 +1,75 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAMRSV3X5VCZWGC9912PQ2YB",
+  "session_id": "01a2a3a2-281e-7b91-bef6-d98b714b4d82",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-24T19:35:19.99456748Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "COMPATIBILITY.md",
+    "bench/remote/README.md",
+    "browser/pdf-fixture.ts",
+    "docs/architecture.md",
+    "docs/document-clients.md",
+    "docs/safety-invariants.md",
+    "docs/scorro-remote.md",
+    "extensions/scorro/README.md",
+    "extensions/scorro/SKILL.md",
+    "extensions/scorro/open.py",
+    "extensions/scorro/pdf.tsx",
+    "extensions/scorro/test_bridge.py",
+    "extensions/scorro/test_hosts.py",
+    "extensions/scorro/verify.mjs",
+    "extensions/tern-scorro/scorro.py",
+    "extensions/tern-scorro/window.luau",
+    "packages/pdf/README.md",
+    "packages/pdf/src/index.ts",
+    "packages/pdf/src/ranges.ts"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "21dcc57fce74",
+  "checkpoint_transcript_start": 14809,
+  "transcript_lines_at_start": 14809,
+  "compact_transcript_start": 2839,
+  "token_usage": {
+    "input_tokens": 98945,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 8216170,
+    "output_tokens": 22747,
+    "api_call_count": 59
+  },
+  "session_token_usage": {
+    "input_tokens": 2586294,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 261394331,
+    "output_tokens": 570686,
+    "api_call_count": 1855,
+    "subagent_tokens": {
+      "input_tokens": 11151,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 251676,
+      "output_tokens": 1186,
+      "api_call_count": 7
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 40,
+    "layers": {
+      "betterleaks": 1,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 47,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 31
+  }
+}

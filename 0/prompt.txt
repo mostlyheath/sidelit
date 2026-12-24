@@ -1,0 +1,1 @@
+ok push what we have, let's make adaptive range delivery a first class client capability
