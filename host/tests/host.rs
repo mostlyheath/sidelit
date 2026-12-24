@@ -5337,3 +5337,56 @@ fn interrupted_snapshot_never_publishes_a_prefix_or_reconnects() {
         }
     }
 }
+
+#[test]
+fn sdk_reads_out_of_order_ranges_and_invalidates_identical_replacements() {
+    use sidelit_client::pdf::{Ranges, TransferError, PDF_CHUNK};
+    let p = place();
+    let file = p.root.join("report.pdf");
+    let mut bytes = vec![0; PDF_CHUNK * 3 + 13];
+    bytes[..5].copy_from_slice(b"%PDF-");
+    for (i, part) in bytes.chunks_mut(PDF_CHUNK).enumerate() {
+        part[8] = i as u8;
+    }
+    fs::write(&file, &bytes).unwrap();
+    let path = canonical(&file);
+    let host = start_and(&p);
+    let mut app = Conn::new(&host);
+    let hello = app
+        .call(json!({"op":"hello","token":host.token,"client":"test","capabilities":["pdfFiles"]}));
+    assert!(hello["capabilities"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("pdfFiles")));
+    let (mut ranges, first) = Ranges::open(
+        &path,
+        |offset| {
+            let Value::Object(reply) =
+                app.call(json!({"op":"pdfChunk","path":path,"offset":offset}))
+            else {
+                return Err(());
+            };
+            Ok(reply)
+        },
+        || Ok(()),
+    )
+    .unwrap();
+    assert_eq!(ranges.size(), bytes.len());
+    assert_eq!(ranges.revision().len(), 64);
+    assert!(first == bytes[..PDF_CHUNK]);
+    for range in [
+        PDF_CHUNK * 3..bytes.len(),
+        PDF_CHUNK..PDF_CHUNK * 3,
+        0..PDF_CHUNK,
+    ] {
+        assert!(ranges.read(range.clone()).unwrap() == bytes[range]);
+    }
+    let replacement = p.root.join("new.pdf");
+    fs::write(&replacement, &bytes).unwrap();
+    fs::rename(replacement, file).unwrap();
+    assert_eq!(
+        ranges.read(PDF_CHUNK..bytes.len()),
+        Err(TransferError::Changed)
+    );
+    assert_eq!(ranges.read(0..PDF_CHUNK), Err(TransferError::Invalid));
+}

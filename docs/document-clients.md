@@ -54,7 +54,7 @@ Retain the existing plugin routes until the replacements pass the same reading a
 1. Resolve the selected connection. A machine label is a routing hint. A host replacing another under the same label invalidates earlier grants. Never treat a label or a reading position as proof of access.
 2. Interpret the v1 remote name as a machine label and an absolute Unix path. Preserve literal characters including percent signs. Reject ambiguous paths. The host resolves the canonical path and the adapter checks it against the grant. A path can name a different file after replacement. V1 provides no durable identity across renames or devices.
 3. Treat a revision as scoped to its host and canonical path. Text uses the hash of the UTF-8 bytes. A PDF revision is an opaque transfer token. An open request carries a path, so the eventual read can see a newer version. A review that requires a specific version needs separate checks.
-4. Keep one pinned connection throughout a PDF transfer. Verify each 1 MiB chunk, enforce the 64 MiB limit and discard partial bytes on failure. Check the exact PDF grant before each fetch and again before display. Current clients assemble the complete file. Range-based viewing is a separate experiment.
+4. Keep one pinned connection throughout a PDF transfer. Verify each 1 MiB chunk, enforce the 64 MiB limit and discard partial bytes on failure. Check the exact PDF grant before each fetch and again before display. Installed clients assemble the complete file. The SDK supports aligned reads in any order for the Tern benchmark.
 5. For text, check the 16 MiB protocol limit and the hash. Retain the current snapshot on a failed refresh and report the failure. Reuse it only for the matching conditional read. Independent plugin input limits still apply.
 6. On disconnect or revocation, stop new reads and invalidate pending operations. Clients must reject late responses from a superseded connection or document. Already delivered content cannot be recalled. Treat the receiving device as trusted. Cross-device progress and offline document copies require separate choices.
 
@@ -66,13 +66,21 @@ The [live client selector](host-protocol.md#choosing-a-live-client) distinguishe
 
 ## What has moved
 
-The [Rust client](../client/src/lib.rs) parses remote names, validates text snapshots by taking ownership of their existing buffers and handles conditional reads. Its [PDF module](../client/src/pdf.rs) checks ordered chunks and revision consistency through a caller-supplied fetch operation. The [session](../client/src/session.rs) tracks connection identity, supervisor generations and bounded watches. It keeps hashes across a reconnect to the same host, discards watches on replacement and rejects acknowledgements from superseded connections. The [desktop adapter](../src-tauri/src/remote/mod.rs) owns sockets, grants, Tauri commands and user-facing errors. The [embedded command](../host/src/snapshot.rs) reuses the same validators over one same-user socket. The Tern and bb adapters remain one-shot readers, outside the list of live desktop connections. No Swift or TypeScript bindings are required to run these checks.
+The [Rust client](../client/src/lib.rs) parses remote names, validates text snapshots by taking ownership of their existing buffers and handles conditional reads. Its [PDF module](../client/src/pdf.rs) checks each chunk and pins the original revision for both whole reads and ranges. The [session](../client/src/session.rs) tracks connection identity, supervisor generations and bounded watches. It keeps hashes across a reconnect to the same host, discards watches on replacement and rejects acknowledgements from superseded connections. The [desktop adapter](../src-tauri/src/remote/mod.rs) owns sockets, grants, Tauri commands and user-facing errors. The [embedded command](../host/src/snapshot.rs) reuses the same validators over one same-user socket. The Tern and bb adapters remain one-shot readers, outside the list of live desktop connections. No Swift or TypeScript bindings are required to run these checks.
 
 ```sh
 cargo test --manifest-path client/Cargo.toml --locked
 cargo test --manifest-path src-tauri/Cargo.toml --locked remote::
 cargo test --manifest-path host/Cargo.toml --locked
 ```
+
+## PDF range ownership
+
+The adapter captures a single authorized connection and an exact path. It gives `pdf::Ranges::open` a fetch callback bound to that connection and a grant check. The SDK checks the header and first reply, returns the first block to the caller and retains the path, total length, revision and callbacks. It keeps no decoded cache. A client asking for bytes near the end can skip intervening chunks. Only the final chunk may be short.
+
+`Ranges::read(start..end)` validates the half-open interval, rechecks access before each host call and again before returning the complete interval. A malformed reply, changed revision, lost connection or revoked grant invalidates the reader. The adapter must discard rendered content and pending work on failure. A fresh grant and connection require a fresh reader. Bytes already delivered cannot be recalled.
+
+The desktop adapter uses `assemble_checked` to retain whole-file delivery and the same grant checks. The [live benchmark](../bench/remote/README.md#live-sidelit-host-and-tern) exercises random access with a generated fixture. Its test process and browser scheduler are outside the SDK. The browser chooses when to request data and the host protocol remains v1.
 
 ## SDK language decision
 

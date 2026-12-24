@@ -3,7 +3,7 @@
 use super::{link, object, parse, Inner, Result, NOT_GRANTED};
 use crate::files::{self, PDF_CHUNK, PDF_LIMIT};
 use serde_json::json;
-use sidelit_client::pdf::{assemble, TransferError};
+use sidelit_client::pdf::{assemble_checked, TransferError};
 
 const _: () = assert!(
     PDF_LIMIT == sidelit_client::pdf::PDF_LIMIT && PDF_CHUNK == sidelit_client::pdf::PDF_CHUNK
@@ -30,20 +30,21 @@ impl Inner {
             return Err("Update and restart sidelit-host on that machine to read PDFs.".into());
         }
         // Never resume a partial file over a replacement connection.
-        let bytes = assemble(path.to_str().ok_or(NOT_GRANTED)?, |offset| {
-            if !link.active(&host) || !granted() {
-                return Err(NOT_GRANTED.into());
-            }
-            host.call("pdfChunk", object(json!({"path": path, "offset":offset})))
-        })
+        assemble_checked(
+            path.to_str().ok_or(NOT_GRANTED)?,
+            |offset| host.call("pdfChunk", object(json!({"path": path, "offset":offset}))),
+            || {
+                if link.active(&host) && granted() {
+                    Ok(())
+                } else {
+                    Err(NOT_GRANTED.into())
+                }
+            },
+        )
         .map_err(|error| match error {
             TransferError::Fetch(message) => message,
             TransferError::Invalid => link::UNREADABLE.into(),
             TransferError::Changed => "The PDF changed during transfer. Open it again.".into(),
-        })?;
-        if !link.active(&host) || !granted() {
-            return Err(NOT_GRANTED.into());
-        }
-        Ok(bytes)
+        })
     }
 }
