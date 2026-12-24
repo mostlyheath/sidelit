@@ -551,6 +551,7 @@ fn main() {
             service::recovery_status,
             service::recovery_stored,
             service::set_recovery,
+            service::save_open_session,
             service::save_session,
             service::restore_session,
             service::quit,

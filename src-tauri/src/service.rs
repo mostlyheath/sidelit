@@ -33,6 +33,8 @@ pub struct Inner {
     roots: HashSet<PathBuf>,
     grants: HashSet<PathBuf>,
     open: HashSet<PathBuf>,
+    // At most one recent large open, consumed by its first clean checkpoint.
+    pending_snapshot: Option<(PathBuf, Snapshot)>,
     directories: HashSet<PathBuf>,
     assets: HashMap<PathBuf, HashSet<PathBuf>>,
     watchers: HashMap<PathBuf, Debouncer<RecommendedWatcher, RecommendedCache>>,
@@ -118,6 +120,18 @@ impl Service {
 }
 
 impl Inner {
+    fn close(&mut self, path: &Path) {
+        self.open.remove(path);
+        if self
+            .pending_snapshot
+            .as_ref()
+            .is_some_and(|(p, _)| p == path)
+        {
+            self.pending_snapshot = None;
+        }
+        self.assets.remove(path);
+    }
+
     fn covers(&self, path: &Path) -> bool {
         self.grants.contains(path) || self.roots.iter().any(|root| path.starts_with(root))
     }
@@ -432,6 +446,7 @@ pub async fn open_reading_pdf(
 #[tauri::command]
 pub async fn open_document(
     app: AppHandle,
+    recovery: State<'_, Recovery>,
     state: State<'_, Service>,
     path: PathBuf,
     utf8_version: Option<u8>,
@@ -442,6 +457,7 @@ pub async fn open_document(
     // Tauri 2's postMessage fallback serializes raw bytes as a JSON number
     // array on Mac. Only the fetch transport supplies this callback header.
     let version = utf8_version.filter(|_| request.headers().contains_key("tauri-callback"));
+    state.remember_open(&opened, version, &recovery);
     open_response(opened, version)
 }
 
@@ -576,11 +592,7 @@ fn save_granted(state: &Service, path: &Path, expected: &str, text: &str) -> Res
 }
 #[tauri::command]
 pub fn close_document(app: AppHandle, state: State<Service>, path: PathBuf) -> Result<()> {
-    {
-        let mut inner = state.0.lock().unwrap();
-        inner.open.remove(&path);
-        inner.assets.remove(&path);
-    }
+    state.0.lock().unwrap().close(&path);
     sync_watches(&app, &state);
     Ok(())
 }
@@ -1234,14 +1246,93 @@ pub async fn recovery_stored(app: AppHandle) -> Result<bool> {
 #[tauri::command]
 pub async fn set_recovery(
     app: AppHandle,
+    state: State<'_, Service>,
     recovery: State<'_, Recovery>,
     enabled: bool,
 ) -> Result<Status> {
-    recovery
-        .0
-        .lock()
-        .unwrap()
-        .enable(&recovery_path(&app)?, enabled)
+    let mut store = recovery.0.lock().unwrap();
+    let status = store.enable(&recovery_path(&app)?, enabled)?;
+    if !enabled {
+        state.0.lock().unwrap().pending_snapshot = None;
+    }
+    Ok(status)
+}
+
+#[derive(serde::Deserialize)]
+pub struct OpenCheckpoint {
+    version: u8,
+    path: PathBuf,
+    hash: String,
+    mode: crate::recovery::Mode,
+    workspace: Option<PathBuf>,
+    active: Option<PathBuf>,
+}
+
+impl Service {
+    fn remember_open(&self, opened: &Opened, version: Option<u8>, recovery: &Recovery) {
+        if version == Some(1)
+            && files::markdown(&opened.path)
+            && (128 * 1024..=4 * 1024 * 1024).contains(&opened.snapshot.text.len())
+        {
+            // Opening must never wait for a checkpoint. Hold the choice
+            // through registration so Turn off also clears a racing open.
+            let Ok(store) = recovery.0.try_lock() else {
+                return;
+            };
+            if !store.accepts_checkpoint() {
+                return;
+            }
+            let candidate = (opened.path.clone(), opened.snapshot.clone());
+            let mut inner = self.0.lock().unwrap();
+            if inner.open.len() == 1 && inner.open.contains(&opened.path) {
+                inner.pending_snapshot = Some(candidate);
+            }
+        }
+    }
+
+    fn consume_open(&self, saved: OpenCheckpoint) -> Result<Option<Session>> {
+        if saved.version != 1 {
+            return Err("Unknown checkpoint version".into());
+        }
+        let disk = {
+            let mut inner = self.0.lock().unwrap();
+            inner.registered(&saved.path)?;
+            let Some((path, disk)) = inner.pending_snapshot.as_ref() else {
+                return Ok(None);
+            };
+            if *path != saved.path || disk.hash != saved.hash {
+                return Ok(None);
+            }
+            inner.pending_snapshot.take().unwrap().1
+        };
+        Ok(Some(Session {
+            documents: vec![crate::recovery::Draft {
+                path: saved.path,
+                text: disk.text.clone(),
+                mode: saved.mode,
+                disk,
+            }],
+            workspace: saved.workspace,
+            active: saved.active,
+            unsent: None,
+        }))
+    }
+}
+
+// A miss has no side effects. Never reopen the path for a checkpoint:
+// another program may already have replaced the file.
+#[tauri::command]
+pub async fn save_open_session(
+    app: AppHandle,
+    state: State<'_, Service>,
+    recovery: State<'_, Recovery>,
+    opened: OpenCheckpoint,
+) -> Result<bool> {
+    let Some(session) = state.consume_open(opened)? else {
+        return Ok(false);
+    };
+    save_session(app, state, recovery, session).await?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -1253,7 +1344,19 @@ pub async fn save_session(
 ) -> Result<()> {
     // A request that fails its checks must not cost the drafts their checkpoint.
     session.drop_invalid_unsent();
-    state.0.lock().unwrap().validate_session(&session)?;
+    {
+        let mut inner = state.0.lock().unwrap();
+        inner.validate_session(&session)?;
+        // A full checkpoint (for example after an edit) supersedes the
+        // opening copy too. Keep an unrelated concurrent open intact.
+        if inner
+            .pending_snapshot
+            .as_ref()
+            .is_some_and(|(path, _)| session.documents.iter().any(|doc| doc.path == *path))
+        {
+            inner.pending_snapshot = None;
+        }
+    }
     recovery
         .0
         .lock()
@@ -1322,6 +1425,99 @@ pub fn quit(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_same_open_revision_can_supply_a_clean_checkpoint_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = files::canonical(temp.path()).unwrap();
+        let service = Service::default();
+        let path = root.join("report.md");
+        let text = "\u{feff}🙂\r\n\0".repeat(25000);
+        fs::write(&path, &text).unwrap();
+        service.0.lock().unwrap().grants.insert(path.clone());
+        let opened = open_granted(&service, &path).unwrap();
+        let request = || OpenCheckpoint {
+            version: 1,
+            path: path.clone(),
+            hash: opened.snapshot.hash.clone(),
+            mode: crate::recovery::Mode::Rendered,
+            workspace: Some(root.clone()),
+            active: Some(path.clone()),
+        };
+        let recovery = Recovery::default();
+        let file = root.join("recovery/session.json");
+        service.remember_open(&opened, Some(1), &recovery);
+        assert!(service.consume_open(request()).unwrap().is_none());
+        {
+            let mut store = recovery.0.lock().unwrap();
+            store.load(&file).unwrap();
+            service.remember_open(&opened, Some(1), &recovery);
+            assert!(service.consume_open(request()).unwrap().is_none());
+            store.enable(&file, false).unwrap();
+        }
+        service.remember_open(&opened, Some(1), &recovery);
+        assert!(service.consume_open(request()).unwrap().is_none());
+        recovery.0.lock().unwrap().enable(&file, true).unwrap();
+        for version in [None, Some(2)] {
+            service.remember_open(&opened, version, &recovery);
+            assert!(service.consume_open(request()).unwrap().is_none());
+        }
+        service.remember_open(&opened, Some(1), &recovery);
+        fs::write(&path, "external change").unwrap();
+        assert!(service
+            .consume_open(OpenCheckpoint {
+                version: 2,
+                ..request()
+            })
+            .is_err());
+        assert!(service
+            .consume_open(OpenCheckpoint {
+                hash: files::hash(b"external change"),
+                ..request()
+            })
+            .unwrap()
+            .is_none());
+        let mut other = request();
+        other.path = root.join("other.md");
+        assert!(service
+            .consume_open(OpenCheckpoint {
+                path: other.path.clone(),
+                ..request()
+            })
+            .is_err());
+        service.0.lock().unwrap().open.insert(other.path.clone());
+        let other_path = other.path.clone();
+        assert!(service.consume_open(other).unwrap().is_none());
+        service.0.lock().unwrap().close(&other_path);
+        let session = service.consume_open(request()).unwrap().unwrap();
+        service
+            .0
+            .lock()
+            .unwrap()
+            .validate_session(&session)
+            .unwrap();
+        assert_eq!(session.documents[0].disk, opened.snapshot);
+        assert_eq!(session.documents[0].text, text);
+        assert_eq!(session.active.as_ref(), Some(&path));
+        assert_eq!(session.workspace.as_ref(), Some(&root));
+        recovery
+            .0
+            .lock()
+            .unwrap()
+            .checkpoint(&file, session)
+            .unwrap();
+        let mut restart = crate::recovery::Store::default();
+        let restored = restart.load(&file).unwrap().session.as_ref().unwrap();
+        assert_eq!(restored.documents[0].disk, opened.snapshot);
+        assert_eq!(restored.documents[0].text, text);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "external change");
+        assert!(service.consume_open(request()).unwrap().is_none());
+        service.remember_open(&opened, Some(1), &recovery);
+        service.0.lock().unwrap().close(&path);
+        assert!(service.consume_open(request()).is_err());
+        service.0.lock().unwrap().open.insert(path.clone());
+        assert!(service.consume_open(request()).unwrap().is_none());
+    }
+
     #[test]
     fn utf8_open_preserves_snapshot_bytes_and_only_changes_negotiated_large_replies() {
         use tauri::ipc::{InvokeResponseBody, IpcResponse};

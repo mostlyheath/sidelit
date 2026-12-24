@@ -36,6 +36,10 @@ The Mac frontend requests version 1 of the [local open response](../src-tauri/sr
 
 `src/closing.ts`, `recovery.ts`: live close approvals and serialized, coalesced checkpoints.
 
+On Mac, a single unchanged Markdown tab can use its original opening snapshot for the first recovery write. The binary open freezes the baseline and associates it with the opened path in a weak map. Rust can keep one in-memory copy between 128 KiB and 4 MiB when recovery is enabled, idle and the file is the only registered document. Close, disabling recovery or a checkpoint for this path clears it. No file is reread.
+
+The window sends version 1 of `save_open_session` only for that baseline with identical draft text and no unsent work. Rust requires registration, the same path and the original hash. On a match it consumes the copy and goes through `save_session`, including workspace checks and private storage. An explicit miss uses the original full session. A write error propagates to the existing recovery writer. Edits, additional tabs and unsent requests always travel in full. The stored format and recovery schedule are unchanged. See [transport tests](../tests/open-transport.test.ts), [service tests](../src-tauri/src/service.rs) and the [packaged checkpoint probe](../bench/engines/mac-checkpoint.py).
+
 ### Reading places and reading list
 
 `src-tauri/src/reading.rs`, `src/reading.ts`: reading places (SID-112), one private versioned file, `reading/places.json` in the app’s data folder (500 local documents, 5 MiB, newest first, never text, a newer file left alone), written after a pause and at Quit. Read and Edit keep the top block and a fraction into it, Source a line and a fraction, with Monaco’s own view state first on a tab switch. Two seconds in front keep the time and SHA-256 of the text on screen. A remote place lives in memory only.

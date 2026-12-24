@@ -286,6 +286,10 @@ fn newer_checkpoint(path: &Path, previous: Option<&Record>) -> Option<u64> {
 }
 
 impl Store {
+    pub fn accepts_checkpoint(&self) -> bool {
+        self.newer.is_none() && self.record.as_ref().is_some_and(|record| record.enabled)
+    }
+
     /// The version of recovery data from a newer Sidelit, once loaded. For Copy Diagnostics.
     pub fn newer(&self) -> Option<u64> {
         self.newer
