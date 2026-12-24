@@ -1,0 +1,1 @@
+push what we have. then let's expand reliability. i also want an agent to investigate writing the sdk in blood https://github.com/anomalyco/blood
