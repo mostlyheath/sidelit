@@ -1,0 +1,41 @@
+so it actually sends the file to zaphod?
+
+---
+
+why send files? is that how the sidelit app works?
+
+---
+
+so i guess im realizing i have no idea how any of this works lol
+
+---
+
+yeah i guess what my understanding was lacking was where documents get stored if we're transporting them from one machine to another. 
+
+so like often i'll tell an agent (i.e. from zaphod in bb running on arthur) to "open that document in sidelit on zaphod" 
+
+so in that case, the agent sends the doc to zaphod and then launches sidelit to open the document.
+
+---
+
+so the plugins we built don't use the same process as sidelit
+
+---
+
+yeah i think this make sense for how i envision it working in my brain. 
+
+basically we have N "clients" like sidelit app, tern, bb, ios, etc. those are just clients. and they connect to hosts running on N machines (i.e. arthur & marvin) and those clients have scorro in them. 
+
+kind of like how tern/bb work for sessions/terminals. but for documents & reading.
+
+---
+
+ok yeah i like this a lot. 
+
+should we also separate out scorro as it's own repo? that would allow others to use sidelit in their own applications. 
+
+i definitely agree that this architectural initiative is what we should focus on. UI is UI, clients can be whatever they want to be. but we need to have the right architecture here to support
+
+---
+
+ok let's track all of this in linear. and then get to work. i fuck with this heavy
