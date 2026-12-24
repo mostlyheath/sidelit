@@ -1,0 +1,9 @@
+zaphod is not reachable via ssh by design.
+
+---
+
+okay so what do now
+
+---
+
+agree with all of this.
