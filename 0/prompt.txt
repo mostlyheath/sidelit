@@ -1,0 +1,45 @@
+ok push what you've built.
+
+---
+
+ok so walk me through the tern extension
+
+---
+
+so this is scorro, not sidelit. got it.
+
+---
+
+how can i get an agent on zaphod do install this extension so i can test it out
+
+---
+
+well i can just pull the repo to zaphod??
+
+---
+
+ok i want to take this session into tern. how do i do that
+
+---
+
+Codex couldn't open a session
+-32600
+Invalid request: This Codex session is in use by another Codex client (the Codex app, the CLI or an IDE extension). Close the session there or quit that client, then try again.
+
+---
+
+ok so if i want to use this new plugin in tern while developing on arthur (like i am now) i need to install the tern plugin there too right?
+
+---
+
+ok yeah let's do that. 
+
+basically what i'm after, like i said earlier, is to be able to use scorro/sidelit in tern & bb. 
+
+zaphod is my laptop, it's my control plane. i connect to arthur via tern to use agents and develop things (like i'm doing right now) so, when there's a document for me to read, or i want to read a PDF that's on arthur, i can read it directly in tern. 
+
+same with marvin.
+
+---
+
+after you finish this i'm going ot need a full walkthrough of how this works including diagrams...
