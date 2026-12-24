@@ -237,6 +237,23 @@ def summarize(record):
               sum(page is not None for page in columns[0]), *map(sum, columns[1:]))
 
 
+def before_find(run):
+    # A nearest sample can include the layout caused by this search.
+    readings = []
+    rows = iter(run['memory'])
+    row = next(rows, None)
+    for sample in run['samples']:
+        event = sample['events']
+        prior = None
+        while row and row[0] < event['find']:
+            prior, row = row, next(rows, None)
+        # A small report may be ready within one sampling interval.
+        if prior and prior[0] >= event['start']:
+            readings.append((event['find'] - prior[0], sum(prior[1:])))
+    return (sum(size >= 500 * 2**20 for _, size in readings), len(readings),
+            max((age for age, _ in readings), default='—'))
+
+
 def budget_report(extended, mixed, reverse):
     """Compare complete sessions. Local and hosted runs use opposite bundle letters."""
     if [len(group) for group in (extended, mixed, reverse)] != [4, 2, 2]:
@@ -252,10 +269,11 @@ def budget_report(extended, mixed, reverse):
     lines = [
         '## Scorro switching in background WKWebView',
         'Memory in MiB includes the app, WebContent, GPU and Networking. Session peaks include 15 s after Close.',
-        'Starts count switches already at or above 500 MiB. Latency cells give passes / visits and worst ms.',
+        'Starts and pre-Find count readings ≥500 MiB just before a switch or search. Pre-Find includes only visits sampled before search.',
+        'Latency cells give passes / visits and worst ms. Gaps and pre-Find sample ages are maxima in ms.',
         '',
-        '| Build | Visits | First peak | Median visit peak | Session peak | Starts | Prose <50 ms | Native Find <200 ms | Max sample gap ms |',
-        '|---|---|---:|---:|---:|---:|---:|---:|---:|',
+        '| Build | Visits | First peak | Median visit peak | Session peak | Starts | Pre-Find | Prose <50 ms | Native Find <200 ms | Gap / age |',
+        '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|',
     ]
     for group, order in [(extended, 'cbbc'), (mixed, 'bc'), (reverse, 'cb')]:
         reports = [sizes[-1]] * 20 if group is extended else mixed_reports(sizes)
@@ -273,15 +291,16 @@ def budget_report(extended, mixed, reverse):
                 raise ValueError('Incomplete visits or changed fixtures')
             memory = stats['footprint'](run)
             switches = stats['switching'](run)
+            count, sampled, age = before_find(run)
             cells = ['Candidate' if role == 'c' else 'Baseline', '40 large' if group is extended else '100 mixed',
                      switches['firstPeakMiB'], switches['medianPeakMiB'], memory['peakMiB'],
-                     f"{switches['alreadyAtBudget']}/{switches['switches']}"]
+                     f"{switches['alreadyAtBudget']}/{switches['switches']}", f'{count}/{sampled}']
             for key, limit in [('firstProse', 50), ('findThroughFrames', 200)]:
                 values = [s[key] for s in samples]
                 if not all(isinstance(v, (int, float)) and 0 < v < float('inf') for v in values):
                     raise ValueError('Invalid timing')
                 cells.append(f"{sum(v < limit for v in values)}/{len(values)} · {max(values)}")
-            lines.append('| ' + ' | '.join(map(str, [*cells, memory['maxGapMs']])) + ' |')
+            lines.append('| ' + ' | '.join(map(str, [*cells, f"{memory['maxGapMs']} / {age}"])) + ' |')
     return '\n'.join(lines)
 
 

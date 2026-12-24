@@ -102,8 +102,15 @@ class SwitchingReportTest(unittest.TestCase):
     def test_candidate_can_be_b_and_the_tail_only_counts_towards_session_peak(self):
         self.groups[0][0]['samples'][3].update(firstProse=50, findThroughFrames=200)
         report = lifetime['budget_report'](*self.groups)
-        self.assertIn('Candidate | 40 large | 500.0 | 500.0 | 600.0 | 39/39 | 39/40 · 50 | 39/40 · 200', report)
+        self.assertIn('Candidate | 40 large | 500.0 | 500.0 | 600.0 | 39/39 | 40/40 | 39/40 · 50 | 39/40 · 200', report)
         self.assertEqual(report.count('Baseline | 100 mixed'), 2)
+
+    def test_find_excludes_same_tick_and_never_borrows_previous_visit(self):
+        run = dict(memory=[[1, 100, 0, 0, 0], [10, 600 * 2**20, 0, 0, 0]],
+                   samples=[dict(events=dict(start=0, find=10))])
+        self.assertEqual(lifetime['before_find'](run), (0, 1, 9))
+        run['samples'].append(dict(events=dict(start=11, find=20)))
+        self.assertEqual(lifetime['before_find'](run), (0, 1, 9))
 
     def test_reject_mismatched_or_incomplete_sessions(self):
         extended, mixed, reverse = self.groups
