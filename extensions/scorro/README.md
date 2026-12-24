@@ -1,6 +1,6 @@
-# Read Markdown inside bb, Tern and Rex
+# Scorro inside bb, Tern and Rex
 
-Ask an agent to **open the report here in Scorro**. The agent requests a new reader beside its own conversation or terminal. The reader gets one saved UTF-8 Markdown snapshot, up to 4 MiB. Reopen to see changes. Nothing sends a selection, changes a draft, writes back to the file or starts Sidelit.
+Ask an agent to **open the report here in Scorro**. The agent requests a new reader beside its own conversation or terminal. All three support saved UTF-8 Markdown up to 4 MiB. Tern and bb also support PDFs up to 64 MiB. See the [remote walkthrough](../../docs/scorro-remote.md) for setup and diagrams. Reopen to see changes. Nothing sends a selection, changes a draft, writes back to the file or starts Sidelit.
 
 ## Build from the checkout
 
@@ -14,9 +14,9 @@ The build uses the bb CLI and its matching plugin SDK. For Tern or Rex alone, ru
 
 ## Connect a host
 
-**bb** — Run `bb plugin install ./extensions/bb-plugin-scorro` on the bb server machine. Pick **Scorro** for Markdown in **Settings → Files → File openers** so agent requests use it. The plugin includes an agent skill. For a single file, choose **Open with → Scorro**. A targeted line request, missing host identity, unsupported content or read failure uses bb's own preview. The plugin reads through bb's signed-in file API. The embedded frame receives only the filename and text.
+**bb** — Run `bb plugin install ./extensions/bb-plugin-scorro` on the bb server machine. Pick **Scorro** for Markdown and PDF in **Settings → Files → File openers** so agent requests use it. The plugin includes an agent skill. For a single file, choose **Open with → Scorro**. A targeted line request, missing host identity, unsupported content or read failure uses bb's own preview. The plugin reads through bb's signed-in file API. The embedded frame receives only the filename and content.
 
-**Tern** — Run `tern plugin link ./extensions/tern-scorro` for **Read Markdown in Scorro** in the command palette on a saved local file. An agent in a local Tern pane can also use the launcher directly. Requires a working Tern browser block. The launcher makes a private directory and a mode 0600 HTML copy, then removes it after the reader reports ready or the request fails. A forced process kill can leave a copy in the machine's temporary directory. Reopen the document through Scorro instead of reloading the temporary URL.
+**Tern** — Run the launcher in the connected pane on the machine holding the file. Tern forwards one loopback request to the remote host. The launcher serves a single compressed page from memory and closes the listener. Reopen the document to refresh it. For a saved local file block, optionally run `tern plugin link ./extensions/tern-scorro` on the laptop for **Read in Scorro** in the command palette. To bundle the runtime files after building, run `sh extensions/scorro/pack.sh`.
 
 **Rex** — The launcher loads the [Lua action](../rex-scorro/open.lua) on demand. Leave init.lua unchanged. The terminal on the local Rex server needs Python with curses, JavaScriptCore (system framework on Mac, JavaScriptCoreGTK 4.1 or 6.0 on Linux) and access to the same checkout and file paths. The action targets the invoking session and block and preserves focus. Press **/** to find, **n** or **N** to step, **Space** or **b** to page, **g** or **G** to jump, and **q** to close. Find highlights the matching line. The text layout simplifies rich formatting, figures, equations and tables.
 
@@ -41,4 +41,4 @@ tern plugin test extensions/tern-scorro
 rex config check extensions/rex-scorro/open.lua
 ```
 
-The browser check mounts the built bb plugin with a simulated file SDK and loads the Tern snapshot from disk. It checks navigation between Find matches, settings, raw HTML containment and offline operation in Chromium and WebKit. The Python suite starts a disposable Rex server on its own Unix socket and tests a real split. Tern's headless scenario exercises the palette guard. For an end-to-end check run the launcher in a Tern pane, check Find and confirm the reader remains usable after the temporary HTML disappears.
+The browser check mounts the built bb plugin with a simulated file SDK and loads the Tern snapshot over loopback. It checks navigation between Find matches, settings, raw HTML containment and offline operation in Chromium and WebKit. The Python suite starts a disposable Rex server on its own Unix socket and tests a real split. Tern's headless scenario exercises the palette guard. For an end-to-end check run the launcher in a Tern pane, check Find and confirm the reader remains usable after the launcher exits.

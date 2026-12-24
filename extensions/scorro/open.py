@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ask the current host to display a saved Markdown document in place."""
+"""Ask the current host to display a saved document in place."""
 import argparse
 import json
 import os
@@ -11,7 +11,10 @@ EXTENSIONS = Path(__file__).resolve().parents[1]
 
 
 def command(host, path, env):
-    if path.suffix.lower() not in {".md", ".markdown", ".mdown", ".mkd"} or ".." in path.parts:
+    allowed = {".md", ".markdown", ".mdown", ".mkd"}
+    if host in {"bb", "tern"}:
+        allowed.add(".pdf")
+    if path.suffix.lower() not in allowed or ".." in path.parts:
         raise ValueError()
     if host == "bb" and env.get("BB_THREAD_ID"):
         return ["bb", "thread", "open", env["BB_THREAD_ID"], str(path), "--split", "right"]
@@ -36,7 +39,7 @@ if __name__ == "__main__":
         parser.error("Choose --host bb, tern or rex inside the target application.")
     try:
         cmd = command(args.host or hosts[0], args.file.absolute(), os.environ)
-        subprocess.run(cmd, check=True, capture_output=True, timeout=70)
+        subprocess.run(cmd, check=True, capture_output=True, timeout=90)
     except (ValueError, OSError, subprocess.SubprocessError):
-        sys.exit("Scorro couldn’t request this file. Check the host, Markdown path and plugin setup.")
+        sys.exit("Scorro couldn’t request this file. Check the host, document path and plugin setup.")
     print("Requested a Scorro reader pane.")

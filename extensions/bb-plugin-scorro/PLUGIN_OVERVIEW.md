@@ -1,1 +1,1 @@
-Read Markdown beside a conversation using the same Scorro reading surface as Sidelit. Choose **Open with → Scorro** or select Scorro for Markdown in **Settings → Files → File openers**. Find, contents, focus and typography work within the read-only snapshot.
+Read Markdown or PDFs beside a conversation using the same Scorro reading surface as Sidelit. Choose **Open with → Scorro** or select Scorro for Markdown and PDF in **Settings → Files → File openers**. Find, contents, focus and typography work within the read-only snapshot.

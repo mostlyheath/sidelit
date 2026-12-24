@@ -11,7 +11,7 @@
   },
   "bb": {
     "name": "Scorro",
-    "description": "Read Markdown with Scorro in a bb file tab.",
+    "description": "Read Markdown and PDFs with Scorro in a bb file tab.",
     "branding": {
       "icon": "BookOpen"
     },

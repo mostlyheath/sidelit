@@ -1,21 +1,101 @@
-"""Open a saved document in an adjacent Tern browser block."""
+"""Hand one snapshot to the browser block beside the requesting Tern pane."""
+from base64 import b64encode
+from contextlib import contextmanager
+from io import BytesIO
+import gzip
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
+import secrets
 import subprocess
 import sys
-import tempfile
+import threading
 import time
 
 ASSETS = Path(__file__).resolve().parent / "generated"
 sys.path.insert(0, str(ASSETS))
-from markdown import read_markdown
+from markdown import read_markdown, read_pdf
 
 
 def render(path):
-    snapshot = dict(version=1, title=path.name, text=read_markdown(path))
-    data = json.dumps(snapshot, ensure_ascii=True).replace("<", "\\u003c")
-    return (ASSETS / "reader.html").read_text("utf-8").replace("__SCORRO_SNAPSHOT__", data, 1)
+    pdf = path.suffix.lower() == ".pdf"
+    template = "pdf.html" if pdf else "reader.html"
+    snapshot = dict(version=1, title=path.name)
+    if pdf:
+        data = read_pdf(path)
+        snapshot.update(size=len(data))
+    else:
+        snapshot.update(text=read_markdown(path))
+    metadata = json.dumps(snapshot, ensure_ascii=True).replace("<", "\\u003c")
+    html = (ASSETS / template).read_bytes()
+    output = BytesIO()
+    with gzip.GzipFile(fileobj=output, mode="wb", compresslevel=2) as stream:
+        before, _, after = html.partition(b"__SCORRO_PDF__")
+        stream.write(before.replace(b"__SCORRO_SNAPSHOT__", metadata.encode("ascii"), 1))
+        if pdf:
+            if not after:
+                raise ValueError("Reader assets need rebuilding")
+            for i in range(0, len(data), 196608):
+                stream.write(b'<script type="application/octet-stream" data-pdf>')
+                stream.write(b64encode(data[i:i + 196608]))
+                stream.write(b"</script>")
+            stream.write(after)
+    return output.getvalue()
+
+
+@contextmanager
+def handoff(path):
+    # Remote Tern forwards loopback through the pane's own host connection.
+    # No path endpoint, disk copy, background service or tailnet listener.
+    page = "/" + secrets.token_hex(24)
+    resources = {page: render(path)}
+
+    class Snapshot(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass  # Request targets are private, single-use capabilities.
+
+        def setup(self):
+            self.request.settimeout(5)
+            super().setup()
+
+        def do_GET(self):
+            # The forwarder can rewrite Host. Only the unguessable path
+            # identifies a resource. Serial handling makes consumption atomic.
+            if self.path not in resources:
+                self.send_error(404)
+                return
+            body = resources.pop(self.path)
+            self.send_response(200)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.request.settimeout(30)
+            self.wfile.write(body)
+
+    with HTTPServer(("127.0.0.1", 0), Snapshot) as server:
+        server.timeout = 0.1
+        stopped = threading.Event()
+
+        def serve():
+            try:
+                while resources and not stopped.is_set():
+                    server.handle_request()
+            finally:
+                server.server_close()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}{page}"
+        finally:
+            stopped.set()
+            thread.join(timeout=0.5)
 
 
 def browser(**operation):
@@ -27,21 +107,17 @@ def browser(**operation):
 def show(path, owner):
     if owner <= 0:
         raise ValueError("Missing pane")
-    html = render(path)
-    # Keep document content out of process arguments, history and the address bar.
-    # The browser has all assets in memory once the reader reports ready.
-    with tempfile.TemporaryDirectory(prefix="scorro-") as folder:
-        page = Path(folder).resolve() / "reader.html"
-        with os.fdopen(os.open(page, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
-            stream.write(html.encode("utf-8"))
-        url = page.as_uri()
+    with handoff(path) as url:
         block = browser(op="open", owner=owner, how="beside", url=url)["block"]
         try:
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + 45
             while time.monotonic() < deadline:
                 state = browser(op="state", block=block)
-                if state.get("url") == url and state.get("title") == "Scorro · Ready":
-                    return
+                if state.get("url") == url:
+                    if state.get("title") == "Scorro · Ready":
+                        return
+                    if state.get("title") == "Scorro · Failed" or state.get("error"):
+                        raise ValueError("Reader failed")
                 time.sleep(0.15)
             raise TimeoutError()
         finally:
@@ -54,4 +130,4 @@ if __name__ == "__main__":
             raise ValueError()
         show(Path(sys.argv[1]), int(os.environ["TERN_PANE"]))
     except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
-        sys.exit("Scorro needs a local Tern pane and a saved UTF-8 Markdown file up to 4 MiB.")
+        sys.exit("Check Tern's browser connection and choose saved Markdown up to 4 MiB or PDF up to 64 MiB.")
