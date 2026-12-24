@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import select
+import socket
+import struct
 import subprocess
 import tempfile
 
@@ -65,9 +67,28 @@ def run(base, stack):
     left.terminate()
     left.wait(timeout=5)
     start("one", "# Replaced")
+    # Complete hello, then reset exactly while the client awaits ping.
+    # A clean EOF alone misses the Foundation exception on macOS.
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(10)
+        for client in clients:
+            endpoint = dict(port=listener.getsockname()[1], token="fixture", root="/fixture", pdfSize=0)
+            client.stdin.write(json.dumps(endpoint).encode() + b"\n")
+            with listener.accept()[0] as peer, peer.makefile("rb") as stream:
+                peer.settimeout(10)
+                hello = json.loads(stream.readline(4096))
+                if hello["op"] != "hello":
+                    raise RuntimeError("Expected hello")
+                reply = dict(v=1, id=hello["id"], root="/fixture", protocols=[1], capabilities=["pdfFiles"])
+                peer.sendall(json.dumps(reply).encode() + b"\n")
+                if json.loads(stream.readline(4096))["op"] != "ping":
+                    raise RuntimeError("Expected ping")
+                peer.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
     if any(line(client) != b"passed\n" or client.wait(timeout=5) != 0 for client in clients):
         raise RuntimeError("Replacement or isolation failed")
-    print("Swift + Rust passed: two clients, two hosts, denial, conditional Markdown, multi-chunk PDFs, watch, replacement")
+    print("Swift + Rust passed: two clients, two hosts, denial, conditional Markdown, multi-chunk PDFs, watch, replacement, reset isolation")
 
 
 with tempfile.TemporaryDirectory(dir="/tmp") as folder, ExitStack() as stack:

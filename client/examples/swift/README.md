@@ -16,7 +16,7 @@ flowchart LR
     B <--> Y
 ```
 
-The [test harness](run.py) uses generated documents and two private host roots. It passes fresh endpoints and credentials over pipes, never through command arguments. Both clients reject a bad token, read distinct same-name Markdown files, check unchanged reads, receive multi-chunk PDFs and reject a path from the other root. After both watches are armed the harness atomically replaces the first Markdown file. Both processes must observe the change, reread the revision, lose the first host, keep reading the second and reject the first host’s old token on its replacement. Only a new authenticated connection can read the replacement.
+The [test harness](run.py) uses generated documents and two private host roots. It passes fresh endpoints and credentials over pipes, never through command arguments. Both clients reject a bad token, read distinct same-name Markdown files, check unchanged reads, receive multi-chunk PDFs and reject a path from the other root. After both watches are armed the harness atomically replaces the first Markdown file. Both processes must observe the change, reread the revision, lose the first host, keep reading the second and reject the first host’s old token on its replacement. Only a new authenticated connection can read the replacement. A separate loopback fixture resets the socket during a ping. Each probe must survive the reset and confirm the second host still serves its original revision.
 
 The harness runs without the Sidelit desktop app. It uses the repository’s JavaScript fixture generator only during testing. It requires no installed Sidelit service and never connects to the user's running host.
 

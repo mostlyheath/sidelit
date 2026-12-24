@@ -27,6 +27,7 @@ final class Connection {
     let endpoint: Endpoint
     let socketFile: FileHandle
     var buffer = Data()
+    private var chunk = [UInt8](repeating: 0, count: 64 * 1024)
     var sequence = 0
     var hash = ""
     var note: String { endpoint.root + "/same.md" }
@@ -75,9 +76,16 @@ final class Connection {
             }
             scanned = buffer.count
             try check(scanned <= limit)
-            let part = socketFile.availableData
-            try check(!part.isEmpty)
-            buffer.append(part)
+            // Foundation's availableData raises an Objective-C exception
+            // on ECONNRESET. Treat reset and EOF as a failed connection.
+            let capacity = min(chunk.count, limit + 1 - scanned)
+            let fd = socketFile.fileDescriptor
+            let count = chunk.withUnsafeMutableBytes { bytes in
+                recv(fd, bytes.baseAddress!, capacity, 0)
+            }
+            if count < 0 && errno == EINTR { continue }
+            try check(count > 0)
+            buffer.append(contentsOf: chunk.prefix(count))
         }
     }
 
@@ -183,6 +191,9 @@ func run() throws {
     try check((try? Connection(stale)) == nil)
     let fresh = try Connection(replacement)
     try check(try fresh.read() == Data("# Replaced".utf8))
+    let reset = try Connection(nextEndpoint())
+    try check((try? reset.call(["op":"ping"])) == nil)
+    try check(try right.read() == nil)
     notify("passed")
 }
 signal(SIGPIPE, SIG_IGN)
