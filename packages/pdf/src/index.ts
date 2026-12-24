@@ -3,6 +3,7 @@ import {
   type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { RangeTransport, rangeChunk, type PdfRangeSource } from "./ranges.js";
+export { adaptiveRanges } from "./adaptive.js";
 export { rangeChunk, type PdfRangeSource } from "./ranges.js";
 import { rendererLimit, rendererUrl, startWorker, prepareRenderer, pdfLimit } from "./workers.js";
 import { PdfCanvasFactory, prepareZoom, releaseCanvas, renderedCanvas } from "./canvas.js";

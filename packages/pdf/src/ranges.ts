@@ -1,6 +1,7 @@
 import { PDFDataRangeTransport } from "pdfjs-dist/legacy/build/pdf.mjs";
 
-export const rangeChunk = 64 * 1024;
+import { validRange } from "./adaptive.js";
+export { rangeChunk } from "./adaptive.js";
 
 /** One authorized, immutable snapshot. All byte buffers transfer to PDF.js.
  * The adapter owns identity, transport and authorization. Never supply a URL. */
@@ -31,9 +32,7 @@ export class RangeTransport extends PDFDataRangeTransport {
 
   override requestDataRange(begin: number, end: number) {
     if (this.controller.signal.aborted) return;
-    if (!Number.isSafeInteger(begin) || !Number.isSafeInteger(end) || begin < 0 ||
-        begin >= end || end > this.length || begin % rangeChunk ||
-        (end !== this.length && end % rangeChunk)) {
+    if (!validRange(begin, end, this.length)) {
       this.failed();
       return;
     }

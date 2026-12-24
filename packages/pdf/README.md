@@ -48,3 +48,11 @@ In this checkout, `loadPdf({ port, ranges }, { size, onFailure })` accepts a `Pd
 - Keep credentials and paths in the adapter. Verify identity, offsets and length before returning bytes. Honor cancellation. Call `dispose()` on close and clear the view on failure, including failures after opening.
 - By default the provider must remain available for later reads. For a delayed whole download, resolve `finishAfter` when the provider should fetch every missing range.
 - Use `autoFetch: true` to let PDF.js interleave page requests with incremental background reads from open. The worker reports completion through `getDownloadInfo()` without copying the whole file back to the UI. In this mode `finishAfter` only delays the completion notification. A temporary provider may shut down when `onComplete` fires. See the [Tern adapter](../../extensions/scorro/pdf.tsx).
+
+### Adaptive batching
+
+Use `adaptiveRanges(source, seeds)` with one authorized immutable source per viewer. Each optional seed supplies `start` and `bytes` for an aligned block after the initial block. Pass up to 16 seeds in ascending order. The adapter validates ownership and revision on each transport request.
+
+Before `finishAfter` resolves, the wrapper fetches requested bytes and can fill short gaps up to a seeded block. Afterward, or immediately if no promise was supplied, it can fetch contiguous runs of up to 1 MiB. It retains lookahead from at most two batches. Reads use the viewer’s abort signal and stop between batches even when a transport delivers late bytes.
+
+For a whole-file `bytes` promise, pass `cancelRead` to release pending transport work on disposal. The callback should be safe to call after the promise settles.
