@@ -39,3 +39,11 @@ async function showFirstPage(file, container) {
 - Your application provides scrolling, controls, file access, navigation and annotation storage. No documents are sent to a service.
 
 Scorro PDF is [MIT licensed](LICENSE). Keep the [Apache 2.0 PDF.js notice](licenses/PDF.js-LICENSE.txt) and worker notices with distributed builds.
+
+## Range input
+
+In this checkout, `loadPdf({ port, ranges }, { size, onFailure })` accepts a `PdfRangeSource` in place of `bytes`. Supply a dedicated parser worker and a single authorized revision larger than `rangeChunk` (64 KiB) and at most 64 MiB. Use whole bytes for smaller files.
+
+- Provide `size` and the first `rangeChunk` bytes as `initial`. Return a fresh transferable Uint8Array for each `read(begin, end, signal)`. The end is exclusive. Reads can span several aligned chunks and the final chunk may be short.
+- Keep credentials and paths in the adapter. Verify identity, offsets and length before returning bytes. Honor cancellation. Call `dispose()` on close and clear the view on failure, including failures after opening.
+- By default the provider must remain available for later reads. For temporary providers, resolve `finishAfter` once the first page appears. The worker then requests missing chunks and calls `onComplete` once it owns all bytes. See the [Tern adapter](../../extensions/scorro/pdf.tsx).

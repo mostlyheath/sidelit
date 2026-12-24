@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { chromium, expect, webkit } from "@playwright/test";
 import { build } from "vite";
 import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -36,11 +37,23 @@ async function check(engine) {
     const requests = [];
     page.on("pageerror", error => console.error(error.message.slice(0, 130)));
     page.on("console", msg => { if (msg.type() === "error") console.error(msg.text().slice(0, 170)); });
-    let permit;
-    await page.route(/^https?:/, route => {
+    let permit, ranges;
+    await page.route(/^https?:/, async route => {
       if (route.request().url() === permit) {
         permit = undefined;
         return route.continue();
+      }
+      const req = route.request();
+      if (ranges && new URL(req.url()).origin === ranges.origin && req.resourceType() === "fetch" &&
+          /^\/[0-9a-f]{48}$/.test(new URL(req.url()).pathname)) {
+        const match = /^bytes=(\d+)-(\d+)$/.exec(req.headers().range);
+        if (match && req.headers()["if-match"]) {
+          const length = Number(match[2]) - Number(match[1]) + 1;
+          ranges.bytes += length;
+          if (ranges.fault && length > 65536) return route.fulfill({ status: 206, body: "short" });
+          if (length > 65536) await ranges.gate;
+          return route.continue();
+        }
       }
       requests.push(route.request().resourceType());
       return route.abort();
@@ -117,12 +130,26 @@ async function check(engine) {
       console.log(engine.name(), "bb PDF", encoding);
       await exercisePdf(frame);
     }
-    for (const [name, content, test] of [[title, text, exercise], ["Remote test.pdf", binary, exercisePdf]]) {
+    const large = paper(12, randomBytes(9 * 1048576)).buffer;
+    for (const [name, content, test, mode] of [[title, text, exercise], ["Remote test.pdf", binary, exercisePdf],
+      ["Large.pdf", large, exercisePdf, "ranges"], ["Broken.pdf", large, null, "fault"]]) {
       const path = join(folder, name);
       await writeFile(path, content);
       const host = spawn("python3", ["-I", "-c", `import runpy,sys
 from pathlib import Path
 api = runpy.run_path("extensions/tern-scorro/scorro.py")
+# Simulate Tern's forwarding check at the receiver. WebKit can omit
+# cookies from Playwright's intercepted headers even when sent on the wire.
+base = api["BaseHTTPRequestHandler"]
+class Forwarded(base):
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        if "Range" in self.headers and "forwarded=test" not in self.headers.get("Cookie", ""):
+            self.send_error(403)
+            return False
+        return True
+api["handoff"].__wrapped__.__globals__["BaseHTTPRequestHandler"] = Forwarded
 with api["handoff"](Path(sys.argv[1])) as url:
     print(url, flush=True)
     input()`, path], { stdio: ["pipe", "pipe", "inherit"] });
@@ -130,13 +157,30 @@ with api["handoff"](Path(sys.argv[1])) as url:
       try {
         permit = await Promise.race([once(host.stdout, "data").then(([s]) => s.toString().trim()),
           exit.then(() => { throw Error("Tern handoff failed"); })]);
+        const gate = Promise.withResolvers();
+        if (mode) await page.context().addCookies([{ name: "forwarded", value: "test", url: new URL(permit).origin + "/" }]);
+        if (mode) ranges = { origin: new URL(permit).origin, bytes: 65536, gate: gate.promise, fault: mode === "fault" };
         await page.goto(permit);
-        await test(page);
-        await expect(page).toHaveTitle("Scorro · Ready");
+        if (mode === "fault") {
+          await expect(page).toHaveTitle("Scorro · Failed", { timeout: 15000 });
+          await expect(page.locator(".pdf-page canvas")).toHaveCount(0);
+        } else {
+          if (mode) {
+            try {
+              await expect(page).toHaveTitle("Scorro · Reading");
+              await expect(page.locator(".pdf-page canvas")).toBeVisible();
+              expect(ranges.bytes).toBeLessThan(content.length);
+            } finally { gate.resolve(); }
+          }
+          await expect(page).toHaveTitle("Scorro · Ready", { timeout: 15000 });
+          if (mode) expect(ranges.bytes).toBe(content.length);
+        }
       } finally {
         host.stdin.end("\n");
         await exit;
+        ranges = undefined;
       }
+      if (test) await test(page);
     }
     expect(requests).toEqual([]);
     console.log(engine.name(), "embedded reader passed");

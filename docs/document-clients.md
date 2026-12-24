@@ -42,7 +42,7 @@ The UI can ask for a document. The trusted adapter still checks every request. C
 | Client | How content arrives today | Next proof |
 | --- | --- | --- |
 | Mac | Sidelit Host over an approved connection. The Rust client tracks the connection, watches and verified snapshots. | Verify packaged Mac behavior across a real network change. |
-| Tern | One-use loopback page forwarded by Tern. Optional host-verified snapshot. | Test a trusted bridge and a reusable local reader within Tern's browser restrictions. |
+| Tern | One-use page with adaptive PDF ranges from a frozen copy. Optional host verification. | Test a trusted bridge and a reusable local reader within Tern's browser restrictions. |
 | bb | bb file API scoped to the selected source. Optional host-verified snapshot on Linux. | Prove a trusted adapter can reach the selected Sidelit Host without exposing credentials or widening file access. |
 | Rex | Local terminal integration for Markdown. | Evaluate the same contract within the terminal's capabilities. |
 | Swift clients | Planned. | Run the same protocol fixtures on a phone or tablet with no Mac app running. |
@@ -95,3 +95,7 @@ The first useful experiment would use [Blood's verification library](https://git
 - **SID-161** — Define opt-in reading continuity and test stale anchors, deletion and conflicts before syncing any reading state.
 - **SID-162** — Keep Scorro in this repository until independent package consumers, benchmarks, licensing and release checks demonstrate that a split is useful. Keep renderer and host dependencies separate.
 - **SID-163** — Validate a Swift consumer and shared fixtures before expanding the platform UI work.
+
+### Adaptive delivery in embedded clients
+
+Acquisition and presentation are separate. Tern first freezes the entire file on the document machine. With `--via sidelit`, the host command completes its existing SDK checks before serving any bytes to the browser. The [PDF client](../packages/pdf/README.md#range-input) can then prioritize page data over the forwarded connection. Its 64 KiB units do not change the host protocol. bb and desktop still receive whole PDFs. See the [Tern sequence](scorro-remote.md#tern-walkthrough).

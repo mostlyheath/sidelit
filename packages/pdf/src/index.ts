@@ -2,6 +2,8 @@ import {
   AnnotationMode, getDocument, GlobalWorkerOptions, PDFWorker, PasswordException, TextLayer, VerbosityLevel,
   type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { RangeTransport, rangeChunk, type PdfRangeSource } from "./ranges.js";
+export { rangeChunk, type PdfRangeSource } from "./ranges.js";
 import { rendererLimit, rendererUrl, startWorker, prepareRenderer, pdfLimit } from "./workers.js";
 import { PdfCanvasFactory, prepareZoom, releaseCanvas, renderedCanvas } from "./canvas.js";
 export { releaseCanvas } from "./canvas.js";
@@ -139,6 +141,7 @@ export type PdfInput = {
   port: Worker;
   renderer?: ReturnType<typeof prepareRenderer>;
   bytes?: Promise<ArrayBuffer>;
+  ranges?: PdfRangeSource;
 };
 
 export class PdfSizeError extends Error {}
@@ -151,37 +154,51 @@ interface LoadOptions {
 }
 
 /** Claim a dedicated parser and optional prepared renderer. Dispose on close, even during loading. */
-export function loadPdf({ port, bytes, renderer }: PdfInput, options: LoadOptions = {}) {
+export function loadPdf({ port, bytes, ranges, renderer }: PdfInput, options: LoadOptions = {}) {
   let loading: PDFDocumentLoadingTask | undefined;
   let worker: PDFWorker | undefined;
+  let transport: RangeTransport | undefined;
   let disposed = false;
   let rejectOpen: (reason: Error) => void;
   const stopped = new Promise<never>((_, reject) => { rejectOpen = reject; });
   function dispose() {
     if (disposed) return;
     disposed = true;
+    transport?.abort();
     port.onerror = null;
     rejectOpen(new DOMException("Closed PDF", "AbortError"));
     const release = () => { worker?.destroy(); port.terminate(); renderer?.dispose(); };
     if (loading) void loading.destroy().then(release, release);
     else release();
   }
-  port.onerror = () => {
-    rejectOpen(new Error("PDF worker failed"));
+  function fail() {
+    if (disposed) return;
+    rejectOpen(new PdfReadError("PDF transfer or worker failed"));
     dispose();
     options.onFailure?.();
-  };
+  }
+  port.onerror = fail;
   async function open() {
     if (options.size !== undefined && options.size > rendererLimit) renderer?.dispose();
     worker = PDFWorker.create({ port, verbosity: VerbosityLevel.ERRORS });
     let data: ArrayBuffer | undefined;
-    try { data = await bytes; }
-    catch { throw new PdfReadError("Unable to read the PDF"); }
-    if (disposed) throw new DOMException("Closed PDF", "AbortError");
-    if (!data || data.byteLength > pdfLimit || (options.size ?? 0) > pdfLimit)
-      throw new PdfSizeError("Choose a PDF of 64 MiB or less.");
-    const useRenderer = Math.max(options.size ?? 0, data.byteLength) <= rendererLimit;
-    options.onBytes?.(data, useRenderer);
+    let useRenderer = false;
+    if (ranges) {
+      if (bytes || !Number.isSafeInteger(ranges.size) || ranges.size > pdfLimit ||
+          ranges.size <= rangeChunk || (options.size !== undefined && options.size !== ranges.size) ||
+          ranges.initial.length !== rangeChunk ||
+          String.fromCharCode(...ranges.initial.subarray(0, 5)) !== "%PDF-")
+        throw new PdfReadError("Invalid PDF range source");
+      transport = new RangeTransport(ranges, fail);
+    } else {
+      try { data = await bytes; }
+      catch { throw new PdfReadError("Unable to read the PDF"); }
+      if (disposed) throw new DOMException("Closed PDF", "AbortError");
+      if (!data || data.byteLength > pdfLimit || (options.size ?? 0) > pdfLimit)
+        throw new PdfSizeError("Choose a PDF of 64 MiB or less.");
+      useRenderer = Math.max(options.size ?? 0, data.byteLength) <= rendererLimit;
+      options.onBytes?.(data, useRenderer);
+    }
     if (!useRenderer) renderer?.dispose();
     // PDF.js claims its renderer synchronously. Restore its global ports
     // before yielding so another document cannot take this worker.
@@ -190,14 +207,26 @@ export function loadPdf({ port, bytes, renderer }: PdfInput, options: LoadOption
     try {
       if (prepared) GlobalWorkerOptions.rendererPorts = [prepared];
       loading = getDocument({
-        worker, data, CanvasFactory: PdfCanvasFactory, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
+        worker, ...(transport ? { range: transport, rangeChunkSize: rangeChunk,
+          disableAutoFetch: true, disableStream: true } : { data }), CanvasFactory: PdfCanvasFactory, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
         useWasm: false, disableWorkerRendering: !useRenderer, maxImageSize: 24_000_000,
         canvasMaxAreaInBytes: maxPixels * 4,
       });
     } finally {
       if (prepared) GlobalWorkerOptions.rendererPorts = ports;
     }
-    return loading.promise;
+    const doc = await loading.promise;
+    if (ranges?.finishAfter) {
+      void ranges.finishAfter.then(async () => {
+        if (disposed) return;
+        // PDF.js requests only missing chunks. The launcher can leave once
+        // the worker owns the entire snapshot, including unvisited pages.
+        const complete = await doc.getData();
+        if (complete.length !== ranges.size) throw new PdfReadError("Incomplete PDF");
+        if (!disposed) ranges.onComplete?.();
+      }).catch(fail);
+    }
+    return doc;
   }
   const document = Promise.race([open(), stopped]).catch(error => { dispose(); throw error; });
   return { document, dispose };

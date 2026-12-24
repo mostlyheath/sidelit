@@ -6,6 +6,7 @@ import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import socket
@@ -22,17 +23,63 @@ sys.path.insert(0, str(ASSETS.parents[1] / "scorro"))
 from bridge import snapshot as fetch
 
 
-def render(path, via_host=False):
+CHUNK = 64 * 1024
+
+
+def adaptive(data):
+    # A whole gzip page is cheaper for small or highly compressible PDFs.
+    if len(data) <= 8 * 1024 * 1024:
+        return False
+    offsets = [0, len(data) // 2, len(data) - CHUNK]
+    sample = b"".join(data[i:i + CHUNK] for i in offsets)
+    return len(gzip.compress(sample, compresslevel=2)) * 2 >= len(sample)
+
+
+class Ranges:
+    """One immutable snapshot. Claim each aligned block at most once under the handoff lock."""
+    def __init__(self, data):
+        self.data = data
+        self.key = secrets.token_hex(24)
+        self.revision = secrets.token_hex(24)
+        self.pending = set(range(CHUNK, len(data), CHUNK))
+
+    def claim(self, header, tag):
+        if tag != '"' + self.revision + '"':
+            return 412
+        match = re.fullmatch(r"bytes=([0-9]{1,8})-([0-9]{1,8})", header)
+        if not match:
+            return 416
+        start, last = map(int, match.groups())
+        end = last + 1
+        if (start % CHUNK or not start < end <= len(self.data) or end - start > 1048576
+                or (end != len(self.data) and end % CHUNK)):
+            return 416
+        blocks = range(start, end, CHUNK)
+        if not self.pending.issuperset(blocks):
+            return 409
+        self.pending.difference_update(blocks)
+        return start, end
+
+
+def prepare(path, via_host=False, delivery="auto"):
+    ranges = None
     pdf = path.suffix.lower() == ".pdf"
     template = "pdf.html" if pdf else "reader.html"
     snapshot = dict(version=1, title=path.name)
     if pdf:
         data = fetch(path) if via_host else read_pdf(path)
         snapshot.update(size=len(data))
+        if len(data) > CHUNK and (delivery == "ranges" or (delivery == "auto" and adaptive(data))):
+            ranges = Ranges(data)
+            snapshot.update(version=2, key=ranges.key, revision=ranges.revision)
+            data = data[:CHUNK]
     else:
         snapshot.update(text=fetch(path).decode("utf-8-sig") if via_host else read_markdown(path))
     metadata = json.dumps(snapshot, ensure_ascii=True).replace("<", "\\u003c")
     html = (ASSETS / template).read_bytes()
+    if ranges:
+        # Only the range page can fetch bytes from its own forwarded origin.
+        html = html.replace(b"default-src 'none';", b"default-src 'none'; connect-src 'self';", 1)
     output = BytesIO()
     with gzip.GzipFile(fileobj=output, mode="wb", compresslevel=2) as stream:
         before, _, after = html.partition(b"__SCORRO_PDF__")
@@ -45,15 +92,17 @@ def render(path, via_host=False):
                 stream.write(b64encode(data[i:i + 196608]))
                 stream.write(b"</script>")
             stream.write(after)
-    return output.getvalue()
+    return output.getvalue(), ranges
 
 
 @contextmanager
-def handoff(path, via_host=False):
+def handoff(path, via_host=False, delivery="auto"):
     # Remote Tern forwards loopback through the pane's own host connection.
     # No path endpoint, disk copy, background service or tailnet listener.
     page = "/" + secrets.token_hex(24)
-    resources = {page: render(path, via_host)}
+    html, ranges = prepare(path, via_host, delivery)
+    resources = {page: html}
+    del html
     lock = threading.Lock()
     active = set()
     stopped = threading.Event()
@@ -86,21 +135,35 @@ def handoff(path, via_host=False):
             super().setup()
 
         def do_GET(self):
-            # Consume the capability once, before sending any bytes.
+            interval = None
             with lock:
                 body = resources.pop(self.path, None)
                 if body is not None:
-                    stopped.set()
-            if body is None:
-                self.send_error(404)
+                    if not ranges:
+                        stopped.set()
+                elif (ranges and not resources and not stopped.is_set()
+                      and self.path == "/" + ranges.key):
+                    interval = ranges.claim(self.headers.get("Range", ""), self.headers.get("If-Match"))
+                    if not ranges.pending:
+                        stopped.set()
+            if body is not None:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Encoding", "gzip")
+            elif isinstance(interval, tuple):
+                start, end = interval
+                body = memoryview(ranges.data)[start:end]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end-1}/{len(ranges.data)}")
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("ETag", '"' + ranges.revision + '"')
+            else:
+                self.send_error(interval or 404)
                 return
-            self.send_response(200)
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.request.settimeout(30)
@@ -139,21 +202,25 @@ def browser(**operation):
     return json.loads(result.stdout)["ok"]
 
 
-def show(path, owner, via_host=False):
+def show(path, owner, via_host=False, delivery="auto"):
     if owner <= 0:
         raise ValueError("Missing pane")
-    with handoff(path, via_host) as url:
+    with handoff(path, via_host, delivery) as url:
         block = browser(op="open", owner=owner, how="beside", url=url)["block"]
         try:
-            deadline = time.monotonic() + 45
+            deadline = time.monotonic() + (180 if path.suffix.lower() == ".pdf" else 45)
+            loaded = False
             while time.monotonic() < deadline:
                 state = browser(op="state", block=block)
+                if loaded and state.get("url") != url:
+                    raise ValueError("Reader navigated away")
                 if state.get("url") == url:
+                    loaded = True
                     if state.get("title") == "Scorro · Ready":
                         return
-                    if state.get("title") == "Scorro · Failed" or state.get("error"):
+                    if state.get("title") in ("Scorro · Failed", "Scorro · Closed") or state.get("error"):
                         raise ValueError("Reader failed")
-                time.sleep(0.15)
+                time.sleep(0.75 if state.get("title") == "Scorro · Reading" else 0.15)
             raise TimeoutError()
         finally:
             browser(op="release", block=block)
@@ -161,8 +228,12 @@ def show(path, owner, via_host=False):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 2 and sys.argv[2:] != ["--sidelit"]:
-            raise ValueError()
-        show(Path(sys.argv[1]), int(os.environ["TERN_PANE"]), len(sys.argv) == 3)
+        import argparse
+        parser = argparse.ArgumentParser()
+        parser.add_argument("path", type=Path)
+        parser.add_argument("--sidelit", action="store_true")
+        parser.add_argument("--delivery", choices=["auto", "snapshot", "ranges"], default="auto")
+        args = parser.parse_args()
+        show(args.path, int(os.environ["TERN_PANE"]), args.sidelit, args.delivery)
     except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
         sys.exit("Check Tern's browser connection and choose saved Markdown up to 4 MiB or PDF up to 64 MiB.")

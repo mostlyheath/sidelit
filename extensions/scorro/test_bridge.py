@@ -54,9 +54,9 @@ class Bridge(unittest.TestCase):
             doc.write_text("inside the root")
             outside = root.parent / "outside.md"
             outside.write_text("do not read")
-            self.assertIn(b"inside the root", gzip.decompress(tern["render"](doc, True)))
+            self.assertIn(b"inside the root", gzip.decompress(tern["prepare"](doc, True)[0]))
             with self.assertRaises(subprocess.CalledProcessError):
-                tern["render"](outside, True)
+                tern["prepare"](outside, True)
             pdf = root / "report.pdf"
             pdf.write_bytes(b"%PDF-1.7\n" + b"\xff" * 1048576)
             self.assertEqual(bridge["snapshot"](pdf), pdf.read_bytes())

@@ -66,13 +66,13 @@ SLICES=1 ROUNDS=4 pnpm bench:remote:host --tern
 
 Each measurement starts a fresh host over private stdio with one generated file, its own runtime and state directories, and a single connection. The [Rust benchmark driver](../../host/examples/bench_ranges.rs) uses the [SDK range reader](../../client/src/pdf.rs) to validate the path, offset, size, opaque revision and encoded payload of each aligned v1 pdfChunk. The browser adapter independently checks every byte against the generated fixture before returning each response. The first two studies above used the earlier JavaScript validator. Compare variants within the same study because the live network and test adapter changed between studies. The browser never chooses a filesystem path. A changed file or revoked test session ends the transfer. The tests include an identical-byte replacement, invalid alignment, a stale validator and cancellation before dispatch and in flight. CI runs these cases against the debug host.
 
-`connectMs` covers process startup and hello separately. `firstMs` begins after the page bundle and host session are ready. `firstBytes` counts received PDF data, excluding HTTP overhead, host JSON and base64. `hostCalls` and `hostBytes` include the last-page jump. The whole response is buffered before forwarding. This experiment uses a test-only adapter, a warm browser page and the real host protocol. It does not measure the installed plugin's gzip snapshot delivery or test live desktop permission prompts. There is no range endpoint in the shipped reader.
+`connectMs` covers process startup and hello separately. `firstMs` begins after the page bundle and host session are ready. `firstBytes` counts received PDF data, excluding HTTP overhead, host JSON and base64. `hostCalls` and `hostBytes` include the last-page jump. The whole response is buffered before forwarding. This experiment uses a test-only adapter, a warm browser page and the real host protocol. It does not measure the installed plugin's gzip snapshot delivery or test live desktop permission prompts. This simulator is independent of the Tern launcher’s private range endpoint.
 
 ## Rust SDK and browser scheduling
 
 The [index experiment](tail.jsonl) compared waiting for PDF.js to request the last chunk with starting that read as soon as the first chunk established the revision. Both strategies transferred the same bytes and issued ten browser requests before page one. Starting the index early lost all four paired Tern comparisons on this scan. Median first-page time rose from 6,772 to 9,879 ms. Keep index fetching on demand. The network was variable, with on-demand runs spanning 2,132 to 8,591 ms. These observations do not isolate a change in SDK performance.
 
-The [slice experiment](slices.jsonl) decouples PDF.js request granularity from the host protocol. A 64 KiB browser request expands to the covering 1 MiB host interval. The adapter returns only the requested subarray after the SDK validates every covering chunk. Adjacent requests can fetch the same host block again. No cached bytes bypass revision checks. The scheduler is confined to this benchmark. The installed Tern launcher still uses a complete snapshot.
+The [slice experiment](slices.jsonl) decouples PDF.js request granularity from the host protocol. A 64 KiB browser request expands to the covering 1 MiB host interval. The adapter returns only the requested subarray after the SDK validates every covering chunk. Adjacent requests can fetch the same host block again. No cached bytes bypass revision checks. The scheduler is confined to this benchmark. These measurements predate adaptive Tern delivery.
 
 On the generated 48 MiB scan, the narrower slices won all four live Tern pairs in alternating order. First and last page pixel digests matched. Browser payload excludes protocol overhead. The last two rows include the jump to the last page.
 
@@ -85,3 +85,16 @@ On the generated 48 MiB scan, the narrower slices won all four live Tern pairs i
 | Host reads and decoded bytes on Arthur | 19 / 18.01 MiB | 21 / 20.01 MiB |
 
 The smaller slices shift work to Arthur while reducing traffic over the Tern connection. The advantage depends on where the adapter runs. If a client connects directly to a distant host, the extra 1 MiB reads may travel over the network too. Keep the choice in the adapter and measure additional layouts before enabling it for user documents. The 1 MiB baseline varied between 5,091 and 12,757 ms during this study. Compare the paired modes here, independently of earlier runs on faster connections.
+
+### Tern launcher comparison
+
+On December 24, 2026, two paired runs opened the same generated PDF in connected Tern browser blocks using an isolated Sidelit Host and `--via sidelit`. The fixture used `paper(12, randomBytes(9 * 1048576))` from [pdf-fixture.ts](../../browser/pdf-fixture.ts). The unreferenced random stream favors early display and tests the handoff independently of decoding large page images. These timings include acquisition, packaging, forwarding and browser startup.
+
+| Order | Delivery | First canvas observed (ms) | Launcher returned (ms) |
+| --- | --- | ---: | ---: |
+| 1 | auto (ranges) | 1697 | 3432 |
+| 2 | snapshot | 2907 | 2995 |
+| 3 | snapshot | 4157 | 4235 |
+| 4 | auto (ranges) | 1502 | 5935 |
+
+Start the clock immediately before calling the launcher's `show`. Record the first poll that observes Reading or Ready and then the time of return after block release. Polling intervals and the connection affect both measurements. After every return, Next reached page 2 and Find located Observation 7 on page 7. Both ranged runs showed the first page earlier and finished later. These four observations do not establish a crossover size for ordinary reports.

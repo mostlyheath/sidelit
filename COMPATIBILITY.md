@@ -1022,3 +1022,7 @@ Decided (SID-59, 2026-12-11). The seven promises, [Also promised](#also-promised
 - **The words the window draws.** Buttons, state words, prompts, and notifications.
 - **Saved files' paths.** The exact paths and folder names of saved files may change; the data moves with them.
 - **What Sidelit does not own.** Rex's terminal API and Claude Code's hook input may change. When Rex reads differently, Sidelit types nothing and says why; when Claude Code's hook input does, the hook does nothing.
+
+## Embedded PDF handoff
+
+Build the Tern launcher and its reader assets together. Their private v1 page contains the whole PDF. The v2 page carries the first 64 KiB and adds a random resource key and revision to the title and byte size. Readers accept both versions and reject unknown versions. Rebuild older assets before using adaptive delivery. The Sidelit Host wire protocol stays at v1.

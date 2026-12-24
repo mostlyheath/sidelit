@@ -9,4 +9,6 @@ In bb, the user chooses Scorro as the Markdown and PDF file opener. If they see 
 
 For an explicit Sidelit Host read, add `--via sidelit` in Tern or bb. Use a direct .md, .markdown or .pdf file inside the served root. The bb route requires Linux and briefly stages the snapshot in private tmpfs. After denial or an uncertain result, never switch routes or retry automatically.
 
+Tern chooses PDF delivery automatically. Leave `--delivery auto` in place unless the person requests `snapshot` or `ranges`. A visible first page can precede completion. Allow the launcher to finish.
+
 Report the handoff as a request only. If it fails, keep the person in their application and explain the relevant setup in the accompanying README.

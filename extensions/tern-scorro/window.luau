@@ -10,7 +10,7 @@ tern.command({
             return
         end
         tern.process.run({ "python3", "-I", tern.plugin.dir .. "/scorro.py", doc.path },
-            { env = { TERN_PANE = tostring(pane) }, timeout_ms = 85000 },
+            { env = { TERN_PANE = tostring(pane) }, timeout_ms = 250000 },
             function(result, window)
                 if window and result.status ~= 0 then
                     window:toast("warning", "Scorro couldn’t open this document.")

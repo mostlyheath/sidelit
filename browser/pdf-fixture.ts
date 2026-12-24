@@ -13,7 +13,7 @@ export function pdfFile(objects: string[]) {
 
 // A local technical paper with mixed page sizes and both kinds of PDF
 // destinations. The external link must never be followed by the reader.
-export function paper(total = 32) {
+export function paper(total = 32, extra?: Buffer) {
   const last = 8 + (total - 1) * 2;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /Dests << /end [" + last + " 0 R /Fit] >> >>",
@@ -35,5 +35,7 @@ export function paper(total = 32) {
     objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + size + "]" + links + " /Resources << /Font << /F1 3 0 R >> >> /Contents " + (objects.length + 2) + " 0 R >>",
       "<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream");
   }
+  // An unreferenced stream separates page one from the cross-reference table.
+  if (extra) objects.push(`<< /Length ${extra.length} >>\nstream\n${extra.toString("latin1")}\nendstream`);
   return pdfFile(objects);
 }

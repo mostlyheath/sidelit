@@ -1,18 +1,13 @@
 import { createRoot } from "react-dom/client";
 import PdfReader from "../../src/scorro/PdfReader";
+import { rangeChunk, type PdfRangeSource } from "@sidelit/scorro-pdf";
 import { pdfLimit, prepareRenderer, rendererLimit, startWorker } from "@sidelit/scorro-pdf/workers";
 
 const host = document.getElementById("reader")!;
 const element = document.getElementById("snapshot")!;
 const root = createRoot(host);
 
-async function bytes() {
-  const { version, title, size } = JSON.parse(element.textContent!);
-  element.remove();
-  if (version !== 1 || typeof title !== "string" || !Number.isSafeInteger(size) || size < 5 || size > pdfLimit)
-    throw Error();
-  // Discard encoded chunks as soon as they have been decoded. Avoid a
-  // document-sized binary string or a second trip over Tern's remote link.
+function embedded(size: number) {
   const data = new Uint8Array(size);
   let offset = 0;
   for (const part of document.querySelectorAll("script[data-pdf]")) {
@@ -25,28 +20,79 @@ async function bytes() {
     for (let j = 0; j < chunk.length; j++) data[offset++] = chunk.charCodeAt(j);
   }
   if (offset !== size || String.fromCharCode(...data.subarray(0, 5)) !== "%PDF-") throw Error();
-  return { name: title, size, arrayBuffer: async () => data.buffer };
+  return data;
 }
 
-function failed() {
+function source(size: number, key: string, revision: string, finishAfter: Promise<void>): PdfRangeSource {
+  if (size <= rangeChunk || typeof key !== "string" || typeof revision !== "string" ||
+      !/^[a-f0-9]{48}$/.test(key) || !/^[a-f0-9]{48}$/.test(revision)) throw Error();
+  const tag = '"' + revision + '"';
+  return {
+    size, initial: embedded(rangeChunk), finishAfter,
+    onComplete() { document.title = "Scorro · Ready"; },
+    async read(begin, end, signal) {
+      // PDF.js may group many consecutive missing chunks into one request.
+      const bytes = new Uint8Array(end - begin);
+      for (let start = begin; start < end; start += 1048576) {
+        const stop = Math.min(end, start + 1048576);
+        // The forwarded origin authenticates the browser with its own cookie.
+        const response = await fetch("/" + key, {
+          headers: { Range: `bytes=${start}-${stop - 1}`, "If-Match": tag },
+          cache: "no-store", credentials: "same-origin", mode: "same-origin", redirect: "error", signal,
+        });
+        if (response.status !== 206 || response.headers.get("ETag") !== tag ||
+            response.headers.get("Content-Range") !== `bytes ${start}-${stop - 1}/${size}`) throw Error();
+        const part = new Uint8Array(await response.arrayBuffer());
+        if (part.byteLength !== stop - start) throw Error();
+        bytes.set(part, start - begin);
+      }
+      return bytes;
+    },
+  };
+}
+
+function open() {
+  const { version, title, size, key, revision } = JSON.parse(element.textContent!);
+  element.remove();
+  if ((version !== 1 && version !== 2) || typeof title !== "string" ||
+      !Number.isSafeInteger(size) || size < 5 || size > pdfLimit) throw Error();
+  let finish!: () => void;
+  const visible = new Promise<void>(resolve => { finish = resolve; });
+  const ranges = version === 2 ? source(size, key, revision, visible) : undefined;
+  const data = ranges ? undefined : embedded(size);
+  const file = { name: title, size, arrayBuffer: async () => {
+    if (!data) throw Error();
+    return data.buffer;
+  } };
+  let shown = false;
+  const observer = new MutationObserver(() => {
+    if (host.querySelector('[role="alert"]')) {
+      document.title = "Scorro · Failed";
+      observer.disconnect();
+    } else if (!shown && host.querySelector(".pdf-page canvas")) {
+      shown = true;
+      document.title = ranges ? "Scorro · Reading" : "Scorro · Ready";
+      if (ranges) {
+        // Hidden panes can suspend animation frames while the launcher waits.
+        const timer = setTimeout(finish, 250);
+        requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); finish(); }));
+      } else observer.disconnect();
+    }
+  });
+  observer.observe(host, { childList: true, subtree: true, attributeFilter: ["role"] });
+  root.render(<PdfReader file={file} claim={source => ranges ? { port: startWorker(), ranges } : {
+    port: startWorker(), bytes: source.arrayBuffer(),
+    renderer: size <= rendererLimit ? prepareRenderer() : undefined,
+  }}
+    onClose={() => {
+      observer.disconnect();
+      document.title = "Scorro · Closed";
+      root.render(<p>PDF closed. Reopen the file to read it again.</p>);
+    }} />);
+}
+
+try { open(); }
+catch {
   document.title = "Scorro · Failed";
   root.render(<p role="alert">Scorro couldn’t open this PDF.</p>);
 }
-
-void bytes().then(file => {
-  const observer = new MutationObserver(() => {
-    if (host.querySelector(".pdf-page canvas")) document.title = "Scorro · Ready";
-    else if (host.querySelector('[role="alert"]')) document.title = "Scorro · Failed";
-    else return;
-    observer.disconnect();
-  });
-  observer.observe(host, { childList: true, subtree: true });
-  root.render(<PdfReader file={file} claim={source => ({
-    port: startWorker(), bytes: source.arrayBuffer(),
-    renderer: file.size <= rendererLimit ? prepareRenderer() : undefined,
-  })}
-    onClose={() => {
-      observer.disconnect();
-      root.render(<p>PDF closed. Reopen the file to read it again.</p>);
-    }} />);
-}).catch(failed);
