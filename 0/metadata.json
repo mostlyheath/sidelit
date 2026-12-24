@@ -1,0 +1,63 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAN05Y95KTJN3WR28GF22BV0",
+  "session_id": "01a2a3a2-281e-7b91-bef6-d98b714b4d82",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-24T21:44:16.262206481Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "docs/document-clients.md",
+    "extensions/scorro/pdf.tsx",
+    "packages/pdf/README.md",
+    "packages/pdf/src/adaptive.ts",
+    "packages/pdf/src/index.ts",
+    "packages/pdf/src/ranges.ts",
+    "tests/pdf-adaptive.test.ts"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "ef9aa7a8d21e",
+  "checkpoint_transcript_start": 18982,
+  "transcript_lines_at_start": 18982,
+  "compact_transcript_start": 3506,
+  "token_usage": {
+    "input_tokens": 771,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 480972,
+    "output_tokens": 255,
+    "api_call_count": 2
+  },
+  "session_token_usage": {
+    "input_tokens": 3030340,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 325661148,
+    "output_tokens": 699545,
+    "api_call_count": 2308,
+    "subagent_tokens": {
+      "input_tokens": 11151,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 251676,
+      "output_tokens": 1186,
+      "api_call_count": 7
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 49,
+    "layers": {
+      "betterleaks": 1,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 59,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 42
+  }
+}
