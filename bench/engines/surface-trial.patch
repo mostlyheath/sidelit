@@ -1,0 +1,67 @@
+--- a/packages/engine/src/surface.ts
++++ b/packages/engine/src/surface.ts
+@@ -1,5 +1,5 @@
+ import type { Nodes } from "mdast";
+-import { assemble, isCompact, freezeTree, matchTarget, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
++import { blockText, assemble, isCompact, freezeTree, matchTarget, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
+ import { prosePreview } from "./prose";
+ import { loadDocument, prepareParser } from "./loader";
+ import { createRenderer, installMathSelection, type ScorroRenderer } from "./render";
+@@ -556,6 +556,8 @@
+       ? watchWrapping(page, view, signal) : undefined;
+     const idle = desktop ? idleLayout(page, doc, signal, eagerGroups) : undefined;
+     const eagerMath = !deferred && doc.input.text.includes("$");
++    // Diagnostic only. Compare the same parser and model in a disposable app.
++    const experiment = !doc.partial && deferred && document.documentElement.dataset.surface;
+     const renderer = createRenderer(doc, {
+       container: page,
+       signal,
+@@ -618,7 +620,12 @@
+         let splitAt = Infinity;
+         while (index < doc.root.children.length) {
+           // A table in the preview must be replaced in full for selection transfer.
+-          const block = renderer.renderBlock(index, index < firstScreen ? undefined : deferRows);
++          let block: HTMLElement;
++          if (experiment === "text" && index >= Math.max(firstScreen, 96) && isCompact(doc.root.children[index])) {
++            block = document.createElement("p");
++            block.textContent = blockText(doc, index);
++            block.setAttribute("data-block", String(index));
++          } else block = renderer.renderBlock(index, index < firstScreen ? undefined : deferRows);
+           index++;
+           if (batches) ordered.push(block);
+           // Each auto-visible subtree costs the browser an intersection check
+@@ -645,6 +652,7 @@
+           // ordinary prose. An unfinished table already ends this slice.
+           if (eagerMath && !appendRows && block.childElementCount && equationCount(doc.root.children[index - 1]))
+             equations += block.classList.contains("scorro-math") ? 1 : block.getElementsByClassName("scorro-math").length;
++          if (experiment === "slots" && index >= Math.max(96, firstScreen) && !appendRows) break;
+           if (appendRows || index >= firstScreen &&
+               (index >= limit || topLevel >= 160 || equations >= 15 ||
+                 (start !== undefined && doc.root.children[index - 1].position!.end.offset! - start >= 48 * 1024) ||
+@@ -652,7 +660,7 @@
+         }
+         // With a preview already visible, avoid laying out a short opening
+         // twice when the first table or equation used the whole time slice.
+-        if (!appendRows && first && deferred && firstScreen && topLevel < 160 && index < doc.root.children.length &&
++        if (experiment !== "slots" && !appendRows && first && deferred && firstScreen && topLevel < 160 && index < doc.root.children.length &&
+             index < limit && performance.now() < deadline) {
+           staging = fragment;
+           timer = window.setTimeout(paint, 0);
+@@ -681,6 +689,17 @@
+           restoreSelection?.();
+           if (firstScreen && (old.block || old.fraction)) reveal(view, page, old);
+         } else page.append(fragment);
++        if (experiment === "slots" && index >= Math.max(96, firstScreen) && index < doc.root.children.length && !appendRows) {
++          const pending = reserveTail(page, view, doc, renderer, ordered, index, []);
++          destinations.set(page, pending.seek);
++          signal.addEventListener("abort", () => {
++            pending.stop();
++            destinations.delete(page);
++          }, { once: true });
++          // This is a navigable partial surface. Never claim full DOM readiness.
++          status({ stage: "drawing", doc, navigable: true });
++          return;
++        }
+         finish(first, !!appendRows || index < doc.root.children.length);
+       } catch { fail(); }
+     }

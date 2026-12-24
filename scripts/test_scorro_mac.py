@@ -435,3 +435,137 @@ class OpeningCheckpointTest(unittest.TestCase):
                     trace.mark('close')
                 obj[key] = old
             self.assertEqual(trace.count, 1)
+
+
+class SurfaceComparisonTest(unittest.TestCase):
+    surface = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-surface.py'))
+
+    def test_unmounted_text_cannot_count_as_native_search_or_full_readiness(self):
+        probe = self.surface['probe']
+        with self.assertRaises(ValueError):
+            probe('slots', 'native')
+        with self.assertRaises(ValueError):
+            probe('full', 'indexed', True)
+        indexed = probe('slots', 'indexed')
+        self.assertIn('reader.dataset.state !== "drawing" || !reader.querySelector("[data-pending]")', indexed)
+        self.assertNotIn('if (window.find(query))', indexed)
+        self.assertIn('if (window.find(query))', probe('slots', 'indexed', True))
+        self.assertNotIn('window.find', probe('slots', 'read'))
+        self.assertIn('Wrong or offscreen result', indexed)
+        self.assertIn('Return failed', indexed)
+
+    def test_opt_out_is_a_separate_workload_with_verified_writes(self):
+        runs = []
+        for enabled in (True, False, False, True):
+            run = SwitchingReportTest.session('a', False)
+            run.update(negative=False, mode='indexed', variant='slots', recovery=enabled)
+            if not enabled:
+                run['writes'] = []
+            for s in run['samples']:
+                s.update(ready=25, pending=500, mounted=126)
+            runs.append(run)
+        summarize = self.surface['summarize']
+        self.assertEqual([r['recovery'] for r in summarize(runs)], [True, False, False, True])
+        with patch.dict(runs[1], writes=[[1, 1]]), self.assertRaises(ValueError):
+            summarize(runs)
+        with self.assertRaises(ValueError):
+            summarize(runs[1:] + runs[:1])
+
+    def test_snapshot_comparison_requires_recovery_and_correct_profiles(self):
+        runs = []
+        for role in 'abba':
+            run = SwitchingReportTest.session(role, False)
+            run.update(negative=False, mode='indexed', variant='slots', snapshot=role == 'b')
+            for sample in run['samples']:
+                sample.update(ready=25, pending=500, mounted=126)
+            runs.append(run)
+        summarize = self.surface['summarize']
+        self.assertEqual([r['snapshot'] for r in summarize(runs)], [False, True, True, False])
+        for changes in [dict(writes=[]), dict(build='a'), dict(snapshot=False)]:
+            with patch.dict(runs[1], changes), self.assertRaises(ValueError):
+                summarize(runs)
+
+    def test_verify_four_sessions_and_separate_navigation_and_readiness(self):
+        runs = []
+        for role in 'baab':
+            run = SwitchingReportTest.session(role, False)
+            run.update(negative=False, mode='indexed', variant='full' if role == 'b' else 'slots')
+            run['samples'] = run['samples'][:20]
+            run['memory'] = run['memory'][:40] + [run['memory'][-1]]
+            run['memory'][-1][0] = run['samples'][-1]['events']['home'] + 15000
+            for s in run['samples']:
+                s.update(ready=25, pending=int(role == 'a'), mounted=1000 if role == 'b' else 100)
+            runs.append(run)
+        summarize = self.surface['summarize']
+        result = summarize(runs)
+        self.assertEqual(result[0]['ready'], [25, 25])
+        self.assertEqual(result[1]['navigable'], [25, 25])
+        self.assertNotIn('ready', result[1])
+        self.assertEqual(result[1]['over'], 20)
+        for bad in [runs[:-1], [runs[0], runs[3], runs[2], runs[1]]]:
+            with self.assertRaises(ValueError):
+                summarize(bad)
+        for changes in [dict(negative=True), dict(mode='native'), dict(recovery=False)]:
+            with patch.dict(runs[1], changes), self.assertRaises(ValueError):
+                summarize(runs)
+        for changes in [dict(pending=0), dict(mounted=1000), dict(sha256='other')]:
+            with patch.dict(runs[1]['samples'][0], changes), self.assertRaises(ValueError):
+                summarize(runs)
+
+
+class CoreTextComparisonTest(unittest.TestCase):
+    renderer = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-core-text.py'))
+
+    @patch('builtins.print')
+    def test_real_reader_must_match_reference_pixels(self, output):
+        reference = dict(opening='first', destination='last', lines=20, blocks=10000)
+        runs = [[dict(reference, readMs=1, previewMs=3, completeMs=100, findMs=2, target=9998,
+                      activeBytes=100, peakBytes=150) for _ in range(100)] for _ in range(2)]
+        summarize = self.renderer['summarize_reader']
+        summarize(runs, reference)
+        self.assertEqual(output.call_count, 2)
+        for changes in [dict(opening='other'), dict(destination='other'), dict(readMs=5), dict(target=10000)]:
+            with patch.dict(runs[0][5], changes), self.assertRaises(ValueError):
+                summarize(runs, reference)
+
+    def test_switching_files_have_distinct_headings_at_constant_size(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            report = root / 'report.md'
+            report.write_bytes(b'## Observation 640\nMiddle\n')
+            self.renderer['variants'](root)
+            data = {p.read_bytes() for p in root.glob('report??.md')}
+            self.assertEqual(len(data), 50)
+            self.assertTrue(all(len(item) == report.stat().st_size for item in data))
+            report.write_bytes(b'No matching heading')
+            with self.assertRaises(ValueError):
+                self.renderer['variants'](root)
+
+    def test_projected_blocks_are_addressed_in_bytes(self):
+        blocks = [dict(text='a🙂中'), dict(text='e\u0301\nline'), dict(text='')]
+        target = dict(block=0, start=1, end=3)
+        data = self.renderer['directory'](dict(blocks=blocks, version=1, target=target))
+        header, payload = data.split(b'\n', 1)
+        offsets = json.loads(header)['offsets']
+        self.assertEqual(json.loads(header)['target'], target)
+        self.assertEqual(offsets[-1], len(payload))
+        self.assertEqual([json.loads(payload[a:b]) for a, b in zip(offsets, offsets[1:])], blocks)
+
+    @patch('builtins.print')
+    def test_equal_drawings_and_distinct_layout_ownership(self, output):
+        def sample(policy):
+            return dict(blocks=100, lines=14, measuredLines=0 if policy in ('direct', 'window') else 500,
+                        cachedLines=500 if policy == 'all' else 0, opening='abc', destination='def',
+                        peakBytes=20, activeBytes=15, decodeMs=1, openingMs=2, destinationMs=1, prepareMs=4)
+
+        runs = [dict(policy=policy, samples=[sample(policy) for _ in range(20)])
+                for policy in self.renderer['ORDER']]
+        summarize = self.renderer['summarize']
+        summarize(runs)
+        self.assertEqual(output.call_count, 8)
+        for changes in [dict(opening='different'), dict(destination='other'), dict(cachedLines=500),
+                        dict(measuredLines=0), dict(peakBytes=19), dict(decodeMs=3)]:
+            with patch.dict(runs[2]['samples'][5], changes), self.assertRaises(ValueError):
+                summarize(runs)
+        with self.assertRaises(ValueError):
+            summarize(runs[:-1])
