@@ -20,6 +20,17 @@ The [test harness](run.py) uses generated documents and two private host roots. 
 
 The harness runs without the Sidelit desktop app. It uses the repository’s JavaScript fixture generator only during testing. It requires no installed Sidelit service and never connects to the user's running host.
 
+## Apple build checks
+
+Run the following from the repository root on Linux with GNU ar or on a Mac with Xcode.
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+sh client/examples/swift/apple.sh
+```
+
+The [script](apple.sh) cross-compiles separate ARM64 Rust archives for iOS devices and the simulator. Linux checks the C entry point in each archive index. The Mac CI job links the Swift probe for both SDKs and checks the linked symbol. The iOS 17 target belongs to the test executable only. This check neither installs an app nor exercises device networking. The macOS executable runs the two-host scenario separately.
+
 ## Boundaries
 
 This is a synchronous protocol test with a 2 MiB per-reply limit and one outstanding request per connection. The test owns the roots and endpoints. It supplies a new endpoint on replacement. Production discovery, device authorization, grant UI, event multiplexing, cancellation, application lifecycle and rendering are separate work. Do not ship the test bridge as a general binding. Linux validation used Swift 6.2.3. The Mac CI job runs the same command. iPhone and iPad validation remains outstanding.

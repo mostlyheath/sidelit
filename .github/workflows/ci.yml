@@ -64,6 +64,11 @@ jobs:
       - name: Two standalone Swift clients against two isolated hosts
         run: sh client/examples/swift/check.sh
 
+      - name: Link the Swift consumer for iOS devices and the Apple Silicon simulator
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          sh client/examples/swift/apple.sh
+
   # This version against the previous release, both ways (SID-25): saved files, the Pi extension, the preview bridge,
   # and the Sidelit host. A part the previous release cannot take part in is said as skipped in the job's summary.
   compat:

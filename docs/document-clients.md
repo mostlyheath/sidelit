@@ -45,7 +45,7 @@ The UI can ask for a document. The trusted adapter still checks every request. C
 | Tern | One-use page, adaptive PDF ranges and optional sessions for up to 16 Markdown documents on one host. | Compare host watches against foreground change checks. |
 | bb | bb file API pinned to the selected source with in-place Markdown refresh. Linux also supports a one-shot host snapshot or a ticket for manual Markdown refresh through the bb host worker. | Verify the compiled adapter on an enrolled machine with the installed desktop client. |
 | Rex | Local terminal integration for Markdown. | Evaluate the same contract within the terminal's capabilities. |
-| Swift | [Standalone Swift and Rust probe](../client/examples/swift/README.md) verified on Linux with two simultaneous clients and two hosts. | Prove discovery and authorization on iPhone and iPad. |
+| Swift | [Standalone Swift and Rust probe](../client/examples/swift/README.md) verified on Linux with two simultaneous clients and two hosts. Rust archives cross-compiled for Apple Silicon iOS devices and simulator. | Prove discovery and authorization on iPhone and iPad. |
 
 Retain the existing plugin routes until the replacements pass the same reading and safety checks. A fallback that uses a different authority must be explicit. A denial from one host must never trigger a read through another route.
 
