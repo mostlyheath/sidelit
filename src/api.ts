@@ -51,8 +51,6 @@ export interface Opened {
   snapshot: Snapshot;
 }
 
-const openedBaselines = new WeakMap<Snapshot, string>();
-
 export function decodeOpened(data: Opened | ArrayBuffer): Opened {
   if (!(data instanceof ArrayBuffer)) return data;
   try {
@@ -66,9 +64,7 @@ export function decodeOpened(data: Opened | ArrayBuffer): Opened {
         !/^[0-9a-f]{64}$/.test(meta.hash) || typeof meta.stagedPlan !== "boolean" ||
         typeof meta.path !== "string" || typeof meta.parent !== "string") throw Error();
     const text = utf8.decode(new Uint8Array(data, 0, start));
-    const snapshot = Object.freeze({ text, hash: meta.hash });
-    if (start <= 4 * 1024 * 1024) openedBaselines.set(snapshot, meta.path);
-    return { path: meta.path, parent: meta.parent, stagedPlan: meta.stagedPlan, snapshot };
+    return { path: meta.path, parent: meta.parent, stagedPlan: meta.stagedPlan, snapshot: { text, hash: meta.hash } };
   } catch {
     throw Error("Could not decode the opened document.");
   }
@@ -366,20 +362,6 @@ const sessionPaths = (session: Session) => [session.workspace, session.active, .
 const messagePaths = (message: FeedbackMessage) => [message.projectRoot, message.document.path];
 const batchPaths = (message: FeedbackBatch) => [message.projectRoot, ...message.notes.flatMap(messagePaths)];
 
-async function storeSession(session: Session) {
-  // Only the original immutable binary opening can stand for the full
-  // session. Never omit an unsent request, another tab or an edit.
-  const [doc] = session.documents;
-  if (session.documents.length === 1 && !session.unsent && doc.text === doc.disk.text &&
-      openedBaselines.get(doc.disk) === doc.path) {
-    openedBaselines.delete(doc.disk);
-    const opened = { version: 1, path: doc.path, hash: doc.disk.hash, mode: doc.mode,
-      workspace: session.workspace, active: session.active };
-    if (await invoke<boolean>("save_open_session", { opened }) === true) return;
-  }
-  await invoke<void>("save_session", { session });
-}
-
 export const api = {
   checkUpdate: (channel: UpdateChannel) => invoke<AvailableUpdate | null>("check_update", { channel }),
   /** The person's update channel, as Rust keeps it; no choice saved means Stable. */
@@ -504,7 +486,7 @@ export const api = {
   recoveryStatus: () => invoke<RecoveryStatus>("recovery_status"),
   recoveryStored: () => invoke<boolean>("recovery_stored"),
   setRecovery: (enabled: boolean) => invoke<RecoveryStatus>("set_recovery", { enabled }),
-  storeSession: (session: Session) => onThisMac(sessionPaths(session), () => storeSession(session)),
+  storeSession: (session: Session) => onThisMac(sessionPaths(session), () => invoke<void>("save_session", { session })),
   restoreSession: () => invoke<Session | null>("restore_session"),
   quit: () => invoke<void>("quit"),
   setMenuState: (state: { checked: string[]; disabled: string[] }) => invoke<void>("set_menu_state", { state }),
