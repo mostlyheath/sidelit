@@ -11,7 +11,7 @@ const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 const now = () => performance.now();
 const decode = bytes => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 
-window.measure = async ({ name, size, chunk, endpoint, initial }) => {
+window.measure = async ({ name, size, chunk, endpoint, initial, tail }) => {
   const start = now();
   const stats = { name, size, chunk, requests: 0, bytes: 0 };
   const controller = new AbortController();
@@ -45,9 +45,23 @@ window.measure = async ({ name, size, chunk, endpoint, initial }) => {
     try {
       const data = await first;
       const failed = Promise.withResolvers();
+      // Overlap the end-of-file index request with PDF.js startup. A
+      // transferred buffer is detached, so consume the prefetch only once.
+      const last = chunk ? Math.floor((size - 1) / chunk) * chunk : 0;
+      let index;
+      if (tail && last >= data.length) {
+        index = read(last, size);
+        index.catch(failed.reject);
+      }
       class Transport extends PDFDataRangeTransport {
         requestDataRange(begin, end) {
-          read(begin, end).then(bytes => this.onDataRange(begin, bytes)).catch(failed.reject);
+          let response;
+          if (index && begin === last && end === size) {
+            response = index;
+            index = undefined;
+            stats.tailHit = true;
+          } else response = read(begin, end);
+          response.then(bytes => this.onDataRange(begin, bytes)).catch(failed.reject);
         }
       }
       task = getDocument({ worker, disableWorkerRendering: true, useWorkerFetch: false, useWasm: false,

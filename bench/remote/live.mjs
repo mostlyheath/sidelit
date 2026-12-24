@@ -13,14 +13,18 @@ const rounds = Number(process.env.ROUNDS ?? 2);
 assert(Number.isInteger(rounds) && rounds >= 1 && rounds <= 6);
 const key = randomBytes(24).toString("hex");
 const jobs = [];
+const slices = process.env.SLICES === "1";
+const tailTest = process.env.TAIL === "1";
 const prefetch = process.env.PREFETCH === "1";
-for (const name of prefetch ? ["scans.pdf"] : ["atlas.pdf", "scans.pdf"]) {
+assert([slices, prefetch, tailTest].filter(Boolean).length <= 1);
+for (const name of prefetch || tailTest || slices ? ["scans.pdf"] : ["atlas.pdf", "scans.pdf"]) {
   const input = report(fixtures[name.split(".")[0]]);
   for (let round = 0; round < rounds; round++) {
-    const modes = prefetch ? [unit, 8 * unit] : [0, unit];
-    for (const initial of round % 2 ? modes.reverse() : modes) {
-      const chunk = initial ? unit : 0;
-      jobs.push({ input, spec: { name, size: input.length, chunk, initial, index: jobs.length, round } });
+    const modes = slices ? [[unit, false], [65536, false]] : tailTest ? [[unit, false], [unit, true]] :
+      (prefetch ? [unit, 8 * unit] : [0, unit]).map(initial => [initial, false]);
+    for (const [initial, tail] of round % 2 ? modes.reverse() : modes) {
+      const chunk = Math.min(initial, unit);
+      jobs.push({ input, spec: { name, size: input.length, chunk, initial, tail, index: jobs.length, round } });
     }
   }
 }
@@ -40,13 +44,15 @@ async function serve(req, res) {
     const { input, spec } = jobs[index];
     const finish = Promise.withResolvers();
     current = { finish, spec };
-    await openFixture(input, async ({ read, stats }) => {
-      current.read = read;
+    await openFixture(input, async ({ read, slice, stats }) => {
+      current.read = spec.chunk === 65536 ? slice : read;
+      current.sent = 0;
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(spec));
       const result = await finish.promise;
       assert(result.name === spec.name && result.size === spec.size && result.chunk === spec.chunk);
-      assert(result.bytes === stats.hostBytes && result.firstMs > 0);
+      assert(result.bytes === current.sent && current.sent <= stats.hostBytes && result.firstMs > 0);
+      if (spec.tail) assert(result.tailHit, "Prefetched tail was unused");
       assert(Array.isArray(result.pixels) && result.pixels.length === 2);
       if (!references.has(spec.name)) references.set(spec.name, result.pixels);
       assert.deepEqual(result.pixels, references.get(spec.name));
@@ -77,6 +83,7 @@ async function serve(req, res) {
     return res.writeHead(404).end();
   const [, from, to] = match;
   const { body, tag } = await current.read(Number(from), Number(to) + 1, req.headers["if-match"]);
+  current.sent += body.length;
   res.writeHead(206, { "Content-Range": `bytes ${from}-${to}/${current.spec.size}`,
     "Content-Type": "application/octet-stream", "Content-Length": body.length, ETag: tag }).end(body);
 }
@@ -99,7 +106,7 @@ const command = input => {
   return reply.ok;
 };
 let browser, block;
-const timeout = setTimeout(() => done.reject(Error("Benchmark deadline expired")), 180000);
+const timeout = setTimeout(() => done.reject(Error("Benchmark deadline expired")), 300000);
 try {
   if (tern) {
     const owner = Number(process.env.TERN_PANE);

@@ -36,3 +36,15 @@ for (const fault of ["replacement", "revoke", "queued revoke", "in-flight revoke
     assert.equal(stats.hostBytes, unit);
   }));
 }
+
+test("narrow browser reads expose only the requested interval", () => fixture(async ({ slice, stats }) => {
+  const first = await slice(0, 65536);
+  assert.ok(first.body.equals(input.subarray(0, 65536)));
+  const boundary = await slice(unit - 7, unit + 13, first.tag);
+  assert.ok(boundary.body.equals(input.subarray(unit - 7, unit + 13)));
+  assert.equal(stats.hostCalls, 3);
+  const last = await slice(input.length - 1, input.length, first.tag);
+  assert.ok(last.body.equals(input.subarray(-1)));
+  await assert.rejects(slice(input.length - 1, input.length + 1, first.tag));
+  await assert.rejects(slice(0, 65536, first.tag));
+}));
