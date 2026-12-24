@@ -1,0 +1,23 @@
+well so the thing is, i think i want to make bb, rex, and tern plugins before i go full ios ya know. 
+
+so i think, since i'm basically the only person using this, that we just do all of this in main lol
+
+---
+
+> What should land first on main? The TextKit demo is already committed locally on main. The next two steps affect different parts of Sidelit.
+
+Integrate the native reader into Sidelit for Mac, then build the plugins
+
+---
+
+> For bb, Rex, and Tern, which plugin experience do you want first? The native Mac reader runs inside Sidelit. Embedding Scorro depends on each host’s UI APIs.
+
+Embed Scorro in each host wherever possible
+
+---
+
+like i want a plugin with the scorro engine and the reader ui so that i can have an agent open documents in it
+
+---
+
+basically so i don't have to leave the appliaction to get our benets

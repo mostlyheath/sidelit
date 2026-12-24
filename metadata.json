@@ -1,0 +1,64 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAME7SHWYMK8W7Y784YZY0EB",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "bench/engines/mac-integrated.py",
+    "bench/engines/results/integrated/integrated-1798129333048008000.json",
+    "bench/engines/results/integrated/integrated-1798129464290649000.json",
+    "bench/engines/results/integrated/integrated-1798129511445187000.json",
+    "bench/engines/results/integrated/integrated-1798129547808949000.json",
+    "bench/engines/results/integrated/integrated-1798129773390892000.json",
+    "bench/engines/results/integrated/integrated-1798129801045517000.json",
+    "browser/mock.ts",
+    "browser/scorro-direct.spec.ts",
+    "docs/architecture.md",
+    "docs/performance.md",
+    "packages/engine/README.md",
+    "packages/engine/src/core.ts",
+    "packages/engine/src/loader.ts",
+    "src-tauri/build.rs",
+    "src-tauri/src/mac_reader.m",
+    "src-tauri/src/mac_reader.rs",
+    "src-tauri/src/main.rs",
+    "src/App.tsx",
+    "src/ReadingTools.tsx",
+    "src/ReadingView.tsx",
+    "src/scorro/MacReader.tsx",
+    "src/scorro/mac-text.ts",
+    "src/scorro/reader.css",
+    "tests/mac-text.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 171193,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 15399614,
+    "output_tokens": 32080,
+    "api_call_count": 92
+  },
+  "redaction": {
+    "replacements": 23,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 23,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
