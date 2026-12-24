@@ -1,0 +1,70 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAK8NHNPRCNG5ENNFC7HTBPP",
+  "session_id": "01a2a3a2-281e-7b91-bef6-d98b714b4d82",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-24T05:34:04.995351211Z",
+  "branch": "main",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "bench/engines/README.md",
+    "bench/engines/mac-checkpoints.md",
+    "bench/engines/results/checkpoints/base.jsonl",
+    "bench/engines/results/checkpoints/corpus.json",
+    "bench/engines/results/checkpoints/engines.json",
+    "bench/engines/results/checkpoints/extended.json",
+    "bench/engines/results/checkpoints/final-extended.json",
+    "bench/engines/results/checkpoints/final-transport.json",
+    "bench/engines/results/checkpoints/flat-marks.json",
+    "bench/engines/results/checkpoints/flat.jsonl",
+    "bench/engines/results/checkpoints/home.json",
+    "bench/engines/results/checkpoints/indexed.json",
+    "bench/engines/results/checkpoints/lazy.jsonl",
+    "bench/engines/results/checkpoints/mixed.json",
+    "bench/engines/results/checkpoints/opt-out.json",
+    "bench/engines/results/checkpoints/pair.json",
+    "bench/engines/results/checkpoints/rapid.json",
+    "bench/engines/results/checkpoints/regions.json",
+    "bench/engines/results/checkpoints/reverse.json",
+    "bench/engines/results/checkpoints/share.jsonl",
+    "bench/engines/results/checkpoints/transport.json",
+    "docs/performance.md"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "80e63fe9cbcc",
+  "checkpoint_transcript_start": 7037,
+  "transcript_lines_at_start": 7037,
+  "compact_transcript_start": 1493,
+  "token_usage": {
+    "input_tokens": 969,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 186336,
+    "output_tokens": 462,
+    "api_call_count": 2
+  },
+  "session_token_usage": {
+    "input_tokens": 1281155,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 119768369,
+    "output_tokens": 250598,
+    "api_call_count": 846
+  },
+  "redaction": {
+    "replacements": 10,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 10,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 3
+  }
+}
