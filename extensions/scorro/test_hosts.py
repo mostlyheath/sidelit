@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import runpy
+import socket
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import tempfile
 import unittest
@@ -18,6 +20,29 @@ reader = runpy.run_path(str(HERE.parent / "rex-scorro/reader.py"))
 
 
 class Hosts(unittest.TestCase):
+    def test_partial_tern_request_cannot_block_or_replay_the_page(self):
+        with tempfile.TemporaryDirectory() as folder:
+            doc = Path(folder).resolve() / "note.md"
+            doc.write_text("Only once")
+            with tern["handoff"](doc) as url:
+                target = urlparse(url)
+                with socket.create_connection((target.hostname, target.port), timeout=2) as idle:
+                    idle.sendall(f"GET {target.path} HTTP/1.0\r\n".encode())
+
+                    def fetch():
+                        try:
+                            with urlopen(url, timeout=2) as response:
+                                return b"Only once" in gzip.decompress(response.read())
+                        except HTTPError as error:
+                            error.close()
+                            return False
+                        except OSError:
+                            return False
+
+                    with ThreadPoolExecutor(2) as pool:
+                        results = [pool.submit(fetch) for _ in range(2)]
+                        self.assertEqual(sum(result.result() for result in results), 1)
+
     def test_address_initiating_pane(self):
         path = Path("/tmp/a file $(echo test).md")
         self.assertEqual(command("bb", path, {"BB_THREAD_ID": "thr_test"}),

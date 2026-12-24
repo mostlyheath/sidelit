@@ -3,11 +3,12 @@ from base64 import b64encode
 from contextlib import contextmanager
 from io import BytesIO
 import gzip
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import secrets
+import socket
 import subprocess
 import sys
 import threading
@@ -53,6 +54,28 @@ def handoff(path, via_host=False):
     # No path endpoint, disk copy, background service or tailnet listener.
     page = "/" + secrets.token_hex(24)
     resources = {page: render(path, via_host)}
+    lock = threading.Lock()
+    active = set()
+    stopped = threading.Event()
+
+    class Forwarder(ThreadingHTTPServer):
+        # Browser preconnects can arrive before the actual request. Bound
+        # simultaneous sockets and interrupt incomplete reads on expiry.
+        def process_request(self, request, address):
+            with lock:
+                if stopped.is_set() or len(active) >= 4:
+                    super().shutdown_request(request)
+                    return
+                active.add(request)
+            super().process_request(request, address)
+
+        def shutdown_request(self, request):
+            super().shutdown_request(request)
+            with lock:
+                active.discard(request)
+
+        def handle_error(self, request, address):
+            pass  # A disconnected forwarder must not log the capability.
 
     class Snapshot(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -63,12 +86,14 @@ def handoff(path, via_host=False):
             super().setup()
 
         def do_GET(self):
-            # The forwarder can rewrite Host. Only the unguessable path
-            # identifies a resource. Serial handling makes consumption atomic.
-            if self.path not in resources:
+            # Consume the capability once, before sending any bytes.
+            with lock:
+                body = resources.pop(self.path, None)
+                if body is not None:
+                    stopped.set()
+            if body is None:
                 self.send_error(404)
                 return
-            body = resources.pop(self.path)
             self.send_response(200)
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -81,13 +106,12 @@ def handoff(path, via_host=False):
             self.request.settimeout(30)
             self.wfile.write(body)
 
-    with HTTPServer(("127.0.0.1", 0), Snapshot) as server:
+    with Forwarder(("127.0.0.1", 0), Snapshot) as server:
         server.timeout = 0.1
-        stopped = threading.Event()
 
         def serve():
             try:
-                while resources and not stopped.is_set():
+                while not stopped.is_set():
                     server.handle_request()
             finally:
                 server.server_close()
@@ -97,8 +121,16 @@ def handoff(path, via_host=False):
         try:
             yield f"http://127.0.0.1:{server.server_port}{page}"
         finally:
-            stopped.set()
-            thread.join(timeout=0.5)
+            with lock:
+                stopped.set()
+                resources.clear()
+                pending = list(active)
+            for request in pending:
+                try:
+                    request.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            thread.join()
 
 
 def browser(**operation):

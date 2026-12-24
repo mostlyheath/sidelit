@@ -74,6 +74,12 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked remote::
 cargo test --manifest-path host/Cargo.toml --locked
 ```
 
+## SDK language decision
+
+Keep the production client in Rust. [Blood](https://github.com/anomalyco/blood) offers [native library targets](https://github.com/anomalyco/blood/blob/dev/docs/targets.md) that could serve Rust and Swift callers. Its early pre-alpha compatibility policy and [known ownership gaps](https://github.com/anomalyco/blood/blob/dev/.github/SECURITY.md) make a port premature for a library that handles untrusted bytes and access decisions. This assessment is based on upstream documentation. No compiler, binary size or performance comparison has been verified here.
+
+The first useful experiment would use [Blood's verification library](https://github.com/anomalyco/blood/tree/dev/pkg/verify) to model two hosts, two connections and one watch. Pin the compiler, enumerate sequences through eight steps and replay them against the Rust session. Require the model to detect a deliberately accepted stale acknowledgment. Keep generated counterexamples as regression tests. Before evaluating a native binding, verify [trap handling](https://github.com/anomalyco/blood/blob/dev/docs/guide/ffi.md) so a zero return on failure can never confer access.
+
 ## Proof before rollout
 
 - **SID-157 and SID-158** — Run two clients against two isolated hosts. Exercise identical filenames, concurrent takes, explicit targets, host replacement, revocation mid-read and reconnect with stale responses. Test old and new peers in both directions.

@@ -58,7 +58,7 @@ async function check(engine) {
         environments: { get: async () => ({ path: "/workspace", hostId: "host" }) },
         files: { read: async ({ rootPath, path, hostId }) => {
           if (rootPath !== "/workspace" || path !== rootPath + "/" + title || hostId !== "host") throw Error();
-          return { contentEncoding: "utf8", sizeBytes: text.length, content: text };
+          return { contentEncoding: "utf8", sizeBytes: new TextEncoder().encode(text).length, content: text };
         } },
       };
       window.props = { source: { kind: "workspace", environmentId: "test" }, path: title, Original: () => "Original preview" };
@@ -83,6 +83,20 @@ async function check(engine) {
         source: { kind: "workspace", projectId: "shared", experimental_hostId: "marvin" } });
     });
     await expect(frame.locator(".scorro-page")).toContainText("From Marvin");
+    for (const [path, content, contentEncoding, sizeBytes] of [
+      ["short.md", "# incomplete", "utf8", 16],
+      ["wrong.md", "🙂", "utf8", 2],
+      ["short.pdf", "%PDF-1", "utf8", 5],
+      ["padding.pdf", "JVBERi0=", "base64", 6],
+      ["encoding.pdf", "%PDF-1", "unknown", 6],
+    ]) {
+      await page.evaluate(({ path, content, contentEncoding, sizeBytes }) => {
+        window.sdk.files.read = async () => ({ content, contentEncoding, sizeBytes });
+        window.mount(window.openerComponent, { ...window.props, path, Original: () => "Fallback " + path });
+      }, { path, content, contentEncoding, sizeBytes });
+      await expect(page.getByText("Fallback " + path)).toBeVisible();
+      await expect(page.locator("iframe")).toHaveCount(0);
+    }
     await page.evaluate(() => window.mount(window.openerComponent, { ...window.props,
       source: { kind: "workspace", environmentId: "test", experimental_hostId: "wrong" } }));
     await expect(page.getByText("Original preview")).toBeVisible();

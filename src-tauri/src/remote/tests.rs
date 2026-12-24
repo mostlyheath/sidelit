@@ -1452,6 +1452,7 @@ fn a_linked_code_file_opens_only_under_the_images_folder_rule() {
 /// `open`. It keeps every request it was sent, and every answer to its own.
 struct Scripted {
     port: u16,
+    watch_reply: Arc<Mutex<Value>>,
     asked: Arc<Mutex<Vec<Value>>>,
     answered: Arc<Mutex<Vec<Value>>>,
     stream: Arc<Mutex<Option<std::net::TcpStream>>>,
@@ -1481,6 +1482,8 @@ impl Scripted {
         let asked = Arc::new(Mutex::new(Vec::new()));
         let answered = Arc::new(Mutex::new(Vec::new()));
         let held = Arc::new(Mutex::new(None));
+        let watch_reply = Arc::new(Mutex::new(json!({"watching": true})));
+        let watch = watch_reply.clone();
         let (kept, heard, holds) = (Arc::clone(&asked), Arc::clone(&answered), Arc::clone(&held));
         thread::spawn(move || {
             let Ok((stream, _)) = listener.accept() else {
@@ -1507,7 +1510,8 @@ impl Scripted {
                     "waiting" => json!({"entries": waiting}),
                     "take" => json!({"entry": waiting[0]}),
                     "open" | "read" => open(message["path"].as_str().unwrap_or("")),
-                    "watch" => json!({"watching": true}),
+                    "watch" => watch.lock().unwrap().clone(),
+                    "unwatch" => json!({"watching": false}),
                     _ => json!({"error": {"code": "unknown_op"}}),
                 };
                 answer["v"] = json!(1);
@@ -1524,6 +1528,7 @@ impl Scripted {
         });
         Scripted {
             port,
+            watch_reply,
             asked,
             answered,
             stream: held,
@@ -2059,6 +2064,43 @@ fn a_yes_to_a_hidden_file_grants_nothing_on_a_host_that_took_the_label_meanwhile
     );
     assert!(!other.heard_of("tool.toml"));
     remote.shutdown();
+}
+
+#[test]
+fn close_during_watch_orders_the_unwatch_after_the_acknowledgment() {
+    let host = Scripted::start(
+        json!([]),
+        vec![],
+        json!([]),
+        |path| json!({"path":path, "snapshot":snapshot_of("text")}),
+    );
+    let (remote, _window) = scripted_remote(&host);
+    let r = &remote.0;
+    let id = "remote://arthur/home/me/report.md";
+    r.grant_path("arthur", Path::new("/home/me/report.md"), false)
+        .unwrap();
+    r.open(id).unwrap();
+    thread::scope(|scope| {
+        let withheld = host.watch_reply.lock().unwrap();
+        let watching = scope.spawn(|| r.watch(id, None));
+        host.asked_for("watch", "report.md");
+        let (done, closed) = std::sync::mpsc::channel();
+        let closing = scope.spawn(move || done.send(r.unwatch(id)).unwrap());
+        let early = closed.recv_timeout(Duration::from_millis(100));
+        drop(withheld);
+        watching.join().unwrap().unwrap();
+        closing.join().unwrap();
+        assert!(matches!(
+            early,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ));
+        closed.recv().unwrap().unwrap();
+    });
+    host.asked_for("unwatch", "report.md");
+    *host.watch_reply.lock().unwrap() = json!({"watching":false});
+    assert!(r.watch(id, None).is_err());
+    r.unwatch(id).unwrap();
+    assert_eq!(host.ops().iter().filter(|op| *op == "unwatch").count(), 1);
 }
 
 #[test]

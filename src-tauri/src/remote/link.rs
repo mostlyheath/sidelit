@@ -551,6 +551,8 @@ pub struct Link {
     shared: Mutex<Shared>,
     /// Held while the list of documents waiting is asked for and told, so lists arrive in order.
     listing: Mutex<()>,
+    /// Order watch acknowledgments and closes without blocking the socket reader.
+    watch_order: Mutex<()>,
     /// A refresh is asked for and has not started: later events need no thread of their own.
     refresh_asked: std::sync::atomic::AtomicBool,
     wake: Condvar,
@@ -564,6 +566,7 @@ impl Link {
             machine: machine.to_string(),
             shared: Mutex::default(),
             listing: Mutex::default(),
+            watch_order: Mutex::default(),
             refresh_asked: Default::default(),
             wake: Condvar::new(),
             reach,
@@ -675,8 +678,15 @@ impl Link {
     }
 
     pub fn watch(&self, pinned: &Pinned, path: &Path, hash: Option<String>) -> Result<(), String> {
-        if !self.shared.lock().unwrap().session.can_watch(path) {
-            return Err("Sidelit watches too many files on that machine.".into());
+        let _order = self.watch_order.lock().unwrap();
+        {
+            let shared = self.shared.lock().unwrap();
+            if !shared.session.active(&pinned.conn) {
+                return Err(NOT_CONNECTED.into());
+            }
+            if !shared.session.can_watch(path) {
+                return Err("Sidelit watches too many files on that machine.".into());
+            }
         }
         if !asked(path, pinned.text_files) {
             return Err(super::TEXT_TOO_OLD.into());
@@ -685,7 +695,9 @@ impl Link {
         if let Some(hash) = &hash {
             fields.insert("ifHash".into(), json!(hash));
         }
-        pinned.call("watch", fields)?;
+        if pinned.call("watch", fields)?.get("watching") != Some(&Value::Bool(true)) {
+            return Err(UNREADABLE.into());
+        }
         if !self
             .shared
             .lock()
@@ -745,6 +757,7 @@ impl Link {
     }
 
     pub fn unwatch(&self, path: &Path) {
+        let _order = self.watch_order.lock().unwrap();
         let conn = self.shared.lock().unwrap().session.unwatch(path);
         if let Some(conn) = conn {
             let _ = conn.call(
@@ -1080,12 +1093,30 @@ impl Link {
         endpoint: &mut Endpoint,
     ) {
         let watches = self.shared.lock().unwrap().session.rearm(&conn);
-        for (path, hash) in watches {
+        for (path, _) in watches {
+            let order = self.watch_order.lock().unwrap();
+            // A close or newer read can arrive while a previous path is rearming.
+            let Some(hash) = self.shared.lock().unwrap().session.watch_hash(&conn, &path) else {
+                continue;
+            };
             let mut fields = object(json!({"path": path.to_string_lossy()}));
             if let Some(hash) = hash {
                 fields.insert("ifHash".into(), json!(hash));
             }
-            if !asked(&path, text_files) || conn.call("watch", fields, CALL_WAIT).is_err() {
+            let armed = asked(&path, text_files)
+                && conn
+                    .call("watch", fields, CALL_WAIT)
+                    .is_ok_and(|reply| reply.get("watching") == Some(&Value::Bool(true)));
+            drop(order);
+            if !armed
+                && self
+                    .shared
+                    .lock()
+                    .unwrap()
+                    .session
+                    .watch_hash(&conn, &path)
+                    .is_some()
+            {
                 // Told as a change, so the window reads it again and learns what is wrong.
                 self.events.changed(&self.machine, &path);
             }

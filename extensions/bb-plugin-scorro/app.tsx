@@ -34,22 +34,29 @@ export async function snapshot(sdk: ReturnType<typeof useSdk>, { path, source }:
   } else if (!path.startsWith("/") || path.split("/").includes("..")) return;
   const file = await sdk.files.read({ hostId, path, rootPath, signal });
   if (signal.aborted) return;
+  if (!Number.isSafeInteger(file.sizeBytes) || file.sizeBytes < 0 || typeof file.content !== "string") return;
   const title = path.split("/").pop()!;
   const isPdf = /\.pdf$/i.test(title);
   let template = markdown;
   let payload;
   if (isPdf) {
-    if (!Number.isSafeInteger(file.sizeBytes) || file.sizeBytes < 5 || file.sizeBytes > 64 * 1024 * 1024) return;
+    if (file.sizeBytes < 5 || file.sizeBytes > 64 * 1024 * 1024) return;
+    if (file.contentEncoding !== "base64" && file.contentEncoding !== "utf8") return;
+    if (file.contentEncoding === "utf8" && file.content.length > file.sizeBytes) return;
     const base64 = file.contentEncoding === "base64" ? file.content : encodeBytes(file.content);
-    if (base64.length !== Math.ceil(file.sizeBytes / 3) * 4 || !atob(base64.slice(0, 8)).startsWith("%PDF-")) return;
-    if (/[^A-Za-z0-9+/=]/.test(base64) || base64.slice(0, -2).includes("=")) return;
+    // Encoded length alone cannot distinguish the last one, two or three bytes.
+    const padding = (3 - file.sizeBytes % 3) % 3;
+    if (base64.length !== Math.ceil(file.sizeBytes / 3) * 4 ||
+        !base64.endsWith("=".repeat(padding)) || base64.indexOf("=") !== (padding ? base64.length - padding : -1) ||
+        /[^A-Za-z0-9+/=]/.test(base64) || !atob(base64.slice(0, 8)).startsWith("%PDF-")) return;
     const parts: string[] = [];
     for (let i = 0; i < base64.length; i += 262144)
       parts.push(`<script type="application/octet-stream" data-pdf>${base64.slice(i, i + 262144)}</script>`);
     template = pdf.replace("__SCORRO_PDF__", () => parts.join(""));
     payload = { size: file.sizeBytes };
   } else {
-    if (file.contentEncoding !== "utf8" || file.sizeBytes > 4194304 || file.content.includes("\0")) return;
+    if (file.contentEncoding !== "utf8" || file.sizeBytes > 4194304 || file.content.length > file.sizeBytes ||
+        file.content.includes("\0") || new TextEncoder().encode(file.content).length !== file.sizeBytes) return;
     payload = { text: file.content };
   }
   // The data element is inert. Escape the HTML parser's end tag delimiter

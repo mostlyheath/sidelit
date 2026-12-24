@@ -83,6 +83,13 @@ impl<C> Session<C> {
     pub fn watching(&self, path: &Path) -> bool {
         self.watches.contains_key(path)
     }
+    /// An active watch can have no baseline hash yet.
+    pub fn watch_hash(&self, conn: &Arc<C>, path: &Path) -> Option<Option<String>> {
+        if !self.active(conn) {
+            return None;
+        }
+        self.watches.get(path).cloned()
+    }
     pub fn can_watch(&self, path: &Path) -> bool {
         path.to_str().is_some_and(crate::clean_path)
             && (self.watching(path) || self.watches.len() < MAX_WATCHES)

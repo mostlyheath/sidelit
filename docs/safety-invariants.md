@@ -134,6 +134,8 @@ Nothing is written to a document there by Sidelit; Pi or Claude Code may change 
 
 Watch directories, not file inodes. Keep watcher guards in application state. Do not use ignore timers for own saves.
 
+Order remote watch requests and closes on each link. Require a positive acknowledgment before recording a watch. During reconnect, check that each watch still belongs to the active connection before rearming it. See `close_during_watch_orders_the_unwatch_after_the_acknowledgment` and `a_dropped_connection_reconnects_and_rearms_its_watches`.
+
 ## 9. Startup
 
 Register single-instance first. Queue requests until the frontend drains them. Keep test instrumentation out of ordinary release builds.
