@@ -12,11 +12,12 @@ import tempfile
 import time
 import urllib.request
 
-from desktop_app import WINDOW, choose_theme, isolated_app, visit
+from desktop_app import WINDOW, _pids, choose_theme, isolated_app, visit
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
-BINARY = Path(os.environ.get('SIDELIT_TEST_BINARY', ROOT / 'src-tauri/target/release/bundle/macos/Sidelit.app/Contents/MacOS/sidelit'))
+# ps reports the resolved executable even when the bundle was launched via /tmp.
+BINARY = Path(os.environ.get('SIDELIT_TEST_BINARY', ROOT / 'src-tauri/target/release/bundle/macos/Sidelit.app/Contents/MacOS/sidelit')).resolve()
 BASE = 'http://127.0.0.1:4445'
 OUT = ROOT / 'test-results'
 OUT.mkdir(exist_ok=True)
@@ -1095,8 +1096,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     checkpoint = Path.home() / 'Library/Application Support' / identifier / 'recovery/session.json'
     saved = json.loads(checkpoint.read_text())['session']
     assert any('Checkpointed draft.' in d['text'] for d in saved['documents'])
-    output = subprocess.check_output(['ps', '-axo', 'pid=,comm='], text=True)
-    pids = [int(line.strip().split(None, 1)[0]) for line in output.splitlines() if line.strip().split(None, 1)[-1] == str(BINARY)]
+    pids = _pids(BINARY)
     assert len(pids) == 1, pids
     os.kill(pids[0], signal.SIGKILL)
     time.sleep(.4)
