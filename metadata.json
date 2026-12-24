@@ -1,0 +1,54 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAMWAX239MJ7WDZ6N64AEPGC",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "COMPATIBILITY.md",
+    "docs/architecture.md",
+    "docs/document-clients.md",
+    "docs/host-protocol.md",
+    "docs/safety-invariants.md",
+    "docs/scorro-remote.md",
+    "extensions/scorro/README.md",
+    "extensions/scorro/SKILL.md",
+    "extensions/scorro/bridge.py",
+    "extensions/scorro/open.py",
+    "extensions/scorro/test_bridge.py",
+    "extensions/scorro/ui.tsx",
+    "extensions/scorro/verify.mjs",
+    "extensions/tern-scorro/scorro.py",
+    "host/src/snapshot.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 88655,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 5155444,
+    "output_tokens": 15812,
+    "api_call_count": 37
+  },
+  "redaction": {
+    "replacements": 43,
+    "layers": {
+      "betterleaks": 1,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 53,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
