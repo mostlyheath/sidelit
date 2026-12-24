@@ -23,6 +23,8 @@ The indexed clock starts at the reader API call. App keyboard dispatch and the i
 
 ## Ownership and opening stages
 
+The [December 24 rendering study](mac-surface.md) measures the cost of mounting blocks in WKWebView. The [standalone Mac benchmark](mac-surface.md#from-markdown-to-pixels-in-one-process) runs the same Scorro parser and indexed search in JavaScriptCore, drawing the requested passages with Core Text. It tests raw Markdown and a precomputed block representation separately.
+
 The [checkpoint study](mac-checkpoints.md) separates the opening write from the footprint already present at each request. It adds the reverse mixed order, private record verification and a WebContent diagnostic that pairs VM regions with finalizer delivery. The stage summary now reports first-visit, median and worst active peaks alongside the whole-session maximum.
 
 The [follow-up on physical pressure and latency](mac-pressure.md) records ten-visit collection traces without heap snapshots, optional graph capture, the worker reuse control, file transport diagnostics and the 40- and 100-visit Mac comparisons. Keep build IDs with the raw files because the experiments reuse disposable bundle identifiers.
