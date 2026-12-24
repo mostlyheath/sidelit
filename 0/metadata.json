@@ -1,0 +1,76 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAN4JGFJ3R0XCJ0K0425HNFT",
+  "session_id": "01a2a3a2-281e-7b91-bef6-d98b714b4d82",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-24T23:01:04.437390407Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "browser/mock.ts",
+    "browser/scorro-pdf.spec.ts",
+    "client/src/pdf.rs",
+    "docs/architecture.md",
+    "docs/document-clients.md",
+    "docs/host-protocol.md",
+    "docs/safety-invariants.md",
+    "docs/user-guide.md",
+    "extensions/scorro/pdf.tsx",
+    "packages/pdf/README.md",
+    "packages/pdf/src/index.ts",
+    "packages/pdf/src/ranges.ts",
+    "src-tauri/src/main.rs",
+    "src-tauri/src/remote/mod.rs",
+    "src-tauri/src/remote/pdf.rs",
+    "src-tauri/src/remote/tests.rs",
+    "src/App.tsx",
+    "src/PdfTrial.tsx",
+    "src/api.ts",
+    "src/scorro/PdfReader.tsx"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "13e369093bc5",
+  "checkpoint_transcript_start": 19057,
+  "transcript_lines_at_start": 19057,
+  "compact_transcript_start": 3518,
+  "token_usage": {
+    "input_tokens": 90193,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 5317949,
+    "output_tokens": 18041,
+    "api_call_count": 62
+  },
+  "session_token_usage": {
+    "input_tokens": 3120533,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 330979097,
+    "output_tokens": 717586,
+    "api_call_count": 2370,
+    "subagent_tokens": {
+      "input_tokens": 11151,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 251676,
+      "output_tokens": 1186,
+      "api_call_count": 7
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 49,
+    "layers": {
+      "betterleaks": 1,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 59,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 43
+  }
+}
