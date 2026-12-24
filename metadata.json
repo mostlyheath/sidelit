@@ -1,0 +1,44 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAN7P2SN1K62HJ8BKJ0Y5SDQ",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "bench/engines/mac-lifetime.py",
+    "bench/engines/mac-trial.py",
+    "bench/remote/README.md",
+    "bench/remote/mac_pdf.py",
+    "bench/remote/test_mac_pdf.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 197142,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 6912751,
+    "output_tokens": 5891,
+    "api_call_count": 41
+  },
+  "redaction": {
+    "replacements": 49,
+    "layers": {
+      "betterleaks": 1,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 59,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
