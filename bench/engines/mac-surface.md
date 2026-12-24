@@ -168,6 +168,8 @@ This microbenchmark omits the Sidelit window, recovery, production navigation, s
 
 Keep the full WKWebView surface for desktop. The slot experiment identifies the value of limiting the mounted document and the cost to native search. The strongest result for an Apple reader is that a complete, searchable model can fit alongside a small set of native lines through repeated replacement. The next test should put a scrolling, selectable Core Text surface on a physical device, with the parse outside the UI thread. Measure cold launch, the first presented paragraph, seek and return, selection across unmounted ranges, VoiceOver, type changes, graphics memory, cancellation and process peaks with recovery enabled. Keep platform-specific choices in the host.
 
+The [AppKit follow-up](mac-text-view.md) tests scrolling, selection and cancellation on the Mac. It includes a runnable demo.
+
 ## Reproduction
 
 Use a disposable source archive of `73653c5` (app sources identical to `e9963fe`) with the [dedicated desktop-test bundles](README.md#packaged-mac-comparison). Build the original as B and copy the bundle outside the target directory. Apply the benchmark-only patch in that archive before building A. The patch adds experiment selection through the test page's root element. Never distribute the experimental app. Use the current scripts with `SIDELIT_BASE_BINARY` set to B and `SIDELIT_TEST_BINARY` to A, reversing the hosted job's letters.

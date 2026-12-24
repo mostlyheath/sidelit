@@ -569,3 +569,57 @@ class CoreTextComparisonTest(unittest.TestCase):
                 summarize(runs)
         with self.assertRaises(ValueError):
             summarize(runs[:-1])
+
+
+class TextViewComparisonTest(unittest.TestCase):
+    driver = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-text-view.py'))
+
+    @patch('builtins.print')
+    def test_viewport_hashes_selection_and_lifetime_peak(self, output):
+        run = self.driver
+        with self.assertRaises(ValueError):
+            run['decode']('lazy', b'{"visit":0}\n')
+        runs = []
+        for mode, count in run['ORDER']:
+            rows = [dict(visit=i, blocks=10, characters=30, selection=28, activeBytes=4,
+                         peakBytes=5, previewMs=1, parseMs=2, installMs=1, readyMs=5,
+                         lookupMs=4, searchMs=6, returnMs=2, scrollMs=1, opening='start',
+                         destination=mode, scrolled='lower') for i in range(count)]
+            data = '\n'.join(map(json.dumps, rows + [dict(finalPeakBytes=7)]))
+            runs.append(run['decode'](mode, data))
+        summarize = run['summarize']
+        summarize(runs)
+        self.assertEqual(output.call_count, 6)
+        with self.assertRaises(ValueError):
+            summarize(runs[:-1])
+        for changes in [dict(visit=5), dict(activeBytes=6), dict(peakBytes=6), dict(lookupMs=7),
+                        dict(selection=27), dict(readyMs=3), dict(opening='stale'),
+                        dict(scrolled='start'), dict(destination='full')]:
+            with patch.dict(runs[-1]['samples'][4], changes), self.assertRaises(ValueError):
+                summarize(runs)
+        with patch.dict(runs[0], finalPeakBytes=4), self.assertRaises(ValueError):
+            summarize(runs)
+
+    @patch('builtins.print')
+    def test_stale_or_missing_replacements_fail(self, output):
+        check = self.driver['replacements']
+        samples = [dict(requests=i * 3, readyMs=400, middleMs=12, peakBytes=50) for i in range(1, 51)]
+        check(samples)
+        output.assert_called_once()
+        with self.assertRaises(ValueError):
+            check(samples[1:])
+        for changes in [dict(requests=4), dict(peakBytes=41), dict(middleMs=0)]:
+            with patch.dict(samples[1], changes), self.assertRaises(ValueError):
+                check(samples)
+
+    @patch('builtins.print')
+    def test_position_clocks_include_verification_and_both_layouts(self, output):
+        check = self.driver['positions']
+        runs = [dict(mode=m, samples=[dict(lookup=2, glyphs=3, reveal=4, accessibility=1, total=10)
+                                      for _ in range(7)]) for m in self.driver['POSITIONS']]
+        check(runs)
+        self.assertEqual(output.call_count, 4)
+        with patch.dict(runs[1]['samples'][3], total=9), self.assertRaises(ValueError):
+            check(runs)
+        with patch.dict(runs[2], mode='lazy'), self.assertRaises(ValueError):
+            check(runs)

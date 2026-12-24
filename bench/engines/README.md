@@ -23,6 +23,8 @@ The indexed clock starts at the reader API call. App keyboard dispatch and the i
 
 ## Ownership and opening stages
 
+The [selectable AppKit reader](mac-text-view.md) compares sequential layout, noncontiguous layout and TextKit 2 in a standalone Mac window. It checks distant search, a full-length selection, accessibility text and cancelled replacements. Run `python3 bench/engines/mac-text-view.py modern` on a Mac with a 2× display for two 100-visit runs. The explicit `demo` mode opens a generated report in the foreground.
+
 The [December 24 rendering study](mac-surface.md) measures the cost of mounting blocks in WKWebView. The [standalone Mac benchmark](mac-surface.md#from-markdown-to-pixels-in-one-process) runs the same Scorro parser and indexed search in JavaScriptCore, drawing the requested passages with Core Text. It tests raw Markdown and a precomputed block representation separately.
 
 The [checkpoint study](mac-checkpoints.md) separates the opening write from the footprint already present at each request. It adds the reverse mixed order, private record verification and a WebContent diagnostic that pairs VM regions with finalizer delivery. The stage summary now reports first-visit, median and worst active peaks alongside the whole-session maximum.

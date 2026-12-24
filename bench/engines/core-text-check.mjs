@@ -18,11 +18,33 @@ try {
   const opening = JSON.parse(reader.preview(report.slice(0, 1024)));
   assert.equal(opening.length, 2);
   assert.ok(opening[1].text.startsWith("The observatory logged"));
+  reader.startReport(report.replace("## Observation 640", "## Observation 08V"));
+  assert.equal(reader.advanceReport(), false);
+  assert.throws(() => reader.textStorage());
   assert.equal(reader.openReport(report), input.blocks.length);
+  const flat = reader.textStorage();
+  assert.equal(flat.text, input.blocks.map(block => block.text).join("\n"));
+  const starts = [], styles = [];
+  let at = 0;
+  for (const { text, heading, spans } of input.blocks) {
+    starts.push(at);
+    if (heading) styles.push(at, text.length, heading);
+    for (const span of spans) styles.push(at + span.start, span.length, span.bold ? -1 : 0);
+    at += text.length + 1;
+  }
+  assert.deepEqual(JSON.parse(flat.ranges), { starts, styles });
+  assert.throws(() => reader.search("08"));
   assert.deepEqual(JSON.parse(reader.search()), { target: input.target, query: input.query });
   input.blocks.forEach((block, i) => assert.deepEqual(JSON.parse(reader.blockAt(i)), block));
   reader.closeReport();
   assert.throws(() => reader.search());
+  assert.throws(() => reader.textStorage());
+  reader.startReport("# Heading\n\nUnicode 🙂 **é** and 中.\n");
+  assert.equal(reader.advanceReport(), false);
+  assert.equal(reader.advanceReport(), true);
+  const unicode = reader.textStorage();
+  const [, , , from, length] = JSON.parse(unicode.ranges).styles;
+  assert.equal(unicode.text.slice(from, from + length), "é");
   assert.equal(reader.openReport(report.replace("## Observation 640", "## Observation 09V")), input.blocks.length);
   assert.throws(() => reader.search("08"));
   assert.deepEqual(JSON.parse(reader.search("09")), { target: input.target, query: input.query });

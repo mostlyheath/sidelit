@@ -95,6 +95,9 @@ func face(_ weight: Int, _ size: CGFloat) throws -> CTFont {
     return font
 }
 
+#if SCORRO_TEXT_VIEW
+try runTextView()
+#else
 let body = try face(400, 20)
 let bold = try face(600, 20)
 let headings = try [49, 31.4, 24.6].map { try face(500, $0) }
@@ -283,4 +286,5 @@ for _ in 0..<20 {
     let sample = try autoreleasepool { try visit(url, policy: policy) }
     print(String(decoding: try JSONEncoder().encode(sample), as: UTF8.self))
 }
+#endif
 #endif
