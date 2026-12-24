@@ -9,9 +9,10 @@ use std::{
     io::{self, BufReader, BufWriter, IsTerminal, Write},
     os::unix::net::UnixStream,
     path::Path,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
+pub const TRANSFER_WAIT: Duration = Duration::from_secs(20);
 const TEXT_MAX: usize = 4 * 1024 * 1024;
 
 fn allowed(path: &str) -> bool {
@@ -30,12 +31,8 @@ pub fn serve(host: &Host, stream: &UnixStream, path: &str) -> Option<()> {
     let mut stream = BufWriter::new(stream);
     let path = Path::new(path);
     if files::pdf(path) {
-        let deadline = Instant::now() + Duration::from_secs(20);
         let mut offset = 0;
         loop {
-            if Instant::now() >= deadline {
-                return None;
-            }
             let (size, revision, bytes) = host.root.pdf_chunk(path, offset, false).ok()?;
             let frame = json!({"v": VERSION, "path":path, "offset":offset, "revision":revision,
                 "size":size,"data":protocol::base64(&bytes)});

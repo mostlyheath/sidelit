@@ -14,7 +14,8 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
+        mpsc::{self, RecvTimeoutError},
         Arc,
     },
     thread,
@@ -407,41 +408,52 @@ pub fn serve(bound: &Bound, host: Arc<Host>) {
             continue;
         }
         let host = Arc::clone(&host);
-        let clients = Arc::clone(&clients);
-        thread::spawn(move || {
-            struct Slot(Arc<AtomicUsize>);
-            impl Drop for Slot {
-                fn drop(&mut self) {
-                    self.0.fetch_sub(1, Ordering::SeqCst);
-                }
+        struct Slot(Arc<AtomicUsize>);
+        impl Drop for Slot {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
             }
-            let slot = Slot(clients);
+        }
+        // Reserve before spawning so a failed spawn releases the slot too.
+        let slot = Slot(Arc::clone(&clients));
+        let _ = thread::Builder::new().spawn(move || {
             // Bound request receipt even for slow senders. A review or a validated
             // snapshot request has a separate deadline once the command arrives.
-            let long = Arc::new(AtomicBool::new(false));
-            if let Ok(watchdog) = stream.try_clone() {
-                let long = Arc::clone(&long);
-                thread::spawn(move || {
-                    thread::sleep(COMMAND_WAIT);
-                    if !long.load(Ordering::SeqCst) {
-                        let _ = watchdog.shutdown(std::net::Shutdown::Both);
-                    }
-                });
+            // Dropping the sender immediately releases the watchdog and its
+            // descriptor, even when many short commands arrive in one burst.
+            let (deadline, change) = mpsc::channel();
+            let Ok(watchdog) = stream.try_clone() else {
+                return;
+            };
+            let timer = thread::Builder::new().spawn(move || {
+                let outcome = match change.recv_timeout(COMMAND_WAIT) {
+                    Ok(()) => change.recv_timeout(crate::snapshot::TRANSFER_WAIT),
+                    Err(error) => Err(error),
+                };
+                if matches!(outcome, Err(RecvTimeoutError::Timeout)) {
+                    let _ = watchdog.shutdown(std::net::Shutdown::Both);
+                }
+            });
+            if timer.is_err() {
+                return;
             }
             let _ = stream.set_read_timeout(Some(COMMAND_WAIT));
             let _ = stream.set_write_timeout(Some(COMMAND_WAIT));
-            match request(&host, &stream, &long) {
+            match request(&host, &stream) {
                 Handled::Answer(answer) => {
                     let _ = (&stream).write_all(line(answer).as_bytes());
                 }
                 Handled::Snapshot(path) => {
-                    long.store(true, Ordering::SeqCst);
+                    if deadline.send(()).is_err() {
+                        return;
+                    }
                     crate::snapshot::serve(&host, &stream, &path);
                     // End a refused or partial snapshot even while the watchdog holds its descriptor.
                     let _ = stream.shutdown(std::net::Shutdown::Write);
                 }
                 Handled::Review(message) => {
                     // Reviews are bounded by their own count, not by the command's slots.
+                    drop(deadline);
                     drop(slot);
                     let _ = stream.set_read_timeout(None);
                     crate::reviews::serve(&host, stream, &message);
@@ -458,7 +470,7 @@ enum Handled {
     Review(Map<String, Value>),
 }
 
-fn request(host: &Host, stream: &UnixStream, long: &AtomicBool) -> Handled {
+fn request(host: &Host, stream: &UnixStream) -> Handled {
     let failed = |code: &str| Handled::Answer(json!({"v": VERSION, "error": {"code": code}}));
     // The command writes nothing more until it is answered, so nothing past this line is read here.
     let text = match read_line(&mut BufReader::new(stream), MAX_REQUEST) {
@@ -478,7 +490,6 @@ fn request(host: &Host, stream: &UnixStream, long: &AtomicBool) -> Handled {
         };
     }
     if message.get("op") == Some(&json!("review")) {
-        long.store(true, Ordering::SeqCst);
         return Handled::Review(message);
     }
     Handled::Answer(answer(host, message))

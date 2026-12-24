@@ -5227,3 +5227,113 @@ fn embedded_reader_fetches_a_private_snapshot_without_taking_handoffs() {
     app.send(&json!({"v":1,"id":message["id"],"queued":true}));
     assert!(command.wait_with_output().unwrap().status.success());
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn completed_command_bursts_release_watchdogs_and_descriptors() {
+    let p = place();
+    let host = start_and(&p);
+    let pid = host.child.id();
+    let count = |kind| fs::read_dir(format!("/proc/{pid}/{kind}")).unwrap().count();
+    let baseline = (count("task"), count("fd"));
+    for _ in 0..100 {
+        assert_eq!(status_at(&p.runtime).unwrap()["pid"], pid);
+    }
+    // Allow scheduling jitter, but don't wait for the five-second timeout.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let current = (count("task"), count("fd"));
+        if current.0 <= baseline.0 + 2 && current.1 <= baseline.1 + 2 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{baseline:?} -> {current:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn interrupted_snapshot_never_publishes_a_prefix_or_reconnects() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use std::os::unix::net::UnixListener;
+    let p = place();
+    let dir = p.runtime.join("sidelit");
+    fs::create_dir_all(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = UnixListener::bind(dir.join("host.sock")).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let path = p.root.join("sample.pdf");
+    let mut bytes = vec![0; 1024 * 1024];
+    bytes[..5].copy_from_slice(b"%PDF-");
+    let size = bytes.len() + 1;
+    let revision = "0".repeat(64);
+    let first = json!({"v":1,"path":path,"revision":revision,"size":size,"offset":0,"data":STANDARD.encode(&bytes)});
+    let end = json!({"v":1,"path":path,"revision":revision,"size":size,"offset":bytes.len(),"data":"AQ=="});
+    for failure in [
+        "disconnect",
+        "truncated",
+        "revision",
+        "version",
+        "path",
+        "complete",
+    ] {
+        let child = Command::new(BIN)
+            .args(["snapshot", "--"])
+            .arg(&path)
+            .env("XDG_RUNTIME_DIR", &p.runtime)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut peer = loop {
+            match socket.accept() {
+                Ok((peer, _)) => break peer,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
+                Err(e) => panic!("snapshot connection failed: {e}"),
+            }
+        };
+        peer.set_nonblocking(false).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        peer.set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut request = String::new();
+        BufReader::new(&peer).read_line(&mut request).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&request).unwrap()["op"],
+            "snapshot"
+        );
+        writeln!(peer, "{first}").unwrap();
+        let mut last = end.clone();
+        match failure {
+            "truncated" => peer.write_all(b"{\"v\":").unwrap(),
+            "disconnect" => (),
+            _ => {
+                match failure {
+                    "revision" => last["revision"] = json!("1".repeat(64)),
+                    "version" => last["v"] = json!(2),
+                    "path" => last["path"] = json!("/other.pdf"),
+                    _ => (),
+                }
+                writeln!(peer, "{last}").unwrap();
+            }
+        }
+        drop(peer);
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(
+            socket.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert_eq!(out.status.success(), failure == "complete");
+        if failure == "complete" {
+            assert!(out.stdout.starts_with(&bytes));
+            assert_eq!(&out.stdout[bytes.len()..], &[1]);
+        } else {
+            assert!(out.stdout.is_empty());
+            assert!(!String::from_utf8_lossy(&out.stderr).contains("sample.pdf"));
+        }
+    }
+}

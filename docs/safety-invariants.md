@@ -86,7 +86,7 @@ Math, alert titles, footnote numbers, drawn HTML, a disclosure's open state, cha
 
 ## 7. Path grants
 
-Target only the selected live connection. Never put a targeted request on the shared waiting list. Recheck pending grants against the same connection. Embedded host reads require the same-user socket, a direct allowed path and complete snapshot validation before delivery. Never fall back on refusal. Test with `targeted_requests_are_scoped_to_one_live_connection`, `two_clients_target_independent_hosts_and_grants` and `embedded_reader_fetches_a_private_snapshot_without_taking_handoffs`.
+Target only the selected live connection. Never put a targeted request on the shared waiting list. Recheck pending grants against the same connection. Embedded host reads require the same-user socket, a direct allowed path and complete snapshot validation before delivery. Never fall back on refusal. Test with `targeted_requests_are_scoped_to_one_live_connection`, `two_clients_target_independent_hosts_and_grants`, `embedded_reader_fetches_a_private_snapshot_without_taking_handoffs` and `interrupted_snapshot_never_publishes_a_prefix_or_reconnects`.
 
 For host PDFs, require `pdfFiles` on both ends and a separate, exact machine and path grant from the handoff or an explicit take. A folder grant, waiting list or text grant alone never authorizes PDF bytes. Discard incomplete, oversized or mixed revisions. Keep the remote file read-only. See `two_hosts_send_binary_pdfs_to_one_client` and `a_waiting_pdf_is_granted_only_when_taken` in [remote tests](../src-tauri/src/remote/tests.rs).
 
