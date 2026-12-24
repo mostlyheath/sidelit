@@ -181,6 +181,7 @@ export default function App() {
   const readerOrigin = useRef<(() => ReadingOrigin) | null>(null);
   const pdfFind = useRef<((delta?: number) => void) | null>(null);
   const [pdfMatches, setPdfMatches] = useState<number>();
+  const [macText, setMacText] = useState(false);
   const readerFind = useRef<(() => void) | null>(null);
   const readingPreferences = useReadingPreferences();
   const paper = readingPreferences[0].theme;
@@ -2177,6 +2178,8 @@ export default function App() {
     <ReadingView key={scorroSession.key} reading={reading} preferences={readingPreferences} file={scorroSession.file} doc={scorro}
       workspace={inReader ? {
         ...actions, tabbed: showTabs, sidebar, path: scorro.path, origin: readerOrigin,
+        macText: import.meta.env.SIDELIT_PLATFORM === "darwin" && !scorroSession.target
+          ? { enabled: macText, set: setMacText } : undefined,
         back: searchOrigin && documents.get(searchOrigin.path) ? () => {
           const origin = searchOrigin;
           const previous = documents.get(origin.path);

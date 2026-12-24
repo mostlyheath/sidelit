@@ -81,3 +81,7 @@ The DOM-free root entry point exports `readAnchor` for validating stored JSON va
 ## Licenses
 
 Scorro is [MIT licensed](LICENSE). The archive includes notices for [IBM Plex Serif](licenses/IBM-Plex-Serif-OFL.txt), [IBM Plex Sans](licenses/IBM-Plex-Sans-OFL.txt), [Inconsolata](licenses/Inconsolata-OFL.txt), [KaTeX](licenses/KaTeX-LICENSE.txt) and [Pele](licenses/pele-LICENSE.txt). The stylesheet resolves fonts through the installed dependencies. Preserve the applicable notices when distributing the resulting assets.
+
+### Alternative text renderers in this checkout
+
+`previewDocument(input)` from `@sidelit/scorro/loader` optionally supplies a synchronous, provisional opening for long prose. Always load the full document and replace that screen. Do not use the preview for selection, anchors or navigation. `visitParagraph` from the core entry lets a renderer consume compact runs without expanding the tree. Fall back to walking children when it returns false. See [Sidelit’s projection](../../src/scorro/mac-text.ts).

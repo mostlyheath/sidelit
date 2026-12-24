@@ -12,6 +12,7 @@ import type { QuestionLibrary, ReadingTarget } from "./scorro/memory";
 import { useReadingTime, type Reading } from "./reading";
 import { dirty, type Document } from "./documents";
 
+const MacReader = lazy(() => import("./scorro/MacReader"));
 const loadReader = () => import("./scorro/Reader").then(({ ConfiguredReader }) => ({ default: ConfiguredReader }));
 const FallbackReader = lazy(loadReader);
 let loaded: typeof import("./scorro/Reader").ConfiguredReader | undefined;
@@ -138,7 +139,11 @@ export default function ReadingView({ doc, title, file, reading, direct, target,
     <div className="scorro-preview-body">
       <Contained name="Reading view" note="You can open Source from the View menu." resetKey={input.revision}>
         <Suspense fallback={opening}>
-          {Reader && memory ? <Reader library={memory.temporary ? undefined : library} onReady={setReady} history={history} memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
+          {workspace?.macText?.enabled && memory ? <MacReader key={input.revision} workspace={workspace}
+            input={{ id: memory.id, revision: input.revision, text: input.text }} onReady={setReady}
+            title={title + (machine ? " · read only" : dirty(doc) && !changed ? " · Unsaved draft" : "")}
+            prefs={preferences[0]} leave={() => workspace.macText?.set(false)} />
+          : Reader && memory ? <Reader library={memory.temporary ? undefined : library} onReady={setReady} history={history} memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
             title={title} detail={machine ? "on " + machine + " · read only" : dirty(doc) && !changed ? "Unsaved draft" : undefined}
             preferences={preferences} destination={target} workspace={workspace} onClose={workspace ? undefined : close} onLink={onLink} loadImage={clipboard ? undefined : loadImage} /> : opening}
         </Suspense>

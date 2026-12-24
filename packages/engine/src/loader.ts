@@ -1,7 +1,17 @@
 import { expandRow, type ParsedRow } from "./table";
-import { expandBlock, unpackBlocks, type ParsedBlock } from "./prose";
+import { expandBlock, prosePreview, unpackBlocks, type ParsedBlock } from "./prose";
 import type { Root, TableRow } from "mdast";
 import { assemble, compactParagraph, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
+
+/** A bounded, provisional first screen. Never use it for navigation or selection. */
+export function previewDocument(source: ScorroInput): ScorroDocument | undefined {
+  if (source.text.length <= 32768) return;
+  const input = snapshot(source);
+  const root = prosePreview(input.text);
+  if (!root) return;
+  freezeTree(root);
+  return assemble(input, root, true);
+}
 
 export type ParseRequest = { text: string; preview: boolean; proseVersion?: 1 } | { type: "resume" };
 export type ParseReply =

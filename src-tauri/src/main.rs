@@ -21,6 +21,7 @@ mod hooks;
 mod icons;
 mod integrations;
 mod log;
+mod mac_reader;
 mod menu;
 mod panes;
 mod pi_link;
@@ -429,7 +430,16 @@ fn main() {
     // Relaunch without the original file path or its now-expired CLI handoff receipt.
     let mut restart_env = tauri::Env::default();
     restart_env.args_os.truncate(1);
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_page_load(|webview, event| {
+        if webview.label() == "main" && event.event() == tauri::webview::PageLoadEvent::Started {
+            let _ = webview.with_webview(|view| {
+                mac_reader::apply(view, &[]);
+            });
+        }
+    });
+    let builder = builder
         .manage(restart_env)
         .manage(updates::Updates::default())
         .manage(service::Service::default())
@@ -483,6 +493,7 @@ fn main() {
             preview::response(context.app_handle(), request)
         })
         .invoke_handler(tauri::generate_handler![
+            mac_reader::mac_reader,
             git::git_status,
             git::git_committed,
             git::git_references,

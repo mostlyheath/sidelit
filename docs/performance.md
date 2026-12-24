@@ -1112,3 +1112,18 @@ Immediate opens were too variable to establish a gain. Neither case measured the
 Run `pnpm bench:reading` on an idle machine. It builds the production app and measures three fresh Chromium windows at each of 390 and 1280 pixels wide. The mocked desktop bridge supplies a 64-section Markdown report and a 32-page PDF. [The driver](../browser/reading-session.perf.ts) records median times from queuing the Markdown to the ready article, opening the PDF to a finished first canvas and selectable text, opening Find, searching through the last page to a visible highlight, and returning to the ready Markdown tab. Search includes the 180 ms typing delay. The frame metric is the median of the longest gaps sampled in those steps. Each step must finish within ten seconds. Editor mounts on return, document writes and page errors fail the run.
 
 The benchmark workflow adds `test-results/reading-session.md` to its summary. These numbers exclude disk, native window creation and network latency. Use the [PDF benchmark](../bench/pdf/README.md) for sustained page turns, memory and pixel fidelity.
+
+### Mac Text View in the packaged application
+
+Run `python3 bench/engines/mac-integrated.py 20` with the isolated background `SIDELIT_TEST_BINARY` described in [development](development.md#desktop-smoke-tests). Two small visits include the opt-in. Each generated large path opens twice and closes to Home after a distant Find. Recovery stays enabled. The driver verifies unchanged files and background operation. [Raw sessions](../bench/engines/results/integrated) below are chronological. Replay each with `python3 bench/engines/mac-integrated.py --summary FILE`.
+
+| Physical M2 Pro, generated report | Visits | Family peak MiB | First ms | Ready ms | Find ms |
+|---|---:|---:|---:|---:|---:|
+| Initial string bridge | 20 | 636.6 | 55/69 | 166.5/181 | 33/50 |
+| Binary bridge, compact runs, early preview | 20 | 468.9 | 43/57 | 156/164 | 34/49 |
+| Same | 40 | 501.5 | 47/60 | 147.5/164 | 33/48 |
+| Repeat | 40 | 530.0 | 44/59 | 146/161 | 33/51 |
+| Also reuse cleared TextKit view | 40 | 539.2 | 42.5/57 | 151.5/166 | 33/48 |
+| Repeat | 40 | 476.5 | 44.5/66 | 149/166 | 33/49 |
+
+Times are median/worst. First and ready measure driver start through a web frame seeing acknowledgement of the first and final native text installs. Positioning and compositor paint can finish later. Find measures input through a frame observing successful Foundation search, selection and a nonempty intersecting TextKit character rectangle. This workload omits the WKWebView scrolling sequence. It measures a different renderer and search API. Peak sums simultaneous app, WebContent, GPU and Networking physical footprints with maximum sample gaps of 92–95 ms. The 40-visit peak and worst first screen still miss budget. Keep per-session teardown because reusing the view did not reliably lower the peak.

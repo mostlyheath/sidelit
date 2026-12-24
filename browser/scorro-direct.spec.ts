@@ -504,3 +504,37 @@ test.describe("read-only and directed arrivals", () => {
     expect(await mock.documentWrites()).toEqual([]);
   });
 });
+
+test.describe("Mac Text View", () => {
+  test.use({ config, editorFirst: false });
+  test("uses the tab snapshot, dismisses for overlays, replaces and releases on return", async ({ page, mock }) => {
+    test.skip((process.env.TAURI_ENV_PLATFORM ?? "darwin") !== "darwin");
+    const requests = async () => (await mock.calls("mac_reader")).map(c => JSON.parse(c.args.payload as string));
+    await mock.queue([arrival]);
+    await ready(page);
+    await choose(page, "Mac Text View");
+    await expect(page.locator(".mac-text")).toHaveAttribute("data-state", "ready");
+    await expect(page.locator(".mac-pane")).toHaveCount(1);
+    await expect(page.locator(".scorro-page")).toHaveCount(0);
+    await expect.poll(async () => (await requests()).at(-1)?.op).toBe("place");
+    const first = (await requests()).find(r => r.op === "show" && r.complete);
+    expect(first.text).toContain("The first paragraph");
+    await mock.emit("menu-action", "settings");
+    await expect.poll(async () => (await requests()).at(-1)?.op).toBe("hide");
+    await page.keyboard.press("Escape");
+    await expect.poll(async () => (await requests()).at(-1)?.op).toBe("place");
+    await mock.emit("menu-action", "find");
+    await page.getByRole("search").getByRole("textbox").fill("first");
+    await expect.poll(async () => (await requests()).some(r => r.op === "find" && r.query === "first")).toBe(true);
+    await mock.queue([{ ...arrival, path: IDEAS, chosen: true }]);
+    await expect.poll(async () => (await requests()).some(r => r.op === "close" && r.session === first.session)).toBe(true);
+    await expect(page.locator(".mac-text")).toHaveAttribute("data-state", "ready");
+    const second = (await requests()).filter(r => r.op === "show" && r.complete).at(-1);
+    expect(second.session).not.toBe(first.session);
+    await page.getByRole("button", { name: "Full Reader", exact: true }).click();
+    await expect(page.locator(".scorro-page")).toHaveCount(1);
+    await expect.poll(async () => (await requests()).at(-1)?.op).toBe("close");
+    expect(await mock.documentWrites()).toEqual([]);
+    expect(await mock.disk(PLAN)).toBe(PLAN_TEXT);
+  });
+});

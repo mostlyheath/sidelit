@@ -186,3 +186,8 @@
     overflow-clip-margin: 1em;
   }
 }
+
+.mac-text .mac-pane { flex: 1; width: 100%; min-height: 0; align-self: center; }
+.mac-text .mac-title { flex: 1; min-width: 0; text-align: center; color: var(--sc-mute); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mac-text .mac-notice { align-self: center; padding: 8px; color: var(--sc-mute); }
+.mac-text .mac-find { position: static; display: flex; align-items: center; width: 100%; max-width: none; padding: 0 12px; border-bottom: 1px solid var(--sc-line); }

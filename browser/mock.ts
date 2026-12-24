@@ -417,6 +417,7 @@ export function installMock(cfg: MockConfig) {
       return agentSetup();
     },
     use_default_agent_folder: () => { agentFolder = { path: "~/.pi/agent", from: "default", missing: null }; return agentSetup(); },
+    mac_reader: () => 1,
     ready: () => { const out = pending; pending = []; return out; },
     // As updates.rs: the choice is Rust's own saved file (absent means Stable), a newer Sidelit's is left alone, and
     // the check takes the channel's word only, never a feed.
@@ -1015,6 +1016,7 @@ export function installMock(cfg: MockConfig) {
     unregisterCallback(id: number) { callbacks.delete(id); },
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
     async invoke(cmd: string, args: Record<string, unknown> = {}) {
+      if (cmd === "mac_reader" && args instanceof Uint8Array) args = { payload: new TextDecoder().decode(args) };
       const call: Call = { cmd, args: JSON.parse(JSON.stringify(args)) };
       state.calls.push(call);
       const gate = gates.get(cmd);

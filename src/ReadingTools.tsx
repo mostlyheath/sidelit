@@ -12,6 +12,7 @@ interface ReaderAction {
 
 export interface DocumentActions {
   pdf?: boolean;
+  macText?: { enabled: boolean; set: (enabled: boolean) => void };
   pdfActions?: ReaderAction[];
   readWhy?: string;
   editor?: boolean;
@@ -105,6 +106,9 @@ export function ReadingTools({ workspace, actions = workspace.pdfActions, onOpen
           onClick={() => run(action.run)}>{action.icon}{action.label}</button>)}
         <hr />
       </>}
+      {workspace.macText && <button onClick={() => run(() => workspace.macText?.set(!workspace.macText.enabled))}>
+        <Icon type="file" />{workspace.macText.enabled ? "Full Reader" : "Mac Text View"}
+      </button>}
       {!workspace.pdf && <>
         {workspace.editor && <button disabled={!!workspace.readWhy} title={workspace.readWhy} onClick={() => run("mode-read")}><Icon type="file" />Read</button>}
         <button disabled={!!workspace.editWhy} title={workspace.editWhy} onClick={() => run("mode-edit")}><Icon type="edit" />Edit</button>
