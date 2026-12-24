@@ -120,7 +120,11 @@ pub fn refresh(host: &Host, request: &Map<String, Value>) -> Option<Value> {
     if snapshot.text.len() > TEXT_MAX || snapshot.text.contains('\0') {
         return None;
     }
-    if request.get("ifHash").and_then(Value::as_str) == Some(snapshot.hash.as_str()) {
+    let same = request.get("ifHash").and_then(Value::as_str) == Some(snapshot.hash.as_str());
+    if request.get("checkOnly") == Some(&Value::Bool(true)) {
+        return Some(json!({"v":VERSION,"instance":id,"path":path,"changed":!same}));
+    }
+    if same {
         Some(json!({"v":VERSION,"instance":id,"path":path,"unchanged":true}))
     } else {
         Some(json!({"v":VERSION,"instance":id,"path":path,"snapshot":snapshot}))
@@ -142,6 +146,7 @@ fn session(path: &str) -> Option<Vec<u8>> {
     }
     let (previous, hash) = match (state.get("instance"), state.get("hash")) {
         (None, None) => (None, None),
+        (Some(id), None) if state.get("path")?.as_str()? == path => (Some(id.as_str()?), None),
         (Some(id), Some(hash)) if state.get("path")?.as_str()? == path => {
             let hash = hash.as_str()?;
             if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -151,12 +156,19 @@ fn session(path: &str) -> Option<Vec<u8>> {
         }
         _ => return None,
     };
-    let mut instance = None;
-    let result = sidelit_client::read_text(path, hash, |_, mut fields| {
+    // A metadata check never advances the reader's accepted revision.
+    let check = state.get("checkOnly") == Some(&Value::Bool(true));
+    if check && hash.is_none() {
+        return None;
+    }
+    let exchange = |mut fields: Map<String, Value>| {
         fields.insert("v".into(), json!(VERSION));
         fields.insert("op".into(), json!("refreshSnapshot"));
         if let Some(id) = previous {
             fields.insert("instance".into(), json!(id));
+        }
+        if check {
+            fields.insert("checkOnly".into(), Value::Bool(true));
         }
         let socket = local::connect(&Value::Object(fields)).map_err(|_| ())?;
         socket
@@ -178,8 +190,22 @@ fn session(path: &str) -> Option<Vec<u8>> {
         {
             return Err(());
         }
-        instance = Some(id.to_owned());
-        Ok(reply)
+        Ok((id.to_owned(), reply))
+    };
+    if check {
+        let (id, reply) = exchange(Map::from_iter([
+            ("path".into(), json!(path)),
+            ("ifHash".into(), json!(hash?)),
+        ]))
+        .ok()?;
+        let changed = reply.get("changed")?.as_bool()?;
+        return serde_json::to_vec(&json!({"v":VERSION,"instance":id,"changed":changed})).ok();
+    }
+    let mut instance = None;
+    let result = sidelit_client::read_text(path, hash, |_, fields| {
+        let (id, reply) = exchange(fields)?;
+        instance = Some(id);
+        Ok::<_, ()>(reply)
     })
     .ok()?;
     let id = instance?;

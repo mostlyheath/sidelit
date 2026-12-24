@@ -31,13 +31,23 @@ class TextSession:
         self.path = path
         self.state = {"v": 1}
 
-    def read(self):
+    def _request(self, state):
         result = subprocess.run(["sidelit-host", "snapshot", "--session", "--", str(self.path)],
-                                input=json.dumps(self.state, ensure_ascii=False).encode(),
+                                input=json.dumps(state, ensure_ascii=False).encode(),
                                 capture_output=True, check=True, timeout=12)
         reply = json.loads(result.stdout)
         if not isinstance(reply, dict) or reply.get("v") != 1:
             raise ValueError()
+        return reply
+
+    def changed(self):
+        reply = self._request({**self.state, "checkOnly": True})
+        if reply.get("instance") != self.state["instance"] or type(reply.get("changed")) is not bool:
+            raise ValueError()
+        return reply["changed"]
+
+    def read(self):
+        reply = self._request(self.state)
         instance, revision = reply.get("instance"), reply.get("hash")
         if (not isinstance(instance, str) or not re.fullmatch(r"[A-Za-z0-9+/]{32}", instance)
                 or not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{64}", revision)
@@ -52,6 +62,34 @@ class TextSession:
             raise ValueError()
         self.state = {"v": 1, "path": str(self.path), "instance": instance, "hash": revision}
         return text.removeprefix("\ufeff")
+
+
+class Documents:
+    """A bounded launcher-selected set. Requests contain indices, never file paths."""
+    def __init__(self, paths):
+        if not 1 <= len(paths) <= 16 or len(set(paths)) != len(paths):
+            raise ValueError()
+        self.files = [TextSession(path) for path in paths]
+        self.index = 0
+
+    @property
+    def client(self):
+        return self.files[self.index]
+
+    def select(self, index):
+        if type(index) is not int or not 0 <= index < len(self.files):
+            raise ValueError()
+        if index == self.index:
+            return self.client.read()
+        # Revisit by reading fresh bytes. Keep no second document in the adapter.
+        candidate = TextSession(self.files[index].path)
+        candidate.state.update(instance=self.client.state["instance"], path=str(candidate.path))
+        text = candidate.read()
+        if text is None:
+            raise ValueError()
+        self.files[index] = candidate
+        self.index = index
+        return text
 
 
 def bb_snapshot(path, thread):

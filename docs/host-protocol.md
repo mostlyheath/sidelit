@@ -415,9 +415,9 @@ The command sends `{"v":1,"op":"snapshot","path":"/reports/a.md"}`. The host val
 
 ### Conditional embedded Markdown
 
-`sidelit-host snapshot --session -- ABSOLUTE_PATH` accepts one private v1 JSON object on stdin and writes one JSON reply to a pipe. Start with `{"v":1}`. The reply contains v, instance, hash and text. For another read, supply v, the same absolute path in path, instance and hash. A matching revision returns unchanged set to true instead of text. Keep this state in the trusted adapter.
+`sidelit-host snapshot --session -- ABSOLUTE_PATH` accepts one private v1 JSON object on stdin and writes one JSON reply to a pipe. Start with `{"v":1}`. The reply contains v, instance, hash and text. For another read, supply v, the same absolute path in path, instance and hash. A matching revision returns unchanged set to true instead of text. Keep this state in the trusted adapter. With a prior hash, add `checkOnly: true` to get v, instance and a changed boolean without advancing the accepted hash. When switching documents, pass the original instance and the newly selected path without a hash. This fetches the full text even on a return visit.
 
-The private socket op `refreshSnapshot` carries path and optionally instance and ifHash. The host rejects a different instance before opening a file. Each call checks direct canonical identity, the held root and the 4 MiB Markdown limit. The SDK checks the text hash. This operation uses the ordinary five-second command deadline. A missing or older host fails closed. No watch, network credential, or desktop client registration is involved.
+The private socket op `refreshSnapshot` carries path and optionally instance, ifHash and checkOnly. The host rejects a different instance before opening a file. Each call checks direct canonical identity, the held root and the 4 MiB Markdown limit. The SDK checks the text hash. This operation uses the ordinary five-second command deadline. A missing or older host fails closed. No watch, network credential, or desktop client registration is involved.
 
 ## The command on the machine
 

@@ -44,7 +44,10 @@ if __name__ == "__main__":
     parser.add_argument("--via", choices=["native", "sidelit"], default="native")
     parser.add_argument("--delivery", choices=["auto", "snapshot", "ranges"], default="auto")
     parser.add_argument("file", type=Path)
+    parser.add_argument("more", nargs="*", type=Path, help="Additional Markdown files for this session")
     args = parser.parse_args()
+    if args.more and not args.session:
+        parser.error("Additional documents require --session.")
     hosts = [name for name, key in [("bb", "BB_THREAD_ID"), ("tern", "TERN_PANE"), ("rex", "REX_BLOCK")]
              if os.environ.get(key)]
     if not args.host and len(hosts) != 1:
@@ -55,7 +58,7 @@ if __name__ == "__main__":
             if host != "tern" or args.via != "sidelit" or args.file.suffix.lower() not in {".md", ".markdown"}:
                 parser.error("--session requires --host tern --via sidelit and a Markdown document.")
             cmd = command(host, args.file.absolute(), os.environ, args.via, args.delivery)
-            os.execv(cmd[0], [*cmd, "--session"])
+            os.execv(cmd[0], [*cmd, "--session", *(str(file.absolute()) for file in args.more)])
         if args.delivery != "auto" and (host != "tern" or args.file.suffix.lower() != ".pdf"):
             parser.error("--delivery applies to Tern PDFs only.")
         if host == "bb" and args.via == "sidelit" and os.environ.get("BB_THREAD_ID"):

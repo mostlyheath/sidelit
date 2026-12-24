@@ -72,6 +72,39 @@ class Bridge(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bridge["TextSession"](root / "report.pdf")
 
+    def test_session_scopes_checks_and_revisits_to_the_selected_host(self):
+        with isolated() as root:
+            a, b = root / "one.md", root / "two.md"
+            a.write_text("one")
+            docs = bridge["Documents"]([a, b])
+            self.assertEqual(docs.select(0), "one")
+            for target in (-1, True, 2, "1"):
+                with self.assertRaises(ValueError):
+                    docs.select(target)
+            with self.assertRaises(subprocess.CalledProcessError):
+                docs.select(1)
+            self.assertEqual(docs.index, 0)
+            b.write_text("two")
+            self.assertEqual(docs.select(1), "two")
+            a.write_text("updated one")
+            self.assertFalse(docs.client.changed())
+            b.write_text("updated two")
+            self.assertTrue(docs.client.changed())
+            self.assertTrue(docs.client.changed())
+            self.assertEqual(docs.select(1), "updated two")
+            self.assertFalse(docs.client.changed())
+            self.assertEqual(docs.select(0), "updated one")
+            with isolated() as second:
+                replacement = second / "two.md"
+                replacement.write_text("replacement")
+                docs.files[1] = bridge["TextSession"](replacement)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    docs.select(1)
+                self.assertEqual(docs.index, 0)
+            for paths in ([], [a, a], [root / f"{n}.md" for n in range(17)], [a, root / "b.pdf"]):
+                with self.assertRaises(ValueError):
+                    bridge["Documents"](paths)
+
     @unittest.skipUnless((HERE.parent / "tern-scorro/generated/reader.html").exists(), "Build Tern assets first")
     def test_session_keys_rotate_and_denial_ends_refresh(self):
         from urllib.request import urlopen, Request

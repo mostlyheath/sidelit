@@ -118,13 +118,13 @@ This mode requires the updated `sidelit-host` on PATH and a running host serving
 
 In bb, open an ordinary saved Markdown file with Scorro and choose **Refresh document**. The signed-in plugin checks the original host ID, root and path before and after its read. The sandbox can request another copy of that document only. Private tmpfs handoffs through `--via sidelit` stay one-shot.
 
-In a connected Tern pane with the matching host and launcher, opt in for a single .md or .markdown file.
+In a connected Tern pane with the matching host and launcher, choose one to 16 distinct .md or .markdown files from that machine.
 
 ```sh
-scorro --host tern --via sidelit --session "reports/Review.md"
+scorro --host tern --via sidelit --session "reports/Review.md" "reports/Appendix.md"
 ```
 
-The foreground launcher releases browser control once the page is ready and keeps refresh available for up to ten minutes. Keep that command alive. Closing the page requests early shutdown. Stopping the launcher ends access. You can keep reading the last copy. Each refresh asks the original Sidelit Host to check the file again. Only changed text crosses the forwarded connection.
+The foreground launcher releases browser control once the page is ready and keeps refresh available for up to ten minutes. Keep that command alive. Closing the page requests early shutdown. Stopping the launcher ends access. You can keep reading the last copy. Use the document picker to switch. The launcher shares numbered filenames and reads each selection from the same host, including on a return visit. While the page is visible, the host reads and hashes the active file every five seconds. Only a change flag crosses the connection during these checks. **Update available** leaves your paragraph in place until you choose **Refresh document**. A switch fetches the selected text again. A denied selection or lost host ends the session and leaves the last accepted document visible.
 
 ```mermaid
 sequenceDiagram

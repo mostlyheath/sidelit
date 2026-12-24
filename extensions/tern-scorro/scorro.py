@@ -20,7 +20,7 @@ sys.path.insert(0, str(ASSETS))
 from markdown import read_markdown, read_pdf
 
 sys.path.insert(0, str(ASSETS.parents[1] / "scorro"))
-from bridge import TextSession, snapshot as fetch
+from bridge import Documents, snapshot as fetch
 
 
 CHUNK = 64 * 1024
@@ -76,10 +76,10 @@ class Ranges:
         return start, end
 
 
-class Refresh:
+class Refresh(Documents):
     """One foreground Tern session. Every successful response rotates the request key."""
-    def __init__(self, path):
-        self.client = TextSession(path)
+    def __init__(self, path, more=()):
+        super().__init__([path, *more])
         self.proof = secrets.token_hex(24)
         self.key = secrets.token_hex(24)
         self.closed = threading.Event()
@@ -93,7 +93,8 @@ def prepare(path, via_host=False, delivery="auto", session=None):
     if session:
         if not via_host or session.client.path != path or pdf:
             raise ValueError()
-        snapshot.update(version=2, channel="tern", proof=session.proof, key=session.key, text=session.client.read())
+        snapshot.update(version=3, channel="tern", proof=session.proof, key=session.key,
+                        titles=[file.path.name for file in session.files], text=session.client.read())
     elif pdf:
         data = fetch(path) if via_host else read_pdf(path)
         snapshot.update(size=len(data))
@@ -167,13 +168,18 @@ def handoff(path, via_host=False, delivery="auto", session=None):
             super().setup()
 
         def do_POST(self):
+            action = self.headers.get("X-Scorro", "")
+            match = re.fullmatch(r"select-(0|[1-9][0-9]?)", action)
             with lock:
-                if (not session or resources or stopped.is_set() or not session.key
-                        or self.path != "/" + session.key
-                        or self.headers.get("X-Scorro") not in ("refresh", "close")):
-                    self.send_error(404)
-                    return
-                session.key = None
+                allowed = (session and not resources and not stopped.is_set() and session.key
+                           and self.path == "/" + session.key
+                           and (action in ("refresh", "close", "check")
+                                or (match and int(match[1]) < len(session.files))))
+                if allowed:
+                    session.key = None
+            if not allowed:
+                self.send_error(404)
+                return
             if self.headers["X-Scorro"] == "close":
                 self.send_response(204)
                 self.end_headers()
@@ -181,7 +187,10 @@ def handoff(path, via_host=False, delivery="auto", session=None):
                 session.closed.set()
                 return
             try:
-                text = session.client.read()
+                if action == "check":
+                    payload = {"changed": session.client.changed()}
+                else:
+                    payload = {"text": session.select(int(match[1]) if match else session.index)}
             except (ValueError, OSError, subprocess.SubprocessError):
                 self.send_error(410)
                 stopped.set()
@@ -191,7 +200,8 @@ def handoff(path, via_host=False, delivery="auto", session=None):
                 if stopped.is_set():
                     return
                 session.key = secrets.token_hex(24)
-                result = {"version": 1, "key": session.key, "proof": session.proof, "text": text}
+                result = {"version": 1, "key": session.key, "proof": session.proof,
+                          "index": session.index, **payload}
             body = json.dumps(result, ensure_ascii=False).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -268,10 +278,12 @@ def browser(**operation):
     return json.loads(result.stdout)["ok"]
 
 
-def show(path, owner, via_host=False, delivery="auto", refresh=False):
+def show(path, owner, via_host=False, delivery="auto", refresh=False, more=()):
     if owner <= 0:
         raise ValueError("Missing pane")
-    session = Refresh(path) if refresh else None
+    if more and not refresh:
+        raise ValueError()
+    session = Refresh(path, more) if refresh else None
     with handoff(path, via_host, delivery, session) as url:
         block = browser(op="open", owner=owner, how="beside", url=url)["block"]
         try:
@@ -305,7 +317,8 @@ if __name__ == "__main__":
         parser.add_argument("--session", action="store_true")
         parser.add_argument("--sidelit", action="store_true")
         parser.add_argument("--delivery", choices=["auto", "snapshot", "ranges"], default="auto")
-        args = parser.parse_args()
-        show(args.path, int(os.environ["TERN_PANE"]), args.sidelit, args.delivery, args.session)
+        parser.add_argument("more", nargs="*", type=Path)
+        args = parser.parse_intermixed_args()
+        show(args.path, int(os.environ["TERN_PANE"]), args.sidelit, args.delivery, args.session, args.more)
     except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
         sys.exit("Check Tern's browser connection and choose saved Markdown up to 4 MiB or PDF up to 64 MiB.")

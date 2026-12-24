@@ -38,13 +38,16 @@ async function check(engine) {
     const requests = [];
     page.on("pageerror", error => console.error(error.message.slice(0, 130)));
     page.on("console", msg => { if (msg.type() === "error") console.error(msg.text().slice(0, 170)); });
-    let permit, ranges;
+    let permit, ranges, sessionOrigin;
     await page.route(/^https?:/, async route => {
       if (route.request().url() === permit) {
         permit = undefined;
         return route.continue();
       }
       const req = route.request();
+      if (sessionOrigin && new URL(req.url()).origin === sessionOrigin && req.method() === "POST" &&
+          /^\/[0-9a-f]{48}$/.test(new URL(req.url()).pathname) &&
+          /^(check|refresh|select-[01]|close)$/.test(req.headers()["x-scorro"])) return route.continue();
       if (ranges && new URL(req.url()).origin === ranges.origin && req.resourceType() === "fetch" &&
           /^\/[0-9a-f]{48}$/.test(new URL(req.url()).pathname)) {
         const match = /^bytes=(\d+)-(\d+)$/.exec(req.headers().range);
@@ -241,6 +244,47 @@ with api["handoff"](Path(sys.argv[1]), delivery=sys.argv[2]) as url:
         ranges = undefined;
       }
       if (test) await test(page);
+    }
+    const session = spawn("python3", ["-I", "-c", `import runpy,sys
+helper = runpy.run_path("extensions/scorro/test_bridge.py")
+api = runpy.run_path("extensions/tern-scorro/scorro.py")
+if not helper["BINARY"].exists():
+    print("skip", flush=True)
+    sys.exit()
+with helper["isolated"]() as root:
+    a, b = root / "one.md", root / "two.md"
+    a.write_text("# First")
+    b.write_text("# Second")
+    with api["handoff"](a, True, session=api["Refresh"](a, [b])) as url:
+        print(url, flush=True)
+        for line in sys.stdin:
+            a.write_text("# Revised first")
+            b.write_text("# Revised second")`], { stdio: ["pipe", "pipe", "inherit"] });
+    const finished = once(session, "exit");
+    try {
+      const url = await Promise.race([once(session.stdout, "data").then(([data]) => data.toString().trim()),
+        finished.then(() => { throw Error("Session setup failed"); })]);
+      if (url === "skip") console.warn("Build sidelit-host to test Markdown sessions");
+      else {
+        sessionOrigin = new URL(url).origin;
+        permit = url;
+        await page.goto(url);
+        const choose = page.getByRole("combobox", { name: "Session document" });
+        const heading = name => page.getByRole("heading", { name, exact: true }).first();
+        await expect(heading("First")).toBeVisible();
+        await choose.selectOption("1");
+        await expect(heading("Second")).toBeVisible();
+        session.stdin.write("edit\n");
+        await expect(page.getByText("Update available", { exact: true }).first()).toBeAttached({ timeout: 14000 });
+        await expect(heading("Second")).toBeVisible();
+        await page.getByRole("button", { name: "Refresh document" }).click();
+        await expect(heading("Revised second")).toBeVisible();
+        await choose.selectOption("0");
+        await expect(heading("Revised first")).toBeVisible();
+      }
+    } finally {
+      session.stdin.end();
+      expect((await finished)[0]).toBe(0);
     }
     expect(requests).toEqual([]);
     console.log(engine.name(), "embedded reader passed");
