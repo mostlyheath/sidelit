@@ -236,7 +236,7 @@ pnpm test:browser --headed              # watch it; needs a display
 
 The config starts its own Vite server on `127.0.0.1:5187` and builds the preview runtime first. One spec covers each flow: open, read, request, changes, save, conflict.
 
-`browser/mock.ts` is the backend. It installs `window.__TAURI_INTERNALS__` before the app loads, keeps a fake disk, records every command with its arguments and result, can hold a command's reply until the test releases it, and emits watcher events. Its save follows `files::save`: it refuses a stale baseline hash and skips the write when the text is unchanged. `browser/fixtures.ts` starts the app on it for each test and fails a test that threw in the page or invoked a command the mock does not handle. `browser/drift.spec.ts` fails when `src/api.ts` gains a command that has neither a handler nor a reason in `NOT_MOCKED`.
+`browser/mock.ts` is the backend. It installs `window.__TAURI_INTERNALS__` before the app loads, keeps a fake disk, records every command with its arguments and result, can hold a command's reply until the test releases it, and emits watcher events. Its save follows `files::save`: it refuses a stale baseline hash and skips the write when the text is unchanged. `browser/fixtures.ts` starts the app on it for each test and fails a test that threw in the page or invoked a command the mock does not handle. `browser/drift.spec.ts` scans TypeScript and TSX under `src/` for literal `invoke` commands. It fails when a command has neither a handler nor a reason in `NOT_MOCKED`, or when a mock entry goes stale.
 
 Nothing in `src/` or `src-tauri/` knows about the suite. Select by role and accessible name, and by existing class names where there is none.
 
