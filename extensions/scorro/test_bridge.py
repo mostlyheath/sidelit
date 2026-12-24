@@ -39,6 +39,79 @@ def isolated():
 
 @unittest.skipUnless(BINARY.exists(), "Build sidelit-host first")
 class Bridge(unittest.TestCase):
+    def test_refresh_pins_instance_path_and_revision_across_two_hosts(self):
+        with isolated() as root:
+            doc = root / "same.md"
+            doc.write_text("one")
+            first = bridge["TextSession"](doc)
+            self.assertEqual(first.read(), "one")
+            self.assertIsNone(first.read())
+            previous = dict(first.state)
+            other = root / "other.md"
+            other.write_text("one")
+            changed = bridge["TextSession"](other)
+            changed.state = previous
+            with self.assertRaises(subprocess.CalledProcessError):
+                changed.read()
+            with isolated() as second:
+                file = second / "same.md"
+                file.write_text("two")
+                reader = bridge["TextSession"](file)
+                self.assertEqual(reader.read(), "two")
+                # Same target and hash but a different running host.
+                reader.state["instance"] = previous["instance"]
+                with self.assertRaises(subprocess.CalledProcessError):
+                    reader.read()
+            doc.write_text("new 🙂")
+            self.assertEqual(first.read(), "new 🙂")
+            doc.unlink()
+            doc.symlink_to(other)
+            with self.assertRaises(subprocess.CalledProcessError):
+                first.read()
+            self.assertEqual(first.state["path"], str(doc))
+            with self.assertRaises(ValueError):
+                bridge["TextSession"](root / "report.pdf")
+
+    @unittest.skipUnless((HERE.parent / "tern-scorro/generated/reader.html").exists(), "Build Tern assets first")
+    def test_session_keys_rotate_and_denial_ends_refresh(self):
+        from urllib.request import urlopen, Request
+        from urllib.error import HTTPError
+        tern = runpy.run_path(str(HERE.parent / "tern-scorro/scorro.py"))
+        with isolated() as root:
+            doc = root / "review.md"
+            doc.write_text("first")
+            session = tern["Refresh"](doc)
+            with tern["handoff"](doc, True, session=session) as url:
+                origin = url.rsplit("/", 1)[0]
+                def request(key):
+                    return Request(origin + "/" + key, method="POST", headers={"X-Scorro": "refresh"})
+
+                def denied(req, code):
+                    with self.assertRaises(HTTPError) as error:
+                        urlopen(req, timeout=3)
+                    self.assertEqual(error.exception.code, code)
+                    error.exception.close()
+
+                old = request(session.key)
+                denied(old, 404)
+                with urlopen(url, timeout=3) as response:
+                    page = gzip.decompress(response.read())
+                    for private in [str(doc), session.client.state["instance"], session.client.state["hash"]]:
+                        self.assertNotIn(private.encode(), page)
+                denied(url, 404)
+                denied(old.full_url, 404)
+                with urlopen(old, timeout=3) as response:
+                    self.assertIsNone(json.load(response)["text"])
+                denied(old, 404)
+                doc.write_text("second")
+                with urlopen(request(session.key), timeout=3) as response:
+                    reply = json.load(response)
+                    self.assertEqual(reply["text"], "second")
+                    self.assertEqual(reply["proof"], session.proof)
+                doc.unlink()
+                denied(request(reply["key"]), 410)
+                self.assertTrue(session.closed.wait(1))
+
     def test_bridge_does_not_retry_denied_paths(self):
         with isolated() as root:
             outside = root.parent / "outside.md"

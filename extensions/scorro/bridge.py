@@ -1,5 +1,7 @@
 """Read through the installed Rust client and the existing same-user Sidelit Host."""
 import ctypes
+import json
+import re
 import os
 import select
 from pathlib import Path
@@ -19,6 +21,37 @@ def snapshot(path: Path):
     if len(data) > limit or (pdf and not data.startswith(b"%PDF-")) or (not pdf and b"\0" in data):
         raise ValueError()
     return data
+
+
+class TextSession:
+    """The adapter holds one fixed target and a host-issued conditional read state."""
+    def __init__(self, path):
+        if not path.is_absolute() or ".." in path.parts or path.suffix.lower() not in {".md", ".markdown"}:
+            raise ValueError()
+        self.path = path
+        self.state = {"v": 1}
+
+    def read(self):
+        result = subprocess.run(["sidelit-host", "snapshot", "--session", "--", str(self.path)],
+                                input=json.dumps(self.state, ensure_ascii=False).encode(),
+                                capture_output=True, check=True, timeout=12)
+        reply = json.loads(result.stdout)
+        if not isinstance(reply, dict) or reply.get("v") != 1:
+            raise ValueError()
+        instance, revision = reply.get("instance"), reply.get("hash")
+        if (not isinstance(instance, str) or not re.fullmatch(r"[A-Za-z0-9+/]{32}", instance)
+                or not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{64}", revision)
+                or instance != self.state.get("instance", instance)):
+            raise ValueError()
+        if reply.get("unchanged") is True:
+            if revision != self.state.get("hash") or "text" in reply:
+                raise ValueError()
+            return None
+        text = reply.get("text")
+        if not isinstance(text, str) or "\0" in text or len(text.encode()) > 4194304:
+            raise ValueError()
+        self.state = {"v": 1, "path": str(self.path), "instance": instance, "hash": revision}
+        return text.removeprefix("\ufeff")
 
 
 def bb_snapshot(path, thread):

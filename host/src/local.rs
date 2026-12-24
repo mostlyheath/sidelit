@@ -483,6 +483,11 @@ fn request(host: &Host, stream: &UnixStream) -> Handled {
     if message.get("v") != Some(&json!(VERSION)) {
         return failed("bad_request");
     }
+    if message.get("op") == Some(&json!("refreshSnapshot")) {
+        return crate::snapshot::refresh(host, &message)
+            .map(Handled::Answer)
+            .unwrap_or_else(|| failed("denied"));
+    }
     if message.get("op") == Some(&json!("snapshot")) {
         return match message.get("path").and_then(Value::as_str) {
             Some(path) => Handled::Snapshot(path.to_owned()),

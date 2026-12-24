@@ -85,6 +85,29 @@ async function check(engine) {
     const frame = page.frameLocator("iframe");
     await expect(page.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
     await exercise(frame);
+    const refresh = frame.getByRole("button", { name: "Refresh document" });
+    await frame.locator(".scorro-page").evaluate(el => { window.firstPage = el; });
+    await refresh.click();
+    await expect(frame.getByText("Up to date", { exact: true })).toHaveCount(1);
+    expect(await frame.locator(".scorro-page").evaluate(el => window.firstPage === el)).toBe(true);
+    await page.evaluate(() => {
+      window.sdk.files.read = async () => ({ content: "# New version", contentEncoding: "utf8", sizeBytes: 13 });
+    });
+    await refresh.click();
+    await expect(frame.locator(".scorro-page")).toContainText("New version");
+    expect(await frame.locator(".scorro-page").evaluate(() => !!window.firstPage)).toBe(true);
+    await page.evaluate(() => {
+      window.sdk.files.read = async () => {
+        window.sdk.environments.get = async () => ({ path: "/workspace", hostId: "other" });
+        return { content: "# Wrong host", contentEncoding: "utf8", sizeBytes: 12 };
+      };
+    });
+    await refresh.click();
+    await expect(frame.getByRole("button", { name: /Refresh unavailable/ })).toBeDisabled();
+    await expect(frame.locator(".scorro-page")).toContainText("New version");
+    await page.evaluate(() => {
+      window.sdk.environments.get = async () => ({ path: "/workspace", hostId: "host" });
+    });
     await page.evaluate(() => window.mount(window.openerComponent, { ...window.props, path: "../escape.md" }));
     await expect(page.getByText("Original preview")).toBeVisible();
     await expect(page.locator("iframe")).toHaveCount(0);

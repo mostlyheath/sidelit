@@ -1023,6 +1023,10 @@ Decided (SID-59, 2026-12-11). The seven promises, [Also promised](#also-promised
 - **Saved files' paths.** The exact paths and folder names of saved files may change; the data moves with them.
 - **What Sidelit does not own.** Rex's terminal API and Claude Code's hook input may change. When Rex reads differently, Sidelit types nothing and says why; when Claude Code's hook input does, the hook does nothing.
 
+## Embedded Markdown handoff
+
+The v1 reader accepts a single snapshot. The v2 reader supports refresh scoped to its original source through either a bb message port or a temporary Tern session. The latter requires the matching [private command](docs/host-protocol.md#conditional-embedded-markdown) on the document machine. No network protocol change is required.
+
 ## Embedded PDF handoff
 
 Build the Tern launcher and its reader assets together. Their private v1 page contains the whole PDF. The v2 page carries the first 64 KiB and adds a random resource key and revision to the title and byte size. The v3 page adds an ordered list of up to 16 aligned offsets and appends the corresponding blocks after the first 64 KiB. The last block can be short. Readers accept all three versions and reject unknown versions. Rebuild older assets before using adaptive delivery. The Sidelit Host wire protocol stays at v1.

@@ -42,8 +42,8 @@ The UI can ask for a document. The trusted adapter still checks every request. C
 | Client | How content arrives today | Next proof |
 | --- | --- | --- |
 | Mac | Sidelit Host over an approved connection. The Rust client tracks the connection, watches and verified snapshots. | Verify packaged Mac behavior across a real network change. |
-| Tern | One-use page with adaptive PDF ranges from a frozen copy. Optional host verification. | Test a trusted bridge and a reusable local reader within Tern's browser restrictions. |
-| bb | bb file API scoped to the selected source. Optional host-verified snapshot on Linux. | Prove a trusted adapter can reach the selected Sidelit Host without exposing credentials or widening file access. |
+| Tern | One-use page, adaptive PDF ranges and optional host-pinned Markdown refresh. | Verify reusable sessions across file opens and change notifications. |
+| bb | bb file API pinned to the selected source with in-place Markdown refresh. Optional one-shot host snapshot on Linux. | Prove a trusted adapter can reach the selected Sidelit Host without exposing credentials or widening file access. |
 | Rex | Local terminal integration for Markdown. | Evaluate the same contract within the terminal's capabilities. |
 | Swift clients | Planned. | Run the same protocol fixtures on a phone or tablet with no Mac app running. |
 
@@ -66,7 +66,7 @@ The [live client selector](host-protocol.md#choosing-a-live-client) distinguishe
 
 ## What has moved
 
-The [Rust client](../client/src/lib.rs) parses remote names, validates text snapshots by taking ownership of their existing buffers and handles conditional reads. Its [PDF module](../client/src/pdf.rs) checks each chunk and pins the original revision for both whole reads and ranges. The [session](../client/src/session.rs) tracks connection identity, supervisor generations and bounded watches. It keeps hashes across a reconnect to the same host, discards watches on replacement and rejects acknowledgements from superseded connections. The [desktop adapter](../src-tauri/src/remote/mod.rs) owns sockets, grants, Tauri commands and user-facing errors. The [embedded command](../host/src/snapshot.rs) reuses the same validators over one same-user socket. The Tern and bb adapters remain one-shot readers, outside the list of live desktop connections. No Swift or TypeScript bindings are required to run these checks.
+The [Rust client](../client/src/lib.rs) parses remote names, validates text snapshots by taking ownership of their existing buffers and handles conditional reads. Its [PDF module](../client/src/pdf.rs) checks each chunk and pins the original revision for both whole reads and ranges. The [session](../client/src/session.rs) tracks connection identity, supervisor generations and bounded watches. It keeps hashes across a reconnect to the same host, discards watches on replacement and rejects acknowledgements from superseded connections. The [desktop adapter](../src-tauri/src/remote/mod.rs) owns sockets, grants, Tauri commands and user-facing errors. The [embedded command](../host/src/snapshot.rs) reuses the same validators over one same-user socket. Tern and bb can reuse a Markdown reader for its original target. Neither registers for desktop handoffs. [Refresh behavior](scorro-remote.md#refresh-a-saved-report) differs by authority. No Swift or TypeScript bindings are required to run these checks.
 
 ```sh
 cargo test --manifest-path client/Cargo.toml --locked

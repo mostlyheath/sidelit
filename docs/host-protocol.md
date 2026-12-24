@@ -413,6 +413,12 @@ The embedded adapter runs `sidelit-host snapshot -- ABSOLUTE_PATH` with a pipe f
 
 The command sends `{"v":1,"op":"snapshot","path":"/reports/a.md"}`. The host validates a direct path beneath its held root and excludes credential locations. It returns the exact path, version and a hashed UTF-8 snapshot for Markdown up to 4 MiB, or a sequence of v1 PDF chunk replies up to 64 MiB total. The host bounds request receipt to five seconds and enforces a separate 20-second socket deadline for the snapshot, including time blocked sending data. A stalled socket also has a five-second I/O timeout. The shared Rust client verifies the complete response before writing original bytes to the pipe. A denied or incomplete transfer exits nonzero. No snapshot is put on the waiting list. Reopen explicitly to fetch a revision.
 
+### Conditional embedded Markdown
+
+`sidelit-host snapshot --session -- ABSOLUTE_PATH` accepts one private v1 JSON object on stdin and writes one JSON reply to a pipe. Start with `{"v":1}`. The reply contains v, instance, hash and text. For another read, supply v, the same absolute path in path, instance and hash. A matching revision returns unchanged set to true instead of text. Keep this state in the trusted adapter.
+
+The private socket op `refreshSnapshot` carries path and optionally instance and ifHash. The host rejects a different instance before opening a file. Each call checks direct canonical identity, the held root and the 4 MiB Markdown limit. The SDK checks the text hash. This operation uses the ordinary five-second command deadline. A missing or older host fails closed. No watch, network credential, or desktop client registration is involved.
+
 ## The command on the machine
 
 ```sh

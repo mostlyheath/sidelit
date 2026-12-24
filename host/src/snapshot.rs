@@ -89,16 +89,123 @@ fn receive(path: &str) -> Option<Vec<u8>> {
     }
 }
 
-pub fn command(args: &[String]) -> i32 {
-    if let [separator, path] = args {
-        if separator == "--" && !io::stdout().is_terminal() {
-            if let Some(bytes) = receive(path) {
-                return if io::stdout().lock().write_all(&bytes).is_ok() {
-                    0
-                } else {
-                    1
-                };
+// Process-scoped identity for the private command socket. An instance id
+// conveys no access and is unrelated to any network authentication token.
+fn instance() -> Option<&'static str> {
+    static ID: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let mut bytes = [0; 24];
+        getrandom::fill(&mut bytes).ok()?;
+        Some(protocol::base64(&bytes))
+    })
+    .as_deref()
+}
+
+pub fn refresh(host: &Host, request: &Map<String, Value>) -> Option<Value> {
+    let path = request.get("path")?.as_str()?;
+    let id = instance()?;
+    if !allowed(path)
+        || !files::markdown(Path::new(path))
+        || request
+            .get("instance")
+            .is_some_and(|value| value.as_str() != Some(id))
+    {
+        return None;
+    }
+    let canonical = host.root.opened(Path::new(path), false).ok()?;
+    if canonical.to_str()? != path {
+        return None;
+    }
+    let snapshot = host.root.snapshot(&canonical).ok()?;
+    if snapshot.text.len() > TEXT_MAX || snapshot.text.contains('\0') {
+        return None;
+    }
+    if request.get("ifHash").and_then(Value::as_str) == Some(snapshot.hash.as_str()) {
+        Some(json!({"v":VERSION,"instance":id,"path":path,"unchanged":true}))
+    } else {
+        Some(json!({"v":VERSION,"instance":id,"path":path,"snapshot":snapshot}))
+    }
+}
+
+// Only the adapter holds the previous state. Never include it in argv or
+// hand the host's instance id or document hash to the rendering frame.
+fn session(path: &str) -> Option<Vec<u8>> {
+    if io::stdin().is_terminal() || !allowed(path) || !files::markdown(Path::new(path)) {
+        return None;
+    }
+    let Line::Text(input) = protocol::read_line(&mut io::stdin().lock(), 32768).ok()? else {
+        return None;
+    };
+    let state: Map<String, Value> = serde_json::from_slice(&input).ok()?;
+    if state.get("v")?.as_u64()? != VERSION {
+        return None;
+    }
+    let (previous, hash) = match (state.get("instance"), state.get("hash")) {
+        (None, None) => (None, None),
+        (Some(id), Some(hash)) if state.get("path")?.as_str()? == path => {
+            let hash = hash.as_str()?;
+            if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
             }
+            (Some(id.as_str()?), Some(hash))
+        }
+        _ => return None,
+    };
+    let mut instance = None;
+    let result = sidelit_client::read_text(path, hash, |_, mut fields| {
+        fields.insert("v".into(), json!(VERSION));
+        fields.insert("op".into(), json!("refreshSnapshot"));
+        if let Some(id) = previous {
+            fields.insert("instance".into(), json!(id));
+        }
+        let socket = local::connect(&Value::Object(fields)).map_err(|_| ())?;
+        socket
+            .set_read_timeout(Some(local::COMMAND_WAIT))
+            .map_err(|_| ())?;
+        let Line::Text(bytes) =
+            protocol::read_line(&mut BufReader::new(socket), 6 * TEXT_MAX + 65536)
+                .map_err(|_| ())?
+        else {
+            return Err(());
+        };
+        let reply: Map<String, Value> = serde_json::from_slice(&bytes).map_err(|_| ())?;
+        let id = reply.get("instance").and_then(Value::as_str).ok_or(())?;
+        if reply.get("v") != Some(&json!(VERSION))
+            || reply.get("path").and_then(Value::as_str) != Some(path)
+            || reply.contains_key("error")
+            || id.len() != 32
+            || previous.is_some_and(|old| old != id)
+        {
+            return Err(());
+        }
+        instance = Some(id.to_owned());
+        Ok(reply)
+    })
+    .ok()?;
+    let id = instance?;
+    let response = match result {
+        Some(snapshot) if snapshot.text.len() <= TEXT_MAX && !snapshot.text.contains('\0') => {
+            json!({"v":VERSION,"instance":id,"hash":snapshot.hash,"text":snapshot.text})
+        }
+        None => json!({"v":VERSION,"instance":id,"hash":hash?,"unchanged":true}),
+        _ => return None,
+    };
+    serde_json::to_vec(&response).ok()
+}
+
+pub fn command(args: &[String]) -> i32 {
+    if !io::stdout().is_terminal() {
+        let bytes = match args {
+            [separator, path] if separator == "--" => receive(path),
+            [mode, separator, path] if mode == "--session" && separator == "--" => session(path),
+            _ => None,
+        };
+        if let Some(bytes) = bytes {
+            return if io::stdout().lock().write_all(&bytes).is_ok() {
+                0
+            } else {
+                1
+            };
         }
     }
     eprintln!("sidelit-host: no snapshot available. Check the running host, direct file path and output pipe.");

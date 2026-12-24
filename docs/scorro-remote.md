@@ -114,11 +114,43 @@ This mode requires the updated `sidelit-host` on PATH and a running host serving
 
 **Where the bytes go** — Both modes transfer a full snapshot to the receiving device. Tern sends the page from memory. The optional bb route requires a Linux document machine with writable tmpfs at /dev/shm. The launcher uses a private directory and a temporary file readable only by its owner. It removes the name on a read event or cleanup after a timeout or error. Forced termination can leave a file behind until removal or reboot. The OS can swap memory to disk. Reopen from the original path for a fresh copy. Select Scorro as the bb opener before using this mode.
 
+## Refresh a saved report
+
+In bb, open an ordinary saved Markdown file with Scorro and choose **Refresh document**. The signed-in plugin checks the original host ID, root and path before and after its read. The sandbox can request another copy of that document only. Private tmpfs handoffs through `--via sidelit` stay one-shot.
+
+In a connected Tern pane with the matching host and launcher, opt in for a single .md or .markdown file.
+
+```sh
+scorro --host tern --via sidelit --session "reports/Review.md"
+```
+
+The foreground launcher releases browser control once the page is ready and keeps refresh available for up to ten minutes. Keep that command alive. Closing the page requests early shutdown. Stopping the launcher ends access. You can keep reading the last copy. Each refresh asks the original Sidelit Host to check the file again. Only changed text crosses the forwarded connection.
+
+```mermaid
+sequenceDiagram
+    participant R as Reader
+    participant A as Trusted adapter
+    participant H as Original file authority
+    R->>A: Refresh this document
+    A->>H: Read pinned target
+    alt Same revision
+        H-->>A: Unchanged or same content
+        A-->>R: Keep current position
+    else Changed
+        H-->>A: New snapshot
+        A-->>R: Replace text in this reader
+    else Denied or replaced
+        A-->>R: Keep previous copy and end refresh
+    end
+```
+
+The original path may name a new file after a save. Changed content opens at the start. Unchanged content keeps the reading view. A failed refresh never switches to another machine or access route. Reopen explicitly to reconnect.
+
 ## What you can do
 
 - **Markdown** supports Find, stepping through matches and reading settings. Use UTF-8 .md, .markdown, .mdown or .mkd files up to 4 MiB. External images and neighboring files are outside this snapshot.
 - **PDF** supports navigating pages, zoom, selectable text and Find. Try a phrase you know is on a later page. Scans without a text layer need OCR before searching. Use an unlocked PDF up to 64 MiB. Host or connection limits may be lower.
-- **Review** by going back to the conversation and asking for a change. Save and reopen to check the result. Scorro does not watch for changes, write to the original, send selections to the agent or record approval. Opening a second copy leaves the first snapshot as it was.
+- **Review** by going back to the conversation and asking for a change. Save and refresh Markdown where available, or reopen the file. Scorro does not watch for changes, write to the original, send selections to the agent or record approval. Opening a second copy leaves the first snapshot as it was.
 - **Large documents** travel in full before display. Transfer time depends on file size and connection speed. The file limits describe input size, not peak memory or a guarantee of latency.
 
 ## One-time setup

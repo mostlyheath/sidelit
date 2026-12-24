@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { definePluginApp, useSdk } from "@get-bb/plugin-sdk/app";
 import type { PluginFileOpenerProps } from "@get-bb/plugin-sdk";
 import markdown from "./generated/reader";
@@ -6,7 +6,7 @@ import pdf from "./generated/pdf";
 
 type Target = Pick<PluginFileOpenerProps, "path" | "source">;
 
-export async function snapshot(sdk: ReturnType<typeof useSdk>, { path, source }: Target, signal: AbortSignal) {
+async function resolve(sdk: ReturnType<typeof useSdk>, { path, source }: Target, signal: AbortSignal) {
   const host = source.experimental_hostId;
   let hostId = host;
   let rootPath: string | undefined;
@@ -32,8 +32,29 @@ export async function snapshot(sdk: ReturnType<typeof useSdk>, { path, source }:
     if (!rootPath || path.split(/[\\/]/).some(part => !part || part === "." || part === "..") || path.includes(":")) return;
     path = rootPath.replace(/\/$/, "") + "/" + path;
   } else if (!path.startsWith("/") || path.split("/").includes("..")) return;
-  const file = await sdk.files.read({ hostId, path, rootPath, signal });
-  if (signal.aborted) return;
+  return { hostId, path, rootPath };
+}
+
+type Reader = { key: string; refresh: () => Promise<string> };
+function markdownText(file: { content: string; contentEncoding?: string; sizeBytes: number }) {
+  if (file.contentEncoding !== "utf8" || typeof file.content !== "string" ||
+      file.sizeBytes > 4194304 || file.content.length > file.sizeBytes || file.content.includes("\0") ||
+      new TextEncoder().encode(file.content).length !== file.sizeBytes) return;
+  return file.content;
+}
+
+export async function snapshot(sdk: ReturnType<typeof useSdk>, target: Target, signal: AbortSignal,
+    bind?: (reader: Reader) => void) {
+  const location = await resolve(sdk, target, signal);
+  if (!location) return;
+  const stillSelected = async () => {
+    const current = await resolve(sdk, target, signal);
+    return current && current.hostId === location.hostId && current.rootPath === location.rootPath &&
+      current.path === location.path && !signal.aborted;
+  };
+  const { path } = location;
+  const file = await sdk.files.read({ ...location, signal });
+  if (signal.aborted || !await stillSelected()) return;
   if (!Number.isSafeInteger(file.sizeBytes) || file.sizeBytes < 0 || typeof file.content !== "string") return;
   const title = path.split("/").pop()!;
   const isPdf = /\.pdf$/i.test(title);
@@ -55,9 +76,20 @@ export async function snapshot(sdk: ReturnType<typeof useSdk>, { path, source }:
     template = pdf.replace("__SCORRO_PDF__", () => parts.join(""));
     payload = { size: file.sizeBytes };
   } else {
-    if (file.contentEncoding !== "utf8" || file.sizeBytes > 4194304 || file.content.length > file.sizeBytes ||
-        file.content.includes("\0") || new TextEncoder().encode(file.content).length !== file.sizeBytes) return;
-    payload = { text: file.content };
+    const text = markdownText(file);
+    if (text === undefined) return;
+    payload = { text };
+    // Private tmpfs handoffs are consumed once. Never reopen a recycled staging name.
+    if (bind && !path.startsWith("/dev/shm/")) {
+      const key = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, "0")).join("");
+      bind({ key, async refresh() {
+        if (!await stillSelected()) throw Error();
+        const value = markdownText(await sdk.files.read({ ...location, signal }));
+        if (value === undefined || signal.aborted || !await stillSelected()) throw Error();
+        return value;
+      } });
+      payload = { version: 2, channel: "bb", key, text };
+    }
   }
   // The data element is inert. Escape the HTML parser's end tag delimiter
   // and use a callback so replacement tokens in Markdown stay literal.
@@ -76,19 +108,48 @@ function encodeBytes(content: string) {
 
 function Frame({ path, source, Original }: PluginFileOpenerProps) {
   const sdk = useSdk();
+  const reader = useRef<Reader | undefined>(undefined);
+  const port = useRef<MessagePort | undefined>(undefined);
+  function connect(frame: HTMLIFrameElement) {
+    const current = reader.current;
+    if (!current || !frame.contentWindow) return;
+    port.current?.close();
+    const { port1, port2 } = new MessageChannel();
+    port.current = port1;
+    let busy = false;
+    port1.onmessage = async ({ data }) => {
+      if (busy || port.current !== port1 || data?.version !== 1 || data.key !== current.key) return;
+      busy = true;
+      try {
+        const text = await current.refresh();
+        if (port.current === port1) port1.postMessage({ version: 1, text });
+        busy = false;
+      } catch {
+        if (port.current === port1) port1.postMessage({ version: 1, error: true });
+        port1.close();
+      }
+    };
+    // srcdoc has an opaque origin. The port alone cannot authorize a refresh.
+    frame.contentWindow.postMessage("scorro.refresh.v1", "*", [port2]);
+  }
   const [html, setHtml] = useState<string | null>();
   const { kind, threadId, projectId, environmentId, experimental_hostId } = source;
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void snapshot(sdk, { path, source: { kind, threadId, projectId, environmentId, experimental_hostId } }, signal)
+    void snapshot(sdk, { path, source: { kind, threadId, projectId, environmentId, experimental_hostId } }, signal, value => { reader.current = value; })
       .catch(() => undefined).then(value => { if (!signal.aborted) setHtml(value ?? null); });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      port.current?.close();
+      port.current = undefined;
+      reader.current = undefined;
+    };
   }, [sdk, path, kind, threadId, projectId, environmentId, experimental_hostId]);
   if (html === undefined) return <p role="status">Opening Scorro…</p>;
   if (!html) return <Original />;
   return <iframe title="Scorro reader" style={{ width: "100%", height: "100%", border: 0 }}
-    sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={html} />;
+    onLoad={event => connect(event.currentTarget)} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={html} />;
 }
 
 export default definePluginApp(app => {

@@ -110,6 +110,7 @@ Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host serve --detach [--root DIR] --listen 127.0.0.1:0
        sidelit-host listening
        sidelit-host snapshot -- ABSOLUTE_PATH
+       sidelit-host snapshot --session -- ABSOLUTE_MARKDOWN_PATH
        sidelit-host stop
        sidelit-host setup [--dry-run] [--json]
        sidelit-host setup --tailnet [--remove] [--dry-run] [--json]

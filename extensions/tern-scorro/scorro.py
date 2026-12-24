@@ -20,7 +20,7 @@ sys.path.insert(0, str(ASSETS))
 from markdown import read_markdown, read_pdf
 
 sys.path.insert(0, str(ASSETS.parents[1] / "scorro"))
-from bridge import snapshot as fetch
+from bridge import TextSession, snapshot as fetch
 
 
 CHUNK = 64 * 1024
@@ -76,12 +76,25 @@ class Ranges:
         return start, end
 
 
-def prepare(path, via_host=False, delivery="auto"):
+class Refresh:
+    """One foreground Tern session. Every successful response rotates the request key."""
+    def __init__(self, path):
+        self.client = TextSession(path)
+        self.proof = secrets.token_hex(24)
+        self.key = secrets.token_hex(24)
+        self.closed = threading.Event()
+
+
+def prepare(path, via_host=False, delivery="auto", session=None):
     ranges = None
     pdf = path.suffix.lower() == ".pdf"
     template = "pdf.html" if pdf else "reader.html"
     snapshot = dict(version=1, title=path.name)
-    if pdf:
+    if session:
+        if not via_host or session.client.path != path or pdf:
+            raise ValueError()
+        snapshot.update(version=2, channel="tern", proof=session.proof, key=session.key, text=session.client.read())
+    elif pdf:
         data = fetch(path) if via_host else read_pdf(path)
         snapshot.update(size=len(data))
         if len(data) > CHUNK and (delivery == "ranges" or (delivery == "auto" and adaptive(data))):
@@ -96,8 +109,8 @@ def prepare(path, via_host=False, delivery="auto"):
         snapshot.update(text=fetch(path).decode("utf-8-sig") if via_host else read_markdown(path))
     metadata = json.dumps(snapshot, ensure_ascii=True).replace("<", "\\u003c")
     html = (ASSETS / template).read_bytes()
-    if ranges:
-        # Only the range page can fetch bytes from its own forwarded origin.
+    if ranges or session:
+        # Only pages with a scoped capability may use the forwarded origin.
         html = html.replace(b"default-src 'none';", b"default-src 'none'; connect-src 'self';", 1)
     output = BytesIO()
     with gzip.GzipFile(fileobj=output, mode="wb", compresslevel=2) as stream:
@@ -115,11 +128,11 @@ def prepare(path, via_host=False, delivery="auto"):
 
 
 @contextmanager
-def handoff(path, via_host=False, delivery="auto"):
+def handoff(path, via_host=False, delivery="auto", session=None):
     # Remote Tern forwards loopback through the pane's own host connection.
     # No path endpoint, disk copy, background service or tailnet listener.
     page = "/" + secrets.token_hex(24)
-    html, ranges = prepare(path, via_host, delivery)
+    html, ranges = prepare(path, via_host, delivery, session)
     resources = {page: html}
     del html
     lock = threading.Lock()
@@ -153,12 +166,43 @@ def handoff(path, via_host=False, delivery="auto"):
             self.request.settimeout(5)
             super().setup()
 
+        def do_POST(self):
+            with lock:
+                if (not session or resources or stopped.is_set() or not session.key
+                        or self.path != "/" + session.key
+                        or self.headers.get("X-Scorro") not in ("refresh", "close")):
+                    self.send_error(404)
+                    return
+                session.key = None
+            if self.headers["X-Scorro"] == "close":
+                self.send_response(204)
+                self.end_headers()
+                stopped.set()
+                session.closed.set()
+                return
+            try:
+                text = session.client.read()
+            except (ValueError, OSError, subprocess.SubprocessError):
+                self.send_error(410)
+                stopped.set()
+                session.closed.set()
+                return
+            with lock:
+                if stopped.is_set():
+                    return
+                session.key = secrets.token_hex(24)
+                result = {"version": 1, "key": session.key, "proof": session.proof, "text": text}
+            body = json.dumps(result, ensure_ascii=False).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.headers_for_body(body)
+
         def do_GET(self):
             interval = None
             with lock:
                 body = resources.pop(self.path, None)
                 if body is not None:
-                    if not ranges:
+                    if not ranges and not session:
                         stopped.set()
                 elif (ranges and not resources and not stopped.is_set()
                       and self.path == "/" + ranges.key):
@@ -179,6 +223,9 @@ def handoff(path, via_host=False, delivery="auto"):
             else:
                 self.send_error(interval or 404)
                 return
+            self.headers_for_body(body)
+
+        def headers_for_body(self, body):
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -221,10 +268,11 @@ def browser(**operation):
     return json.loads(result.stdout)["ok"]
 
 
-def show(path, owner, via_host=False, delivery="auto"):
+def show(path, owner, via_host=False, delivery="auto", refresh=False):
     if owner <= 0:
         raise ValueError("Missing pane")
-    with handoff(path, via_host, delivery) as url:
+    session = Refresh(path) if refresh else None
+    with handoff(path, via_host, delivery, session) as url:
         block = browser(op="open", owner=owner, how="beside", url=url)["block"]
         try:
             deadline = time.monotonic() + (180 if path.suffix.lower() == ".pdf" else 45)
@@ -236,13 +284,17 @@ def show(path, owner, via_host=False, delivery="auto"):
                 if state.get("url") == url:
                     loaded = True
                     if state.get("title") == "Scorro · Ready":
-                        return
+                        break
                     if state.get("title") in ("Scorro · Failed", "Scorro · Closed") or state.get("error"):
                         raise ValueError("Reader failed")
                 time.sleep(0.75 if state.get("title") == "Scorro · Reading" else 0.15)
-            raise TimeoutError()
+            else:
+                raise TimeoutError()
         finally:
             browser(op="release", block=block)
+        if session:
+            # The foreground launcher owns the listener. No detached service.
+            session.closed.wait(600)
 
 
 if __name__ == "__main__":
@@ -250,9 +302,10 @@ if __name__ == "__main__":
         import argparse
         parser = argparse.ArgumentParser()
         parser.add_argument("path", type=Path)
+        parser.add_argument("--session", action="store_true")
         parser.add_argument("--sidelit", action="store_true")
         parser.add_argument("--delivery", choices=["auto", "snapshot", "ranges"], default="auto")
         args = parser.parse_args()
-        show(args.path, int(os.environ["TERN_PANE"]), args.sidelit, args.delivery)
+        show(args.path, int(os.environ["TERN_PANE"]), args.sidelit, args.delivery, args.session)
     except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
         sys.exit("Check Tern's browser connection and choose saved Markdown up to 4 MiB or PDF up to 64 MiB.")

@@ -40,6 +40,7 @@ def command(host, path, env, via="native", delivery="auto"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", choices=["bb", "tern", "rex"])
+    parser.add_argument("--session", action="store_true", help="Keep Tern Markdown refresh available for up to ten minutes")
     parser.add_argument("--via", choices=["native", "sidelit"], default="native")
     parser.add_argument("--delivery", choices=["auto", "snapshot", "ranges"], default="auto")
     parser.add_argument("file", type=Path)
@@ -50,6 +51,11 @@ if __name__ == "__main__":
         parser.error("Choose --host bb, tern or rex inside the target application.")
     try:
         host = args.host or hosts[0]
+        if args.session:
+            if host != "tern" or args.via != "sidelit" or args.file.suffix.lower() not in {".md", ".markdown"}:
+                parser.error("--session requires --host tern --via sidelit and a Markdown document.")
+            cmd = command(host, args.file.absolute(), os.environ, args.via, args.delivery)
+            os.execv(cmd[0], [*cmd, "--session"])
         if args.delivery != "auto" and (host != "tern" or args.file.suffix.lower() != ".pdf"):
             parser.error("--delivery applies to Tern PDFs only.")
         if host == "bb" and args.via == "sidelit" and os.environ.get("BB_THREAD_ID"):
