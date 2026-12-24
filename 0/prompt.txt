@@ -1,0 +1,9 @@
+push what we have 
+
+how does this measure with other document engines out there? it feels like we’ve made crazy progress
+
+---
+
+okay let’s go. 
+
+this is the last big push before i start improving the UI as well as ios apps. so let’s cook
