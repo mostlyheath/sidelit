@@ -31,7 +31,7 @@ impl Inner {
         }
         // Never resume a partial file over a replacement connection.
         let bytes = assemble(path.to_str().ok_or(NOT_GRANTED)?, |offset| {
-            if !granted() {
+            if !link.active(&host) || !granted() {
                 return Err(NOT_GRANTED.into());
             }
             host.call("pdfChunk", object(json!({"path": path, "offset":offset})))
@@ -41,7 +41,7 @@ impl Inner {
             TransferError::Invalid => link::UNREADABLE.into(),
             TransferError::Changed => "The PDF changed during transfer. Open it again.".into(),
         })?;
-        if !granted() || link.host().as_ref() != Some(&host.host) {
+        if !link.active(&host) || !granted() {
             return Err(NOT_GRANTED.into());
         }
         Ok(bytes)

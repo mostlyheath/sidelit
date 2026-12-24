@@ -4,6 +4,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 pub mod pdf;
+pub mod session;
 
 pub const PREFIX: &str = "remote://";
 pub const TEXT_LIMIT: usize = 16 * 1024 * 1024;

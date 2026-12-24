@@ -165,23 +165,92 @@ fn remote_commands_refuse_local_paths_and_unlisted_machines() {
     assert!(other.0.resolve(&a, false).is_err());
 }
 
-#[test]
-fn two_hosts_send_binary_pdfs_to_one_client() {
-    use super::link::{Endpoint, Failure};
-    struct Servers(Direct, Direct);
-    impl Reach for Servers {
-        fn reach(
-            &self,
-            machine: &str,
-            previous: Option<Endpoint>,
-        ) -> std::result::Result<Endpoint, Failure> {
-            match machine {
-                "arthur" => self.0.reach(machine, previous),
-                "marvin" => self.1.reach(machine, previous),
-                _ => panic!("unexpected host"),
-            }
+use super::link::{Endpoint, Failure};
+struct Servers(Direct, Direct);
+impl Reach for Servers {
+    fn reach(
+        &self,
+        machine: &str,
+        previous: Option<Endpoint>,
+    ) -> std::result::Result<Endpoint, Failure> {
+        match machine {
+            "arthur" => self.0.reach(machine, previous),
+            "marvin" => self.1.reach(machine, previous),
+            _ => panic!("unexpected host"),
         }
     }
+}
+
+#[test]
+fn two_clients_target_independent_hosts_and_grants() {
+    if std::env::var_os("SIDELIT_COMPAT_HOST_BIN").is_some() {
+        return;
+    }
+    let (a, b) = (place(), place());
+    let (ha, hb) = (Host::start(&a), Host::start(&b));
+    let servers = Arc::new(Servers(Direct::to(&ha), Direct::to(&hb)));
+    let connect = || {
+        let (remote, window) = remote(servers.clone(), &["arthur", "marvin"]);
+        for machine in ["arthur", "marvin"] {
+            remote.0.connect(machine).unwrap();
+            window.connected(machine);
+        }
+        (remote, window)
+    };
+    let (first, w1) = connect();
+    let (second, w2) = connect();
+    let ids = |place: &Place| {
+        let listing = place.hand_over(&["--clients"]);
+        assert!(listing.status.success());
+        let data: serde_json::Value = serde_json::from_slice(&listing.stdout).unwrap();
+        data["clients"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|app| app["id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let (left, right) = (ids(&a), ids(&b));
+    assert_eq!((left.len(), right.len()), (2, 2));
+    assert!(!b
+        .hand_over(&["--to", &left[0], "--", "a.md"])
+        .status
+        .success());
+    assert!(a
+        .hand_over(&["--to", &left[0], "--", "a.md"])
+        .status
+        .success());
+    assert!(b
+        .hand_over(&["--to", &right[1], "--", "a.md"])
+        .status
+        .success());
+    let one = id(&a.root.join("a.md"));
+    let two = identity("marvin", &b.root.join("a.md"));
+    assert_eq!(w1.queued.lock().unwrap().len(), 1);
+    assert_eq!(w2.queued.lock().unwrap().len(), 1);
+    assert_eq!(first.0.open(&two).unwrap_err(), NOT_GRANTED);
+    assert_eq!(second.0.open(&one).unwrap_err(), NOT_GRANTED);
+    let snapshot = first.0.open(&one).unwrap().snapshot;
+    assert!(first.0.read(&one, Some(&snapshot.hash)).unwrap().is_none());
+    second.0.open(&two).unwrap();
+    let link = first.0.link("arthur").unwrap();
+    let old = link.pinned().unwrap();
+    let resolved = first.0.resolve(&one, false).unwrap();
+    first.0.disconnect("arthur");
+    assert!(first.0.grant(&resolved).is_err());
+    assert!(!link.active(&old));
+    assert!(!link.seen(&old, &a.root.join("a.md"), "late"));
+    assert!(!a
+        .hand_over(&["--to", &left[0], "--", "a.md"])
+        .status
+        .success());
+    assert_eq!(w2.queued.lock().unwrap().len(), 1);
+    first.shutdown();
+    second.shutdown();
+}
+
+#[test]
+fn two_hosts_send_binary_pdfs_to_one_client() {
     let (a, b) = (place(), place());
     let mut first = b"%PDF-1.6\n".to_vec();
     first.resize(crate::files::PDF_CHUNK * 2 + 1, 0xff);

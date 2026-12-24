@@ -31,7 +31,7 @@ flowchart TD
 | --- | --- |
 | File safety, canonical paths, root exclusions, revisions and pending requests | Host |
 | Authentication, endpoint selection, platform permission prompts, connection lifetime and grant enforcement | Trusted adapter |
-| Protocol validation, conditional reads, bounded transfers and eventually watch and reconnect state | Client library |
+| Protocol validation, conditional reads, bounded transfers and watch and reconnect state | Client library |
 | Parsing, search, passage anchors and rendering primitives | Scorro |
 | Layout, navigation, lifecycle, accessibility and user decisions | Application |
 
@@ -41,9 +41,9 @@ The UI can ask for a document. The trusted adapter still checks every request. C
 
 | Client | How content arrives today | Next proof |
 | --- | --- | --- |
-| Mac | Sidelit Host over an approved connection. Rust checks grants and consumes the shared library. | Extract watch and connection state while keeping grants tied to host identity. |
-| Tern | One-use loopback page with reader and snapshot forwarded by Tern. | Test a trusted bridge and a reusable local reader within Tern's browser restrictions. |
-| bb | bb file API scoped to the selected file source. | Prove a trusted adapter can reach the selected Sidelit Host without exposing credentials or widening file access. |
+| Mac | Sidelit Host over an approved connection. The Rust client tracks the connection, watches and verified snapshots. | Verify packaged Mac behavior across a real network change. |
+| Tern | One-use loopback page forwarded by Tern. Optional host-verified snapshot. | Test a trusted bridge and a reusable local reader within Tern's browser restrictions. |
+| bb | bb file API scoped to the selected source. Optional host-verified snapshot on Linux. | Prove a trusted adapter can reach the selected Sidelit Host without exposing credentials or widening file access. |
 | Rex | Local terminal integration for Markdown. | Evaluate the same contract within the terminal's capabilities. |
 | Swift clients | Planned. | Run the same protocol fixtures on a phone or tablet with no Mac app running. |
 
@@ -56,17 +56,17 @@ Retain the existing plugin routes until the replacements pass the same reading a
 3. Treat a revision as scoped to its host and canonical path. Text uses the hash of the UTF-8 bytes. A PDF revision is an opaque transfer token. An open request carries a path, so the eventual read can see a newer version. A review that requires a specific version needs separate checks.
 4. Keep one pinned connection throughout a PDF transfer. Verify each 1 MiB chunk, enforce the 64 MiB limit and discard partial bytes on failure. Check the exact PDF grant before each fetch and again before display. Current clients assemble the complete file. Range-based viewing is a separate experiment.
 5. For text, check the 16 MiB protocol limit and the hash. Retain the current snapshot on a failed refresh and report the failure. Reuse it only for the matching conditional read. Independent plugin input limits still apply.
-6. On disconnect or revocation, stop new reads and invalidate pending operations. A future client must reject late responses from a superseded connection or document. Already delivered content cannot be recalled. Treat the receiving device as trusted. Cross-device progress and offline document copies require separate choices.
+6. On disconnect or revocation, stop new reads and invalidate pending operations. Clients must reject late responses from a superseded connection or document. Already delivered content cannot be recalled. Treat the receiving device as trusted. Cross-device progress and offline document copies require separate choices.
 
 ## Compatibility and migration
 
-The first extraction adds no wire fields. Protocol v1 keeps the existing hello, per-connection capabilities, queue and host selection. Unknown fields stay forward compatible. Reject incompatible versions and preserve existing stored formats. A new feature needs an explicit capability when an older peer might silently do the wrong thing.
+Protocol v1 adds an optional clientLabel to hello and preserves per-connection capabilities, the queue and host selection. Unknown fields stay forward compatible. Reject incompatible versions and preserve existing stored formats. A new feature needs an explicit capability when an older peer might silently do the wrong thing.
 
-For targeted handoff, distinguish the live client instance from the host and document. Today the last eligible connection wins an untargeted request. A future explicit target must be acknowledged by that client or reported unavailable. Never redirect an explicit target to the last connection or the general waiting list. Define target expiry, decline and atomic take before adding a wire operation. Queue acknowledgement alone proves neither reading nor approval.
+The [live client selector](host-protocol.md#choosing-a-live-client) distinguishes a connection from a machine label. The last eligible connection wins an untargeted request. An explicit target expires on disconnect. A declined or unacknowledged targeted request stays out of the shared queue. The existing atomic take operation applies only to untargeted requests. Queue acknowledgement alone proves neither reading nor approval.
 
 ## What has moved
 
-The [Rust client](../client/src/lib.rs) parses remote names, validates text snapshots by taking ownership of their existing buffers and handles conditional reads. Its [PDF module](../client/src/pdf.rs) checks ordered chunks and revision consistency through a caller-supplied fetch operation. The [desktop adapter](../src-tauri/src/remote/mod.rs) retains connections, permissions, watch state, Tauri commands and user-facing errors. No Swift or TypeScript bindings are required to run these checks.
+The [Rust client](../client/src/lib.rs) parses remote names, validates text snapshots by taking ownership of their existing buffers and handles conditional reads. Its [PDF module](../client/src/pdf.rs) checks ordered chunks and revision consistency through a caller-supplied fetch operation. The [session](../client/src/session.rs) tracks connection identity, supervisor generations and bounded watches. It keeps hashes across a reconnect to the same host, discards watches on replacement and rejects acknowledgements from superseded connections. The [desktop adapter](../src-tauri/src/remote/mod.rs) owns sockets, grants, Tauri commands and user-facing errors. The [embedded command](../host/src/snapshot.rs) reuses the same validators over one same-user socket. The Tern and bb adapters remain one-shot readers, outside the list of live desktop connections. No Swift or TypeScript bindings are required to run these checks.
 
 ```sh
 cargo test --manifest-path client/Cargo.toml --locked

@@ -175,11 +175,11 @@ Sent by the host to the client when an agent on the machine runs `sidelit`:
 
 `path` is canonical and inside the root. `stops`, `source`, and `append` mean what `--find`/`--note`, `--source`, and `--then` mean in the app's own command. The client answers `{"queued":true}` once it has queued the request; any other answer is a refusal. The host waits 3 seconds for the answer.
 
-When more than one client is connected, the request goes to the compatible one whose `hello` came last: the most recently connected one is the one the person is most likely at.
+By default, the compatible client whose `hello` came last receives the request. The optional [targeted command](#choosing-a-live-client) selects one connection explicitly.
 
 A request for a code or text file is sent only to a client that listed `textFiles`, the last of those to say `hello`. When clients are connected and none of them lists it, nothing is sent and nothing is kept: the command says the connected app is too old (below), since an app that cannot show the file would never list it either. An older client is therefore never sent a path it would refuse.
 
-With no client connected, or none that answers within the 3 seconds, the host keeps the request in its list of documents waiting (below) instead of dropping it. A client that refused it is not asked again and nothing is kept: it was there and decided. A client that answers `{"queued":true}` after the host stopped waiting has opened it after all, so the host takes the entry it kept off the list again.
+For an untargeted request with no client connected or none that answers within 3 seconds, the host keeps the request in its list of documents waiting (below) instead of dropping it. A client that refused it is not asked again and nothing is kept: it was there and decided. A client that answers `{"queued":true}` after the host stopped waiting has opened it after all, so the host takes the entry it kept off the list again.
 
 ### Documents waiting
 
@@ -393,6 +393,25 @@ Standard error, as for the rest of the host, never holds a document's text, name
 ## Versions
 
 Each message's `v` is the protocol version. `hello` lists the versions the host speaks in `protocols` and its own version in `version`. A change that an older reader would misread gets a new `v`; new fields and new `op`s within a version are allowed, because readers ignore unknown fields and answer an unknown `op` with an error instead of failing. A client refuses a host that does not list a version it speaks, and says which command updates it.
+
+## Choosing a live client
+
+Run these commands on the host holding the document. The listing uses the same private same-user socket as the ordinary command. The example ID is illustrative.
+
+```sh
+sidelit --clients
+sidelit --to 0123456789abcdef0123456789abcdef -- report.pdf
+```
+
+`clients` returns a v1 object with a `clients` array. Each item has a host-generated random 128-bit `id`, a display `label`, and booleans `textFiles` and `pdfFiles`. The optional `clientLabel` in an authenticated hello accepts 1–48 ASCII letters, digits, dots, dashes or underscores. Other values become `client`. The desktop sends `desktop` by default and accepts a custom label from `SIDELIT_CLIENT_LABEL` at launch. The host never routes by label. Names can repeat and do not authenticate devices. A client without an allocated ID remains eligible for ordinary opens.
+
+`--to` must come first. It sends a distinct private operation `openTarget` with a `target` ID and the same fields as `open`. An older host rejects this operation. An older connected reader can still receive the usual `openRequest`. Only the chosen connection may acknowledge it. A stale ID, unsupported format, refusal or lost connection never falls back to a second client or the shared waiting list. IDs expire on disconnect and host restart. A timeout or disconnect after dispatch can leave delivery uncertain. Check the selected reader before retrying. Review delivery is unchanged.
+
+## Embedded snapshot command
+
+The embedded adapter runs `sidelit-host snapshot -- ABSOLUTE_PATH` with a pipe for stdout. This operation is available only through the private command socket. It neither receives network credentials nor registers an app. It cannot change handoff order, edit files or take pending requests.
+
+The command sends `{"v":1,"op":"snapshot","path":"/reports/a.md"}`. The host validates a direct path beneath its held root and excludes credential locations. It returns the exact path, version and a hashed UTF-8 snapshot for Markdown up to 4 MiB, or a sequence of v1 PDF chunk replies up to 64 MiB total. The host bounds request receipt to five seconds and checks a separate 20-second deadline between PDF chunks. A stalled socket also has a five-second I/O timeout. The shared Rust client verifies the complete response before writing original bytes to the pipe. A denied or incomplete transfer exits nonzero. No snapshot is put on the waiting list. Reopen explicitly to fetch a revision.
 
 ## The command on the machine
 

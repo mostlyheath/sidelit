@@ -1127,3 +1127,7 @@ Run `python3 bench/engines/mac-integrated.py 20` with the isolated background `S
 | Repeat | 40 | 476.5 | 44.5/66 | 149/166 | 33/49 |
 
 Times are median/worst. First and ready measure driver start through a web frame seeing acknowledgement of the first and final native text installs. Positioning and compositor paint can finish later. Find measures input through a frame observing successful Foundation search, selection and a nonempty intersecting TextKit character rectangle. This workload omits the WKWebView scrolling sequence. It measures a different renderer and search API. Peak sums simultaneous app, WebContent, GPU and Networking physical footprints with maximum sample gaps of 92–95 ms. The 40-visit peak and worst first screen still miss budget. Keep per-session teardown because reusing the view did not reliably lower the peak.
+
+### Local host snapshot transfer
+
+Run `cargo build --locked --manifest-path host/Cargo.toml` and then `python3 -I bench/host-snapshot.py`. The benchmark starts an isolated debug host and times the CLI process, Unix socket, validation and output pipe. It compares every byte of generated 1, 17 and 64 MiB payloads. The data has a PDF header and padding. Results exclude rendering, networking, Tern packaging and bb staging. Compare matching build profiles and record individual samples.

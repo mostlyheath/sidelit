@@ -228,7 +228,13 @@ fn accepts(path: &Path, text: bool, pdf: bool) -> bool {
     }
 }
 
+pub fn valid_target(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 struct App {
+    target: Option<String>,
+    label: String,
     conn: u64,
     hello: u64,
     out: Outbox,
@@ -304,9 +310,32 @@ impl Hub {
         self.sequence.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    fn join(&self, conn: u64, out: Outbox, reviews: bool, text: bool, pdf: bool) {
+    fn join(
+        &self,
+        conn: u64,
+        out: Outbox,
+        reviews: bool,
+        text: bool,
+        pdf: bool,
+        label: Option<&str>,
+    ) {
+        // Never reuse a destination after reconnect or a host restart.
+        let mut bytes = [0u8; 16];
+        let target = getrandom::fill(&mut bytes)
+            .ok()
+            .map(|_| format!("{:032x}", u128::from_be_bytes(bytes)));
+        let label = label
+            .filter(|s| {
+                (1..=48).contains(&s.len())
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            })
+            .unwrap_or("client")
+            .to_owned();
         let hello = self.next();
         self.apps.lock().unwrap().push(App {
+            target,
+            label,
             conn,
             hello,
             out: out.clone(),
@@ -347,6 +376,19 @@ impl Hub {
     /// How many apps have said hello and are still connected.
     pub fn apps(&self) -> usize {
         self.apps.lock().unwrap().len()
+    }
+
+    /// For the private command socket only. No tokens, paths or peer addresses.
+    pub fn clients(&self) -> Vec<Value> {
+        self.apps
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|app| {
+                let id = app.target.as_ref()?;
+                Some(json!({"id":id,"label":app.label,"textFiles":app.text,"pdfFiles":app.pdf}))
+            })
+            .collect()
     }
 
     fn leave(&self, conn: u64) {
@@ -626,14 +668,23 @@ impl Hub {
         self.close_review(key, None, why);
     }
 
-    /// Wait briefly for the most recently connected app that can open this format.
-    pub fn open_request(&self, mut request: Map<String, Value>, path: &Path) -> Delivery {
+    /// Select once. A targeted request may never use a replacement connection.
+    pub fn open_request(
+        &self,
+        mut request: Map<String, Value>,
+        path: &Path,
+        target: Option<&str>,
+    ) -> Delivery {
         let chosen = {
             let apps = self.apps.lock().unwrap();
-            if apps.is_empty() {
+            if apps.is_empty()
+                || target
+                    .is_some_and(|id| !apps.iter().any(|app| app.target.as_deref() == Some(id)))
+            {
                 return Delivery::NotConnected;
             }
             apps.iter()
+                .filter(|app| target.is_none() || app.target.as_deref() == target)
                 .filter(|app| accepts(path, app.text, app.pdf))
                 .max_by_key(|app| app.hello)
                 .map(|app| (app.conn, app.out.clone()))
@@ -659,6 +710,9 @@ impl Hub {
                 Err(RecvTimeoutError::Timeout) => {
                     let mut pending = self.pending.lock().unwrap();
                     if pending.remove(&id).is_some() {
+                        if target.is_some() {
+                            return Delivery::NoAnswer(Sent { id, conn });
+                        }
                         // From here a late answer finds it in `late` instead.
                         let mut late = self.late.lock().unwrap();
                         if late.len() >= MAX_LATE {
@@ -944,6 +998,7 @@ impl<F: FnOnce()> Session<'_, F> {
             takes(REVIEWS),
             self.text,
             self.pdf,
+            message.get("clientLabel").and_then(Value::as_str),
         );
         self.send(reply(
             id,
@@ -1154,23 +1209,9 @@ impl<F: FnOnce()> Session<'_, F> {
 }
 
 /// Standard base64 with padding, as the app decodes it.
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, &b)| n | (u32::from(b) << (16 - 8 * i)));
-        for i in 0..4 {
-            out.push(if i <= chunk.len() {
-                ALPHABET[((n >> (18 - 6 * i)) & 63) as usize] as char
-            } else {
-                '='
-            });
-        }
-    }
-    out
+pub(crate) fn base64(bytes: &[u8]) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    STANDARD.encode(bytes)
 }
 
 /// An entry's id as a client names it: the host made it, so it is short and plain.
@@ -1223,13 +1264,13 @@ mod tests {
     fn open_requests_go_to_the_latest_hello_and_never_wait_long() {
         let hub = Hub::default();
         assert_eq!(
-            hub.open_request(Map::new(), Path::new("/a.md")),
+            hub.open_request(Map::new(), Path::new("/a.md"), None),
             Delivery::NotConnected
         );
         let first = Outbox::default();
         let second = Outbox::default();
-        hub.join(1, first.clone(), false, false, false);
-        hub.join(2, second.clone(), false, false, false);
+        hub.join(1, first.clone(), false, false, false, None);
+        hub.join(2, second.clone(), false, false, false, None);
         let next = |out: &Outbox| loop {
             if let Some(text) = out.0 .0.lock().unwrap().lines.pop_front() {
                 return text;
@@ -1237,7 +1278,7 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         };
         let answering = thread::scope(|scope| {
-            let waiting = scope.spawn(|| hub.open_request(Map::new(), Path::new("/a.md")));
+            let waiting = scope.spawn(|| hub.open_request(Map::new(), Path::new("/a.md"), None));
             let sent: Value = serde_json::from_str(&next(&second)).unwrap();
             assert_eq!(sent["op"], "openRequest");
             // An answer from another connection is not this app's answer.
@@ -1249,13 +1290,13 @@ mod tests {
         hub.leave(2);
         let start = std::time::Instant::now();
         assert!(matches!(
-            hub.open_request(Map::new(), Path::new("/a.md")),
+            hub.open_request(Map::new(), Path::new("/a.md"), None),
             Delivery::NoAnswer(_)
         ));
         assert!(start.elapsed() < ACK_WAIT + Duration::from_secs(1));
         hub.leave(1);
         assert_eq!(
-            hub.open_request(Map::new(), Path::new("/a.md")),
+            hub.open_request(Map::new(), Path::new("/a.md"), None),
             Delivery::NotConnected
         );
         drop(first);
@@ -1265,9 +1306,10 @@ mod tests {
     fn a_late_queued_answer_is_never_lost_between_waiting_and_keeping() {
         let hub = Hub::default();
         let out = Outbox::default();
-        hub.join(1, out.clone(), false, false, false);
+        hub.join(1, out.clone(), false, false, false, None);
         let unanswered = |hub: &Hub| {
-            let Delivery::NoAnswer(sent) = hub.open_request(Map::new(), Path::new("/a.md")) else {
+            let Delivery::NoAnswer(sent) = hub.open_request(Map::new(), Path::new("/a.md"), None)
+            else {
                 panic!("expected no answer");
             };
             out.0 .0.lock().unwrap().lines.clear();

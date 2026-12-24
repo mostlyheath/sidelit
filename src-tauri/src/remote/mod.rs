@@ -247,7 +247,7 @@ pub struct Resolved {
     machine: String,
     path: PathBuf,
     folder: bool,
-    host: Option<String>,
+    host: link::Pinned,
 }
 
 type Lister = dyn Fn() -> Result<Vec<String>> + Send + Sync;
@@ -804,15 +804,19 @@ impl Inner {
         markdown(&path)?;
         self.listed(&machine)?;
         let link = self.link(&machine)?;
+        let host = link.pinned().ok_or(link::NOT_CONNECTED)?;
         let reply = if folder {
-            link.call("list", object(json!({"dir": path.to_string_lossy()})))?
+            host.call("list", object(json!({"dir": path.to_string_lossy()})))?
         } else {
-            link.call("open", object(json!({"path": path.to_string_lossy()})))?
+            host.call("open", object(json!({"path": path.to_string_lossy()})))?
         };
         let path = path_field(&reply, if folder { "dir" } else { "path" })?;
         markdown(&path)?;
+        if !link.active(&host) {
+            return Err(CHANGED_WHILE_ASKING.into());
+        }
         Ok(Resolved {
-            host: link.host(),
+            host,
             machine,
             path,
             folder,
@@ -822,14 +826,29 @@ impl Inner {
     /// Grants what the person confirmed, unless the label reached another host meanwhile.
     pub fn grant(&self, resolved: &Resolved) -> Result<String> {
         let link = self.link(&resolved.machine)?;
-        if link.host() != resolved.host {
+        let mut grants = self.grants.lock().unwrap();
+        if !link.active(&resolved.host) {
             return Err(CHANGED_WHILE_ASKING.into());
         }
-        self.grant_path(&resolved.machine, &resolved.path, resolved.folder)
+        Self::grant_locked(
+            &mut grants,
+            &resolved.machine,
+            &resolved.path,
+            resolved.folder,
+        )
     }
 
+    #[cfg(test)]
     fn grant_path(&self, machine: &str, path: &Path, folder: bool) -> Result<String> {
-        let mut grants = self.grants.lock().unwrap();
+        Self::grant_locked(&mut self.grants.lock().unwrap(), machine, path, folder)
+    }
+
+    fn grant_locked(
+        grants: &mut Grants,
+        machine: &str,
+        path: &Path,
+        folder: bool,
+    ) -> Result<String> {
         if folder {
             insert(&mut grants.folders, machine, path)?;
         } else {
@@ -855,7 +874,11 @@ impl Inner {
         self.listed(&machine)?;
         // One connection for the exchange: the host that is asked is the one whose `hello` was read. A code or
         // text file is not named to a host that did not say it serves them.
-        let host = self.link(&machine)?.pinned().ok_or(link::NOT_CONNECTED)?;
+        let link = self.link(&machine)?;
+        let host = link.pinned().ok_or(link::NOT_CONNECTED)?;
+        if !self.grants.lock().unwrap().readable(&machine, &path) {
+            return Err(NOT_GRANTED.into());
+        }
         if !link::asked(&path, host.text_files) {
             return Err(TEXT_TOO_OLD.into());
         }
@@ -874,7 +897,7 @@ impl Inner {
         let snapshot = verified(reply)?;
         let mut grants = self.grants.lock().unwrap();
         // A link may lead somewhere the person was not asked about, or to a file of another kind.
-        if !grants.readable(&machine, &canonical) {
+        if !link.active(&host) || !grants.readable(&machine, &canonical) {
             return Err(NOT_GRANTED.into());
         }
         if let Some(arrival) = arrival {
@@ -906,6 +929,9 @@ impl Inner {
         let (machine, path) = self.opened(id)?;
         let link = self.link(&machine)?;
         let host = link.pinned().ok_or(link::NOT_CONNECTED)?;
+        if !self.grants.lock().unwrap().opened(&machine, &path) {
+            return Err(NOT_GRANTED.into());
+        }
         // The tab keeps what it last read; the window says why (`remote_read`'s caller).
         if !link::asked(&path, host.text_files) {
             return Err(TEXT_TOO_OLD.into());
@@ -918,10 +944,15 @@ impl Inner {
                 sidelit_client::ReadError::Fetch(message) => message,
                 sidelit_client::ReadError::Invalid => link::UNREADABLE.into(),
             })?;
+        if !link.active(&host) || !self.grants.lock().unwrap().opened(&machine, &path) {
+            return Err(NOT_GRANTED.into());
+        }
         let Some(sidelit_client::TextSnapshot { text, hash }) = snapshot else {
             return Ok(None);
         };
-        link.seen(&path, &hash);
+        if !link.seen(&host, &path, &hash) {
+            return Err(link::NOT_CONNECTED.into());
+        }
         Ok(Some(Snapshot { text, hash }))
     }
 
@@ -954,12 +985,15 @@ impl Inner {
         if !allowed(&target) {
             return Err(OUTSIDE.into());
         }
-        let reply = self
-            .link(&machine)?
-            .call("image", object(json!({"path": target.to_string_lossy()})))?;
+        let link = self.link(&machine)?;
+        let host = link.pinned().ok_or(link::NOT_CONNECTED)?;
+        if !allowed(&target) {
+            return Err(OUTSIDE.into());
+        }
+        let reply = host.call("image", object(json!({"path": target.to_string_lossy()})))?;
         // A link on that machine may lead out of both.
         let canonical = path_field(&reply, "path")?;
-        if !allowed(&canonical) {
+        if !link.active(&host) || !allowed(&canonical) {
             return Err(OUTSIDE.into());
         }
         let named = crate::service::image_type(&canonical)?;
@@ -1031,6 +1065,9 @@ impl Inner {
         if !host.text_files {
             return Err(TEXT_TOO_OLD.into());
         }
+        if !allowed(&self.grants.lock().unwrap(), &target) {
+            return Err(LINK_OUTSIDE.into());
+        }
         let reply = host.call("open", object(json!({"path": target.to_string_lossy()})))?;
         let canonical = path_field(&reply, "path")?;
         verified(reply)?;
@@ -1038,7 +1075,10 @@ impl Inner {
             // A link on that machine may lead out of both, or to a file of another kind. Checked and granted under
             // one lock: a host that took the label meanwhile has cleared what was open, and nothing is granted on it.
             let mut grants = self.grants.lock().unwrap();
-            if !crate::files::plain_text(&canonical) || !allowed(&grants, &canonical) {
+            if !link.active(&host)
+                || !crate::files::plain_text(&canonical)
+                || !allowed(&grants, &canonical)
+            {
                 return Err(LINK_OUTSIDE.into());
             }
             let hidden = hidden_below(&grants, &machine, folder, &target)
@@ -1054,9 +1094,8 @@ impl Inner {
         }
         // What was true before the question may not be now. The host first: one that took the label has cleared
         // what was open, so the rule fails on it too.
-        let same = link.host().as_deref() == Some(host.host.as_str());
         let mut grants = self.grants.lock().unwrap();
-        if !same {
+        if !link.active(&host) {
             return Err(CHANGED_WHILE_ASKING.into());
         }
         if !allowed(&grants, &canonical) {
@@ -1072,11 +1111,14 @@ impl Inner {
             return Err(NOT_GRANTED.into());
         }
         self.listed(&machine)?;
-        let reply = self
-            .link(&machine)?
-            .call("list", object(json!({"dir": path.to_string_lossy()})))?;
+        let link = self.link(&machine)?;
+        let host = link.pinned().ok_or(link::NOT_CONNECTED)?;
+        if !self.grants.lock().unwrap().folder(&machine, &path) {
+            return Err(NOT_GRANTED.into());
+        }
+        let reply = host.call("list", object(json!({"dir": path.to_string_lossy()})))?;
         let dir = path_field(&reply, "dir")?;
-        if !self.grants.lock().unwrap().folder(&machine, &dir) {
+        if !link.active(&host) || !self.grants.lock().unwrap().folder(&machine, &dir) {
             return Err(NOT_GRANTED.into());
         }
         let mut entries = Vec::new();
@@ -1115,7 +1157,12 @@ impl Inner {
 
     pub fn watch(&self, id: &str, if_hash: Option<String>) -> Result<()> {
         let (machine, path) = self.opened(id)?;
-        self.link(&machine)?.watch(&path, if_hash)
+        let link = self.link(&machine)?;
+        let host = link.pinned().ok_or(link::NOT_CONNECTED)?;
+        if !self.grants.lock().unwrap().opened(&machine, &path) {
+            return Err(NOT_GRANTED.into());
+        }
+        link.watch(&host, &path, if_hash)
     }
 
     pub fn unwatch(&self, id: &str) -> Result<()> {

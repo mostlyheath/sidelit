@@ -416,8 +416,8 @@ pub fn serve(bound: &Bound, host: Arc<Host>) {
                 }
             }
             let slot = Slot(clients);
-            // The whole exchange ends by COMMAND_WAIT, however slowly the request arrives; only a review, once its
-            // request is read, lasts as long as its command waits.
+            // Bound request receipt even for slow senders. A review or a validated
+            // snapshot request has a separate deadline once the command arrives.
             let long = Arc::new(AtomicBool::new(false));
             if let Ok(watchdog) = stream.try_clone() {
                 let long = Arc::clone(&long);
@@ -434,6 +434,12 @@ pub fn serve(bound: &Bound, host: Arc<Host>) {
                 Handled::Answer(answer) => {
                     let _ = (&stream).write_all(line(answer).as_bytes());
                 }
+                Handled::Snapshot(path) => {
+                    long.store(true, Ordering::SeqCst);
+                    crate::snapshot::serve(&host, &stream, &path);
+                    // End a refused or partial snapshot even while the watchdog holds its descriptor.
+                    let _ = stream.shutdown(std::net::Shutdown::Write);
+                }
                 Handled::Review(message) => {
                     // Reviews are bounded by their own count, not by the command's slots.
                     drop(slot);
@@ -447,6 +453,7 @@ pub fn serve(bound: &Bound, host: Arc<Host>) {
 
 enum Handled {
     Answer(Value),
+    Snapshot(String),
     /// A review: served for as long as its command waits.
     Review(Map<String, Value>),
 }
@@ -463,6 +470,12 @@ fn request(host: &Host, stream: &UnixStream, long: &AtomicBool) -> Handled {
     };
     if message.get("v") != Some(&json!(VERSION)) {
         return failed("bad_request");
+    }
+    if message.get("op") == Some(&json!("snapshot")) {
+        return match message.get("path").and_then(Value::as_str) {
+            Some(path) => Handled::Snapshot(path.to_owned()),
+            None => failed("bad_request"),
+        };
     }
     if message.get("op") == Some(&json!("review")) {
         long.store(true, Ordering::SeqCst);
@@ -503,9 +516,16 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
     if message.get("op") == Some(&json!("tailnetDrop")) {
         return json!({"v": VERSION, "dropped": host.tailnet.reap()});
     }
-    if message.get("op") != Some(&json!("open")) {
-        return failed("bad_request");
-    }
+    // A distinct operation ensures an older host cannot silently ignore a target.
+    let target = match message.get("op").and_then(Value::as_str) {
+        Some("clients") => return json!({"v": VERSION, "clients":host.hub.clients()}),
+        Some("open") if !message.contains_key("target") => None,
+        Some("openTarget") => match message.get("target").and_then(Value::as_str) {
+            Some(id) if crate::protocol::valid_target(id) => Some(id),
+            _ => return failed("bad_request"),
+        },
+        _ => return failed("bad_request"),
+    };
     let Some(path) = message.get("path").and_then(Value::as_str) else {
         return failed("bad_request");
     };
@@ -541,11 +561,13 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
     request.insert("append".into(), json!(append));
     // With no app to take it, or none that answered, the request is kept for the list a client
     // asks for when it connects. An app that refused it decided; that is not kept.
-    let (code, sent) = match host.hub.open_request(request, &path) {
+    let (code, sent) = match host.hub.open_request(request, &path, target) {
         Delivery::Queued => return json!({"v": VERSION, "queued": true}),
         Delivery::Refused => return failed("refused"),
         // None of the connected apps could see a waiting entry in this format.
         Delivery::TooOld => return failed("app_too_old"),
+        Delivery::NotConnected if target.is_some() => return failed("target_unavailable"),
+        Delivery::NoAnswer(_) if target.is_some() => return failed("target_uncertain"),
         Delivery::NotConnected => ("not_connected", None),
         Delivery::NoAnswer(sent) => ("no_answer", Some(sent)),
     };

@@ -526,6 +526,8 @@ On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and op
 
 For an original PDF use `sidelit -- paper.pdf` without text flags. The running host and desktop must both support [`pdfFiles`](docs/host-protocol.md#pdf-files) in protocol 1. A PDF up to 64 MiB opens read-only. Older running hosts can reject binary PDFs as invalid text. Updating the command alone leaves an already running host on its previous version.
 
+The optional [live client selector](docs/host-protocol.md#choosing-a-live-client) uses `sidelit --clients` and `sidelit --to ID -- PATH` on a host machine. Targeting needs a supporting command and running host. Existing protocol 1 readers still understand the delivered request. Targeted requests are never kept. A timeout or disconnect may mean the reader received the request without acknowledging it. Do not retry automatically. The separate [snapshot command](docs/host-protocol.md#embedded-snapshot-command) for embedded readers also needs a supporting command and host. Older hosts reject both new operations.
+
 <!-- exit: sidelit on another machine -->
 | Code | When |
 | --- | --- |

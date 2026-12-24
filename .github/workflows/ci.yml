@@ -135,6 +135,7 @@ jobs:
           cargo fmt --manifest-path host/Cargo.toml --check
           cargo clippy --manifest-path host/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path host/Cargo.toml --locked
+          python3 -I -m unittest discover -s extensions/scorro -p test_bridge.py
           host=$(cargo metadata --no-deps --locked --format-version 1 --manifest-path host/Cargo.toml | jq -r '.packages[0].version')
           test "$host" = "$(jq -r .version package.json)" || { echo "host/Cargo.toml and package.json versions differ"; exit 1; }
 

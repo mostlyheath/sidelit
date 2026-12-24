@@ -29,7 +29,7 @@ pub const MIN_HOST: (u64, u64, u64) = (0, 11, 1);
 const MAX_LINE: usize = 6 * crate::files::MAX_BYTES as usize + 64 * 1024;
 const MAX_HELLO: usize = 64 * 1024;
 const MAX_PENDING: usize = 64;
-pub const MAX_WATCHES: usize = 256;
+use sidelit_client::session::Session;
 const HELLO_WAIT: Duration = Duration::from_secs(10);
 // Over `ssh -W` the wait also holds ssh's own connecting and login, which `ConnectTimeout` bounds only in part.
 const PIPE_HELLO_WAIT: Duration = Duration::from_secs(45);
@@ -442,15 +442,9 @@ pub fn refusal(code: Option<&str>) -> String {
 
 #[derive(Default)]
 struct Shared {
-    generation: u64,
-    running: bool,
+    session: Session<Conn>,
     state: Option<State>,
-    conn: Option<Arc<Conn>>,
     root: Option<PathBuf>,
-    /// Watched documents and the hash last read of each, sent again when the link reconnects.
-    watches: HashMap<PathBuf, Option<String>>,
-    /// The host's machine name and root at the first hello, kept across reconnects.
-    host: Option<String>,
     /// The connected host lists `piRequests` in its hello: it can pass a request to a Pi session there.
     pi_requests: bool,
     /// It lists `piAnswers`: it can pass on Pi's answer to an Explain or Review.
@@ -532,6 +526,12 @@ pub struct Pinned {
     pub claude_requests: bool,
 }
 
+impl std::fmt::Debug for Pinned {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pinned")
+    }
+}
+
 impl Pinned {
     pub fn call(&self, op: &str, fields: Map<String, Value>) -> Result<Map<String, Value>, String> {
         self.conn.call(op, fields, CALL_WAIT)
@@ -582,19 +582,17 @@ impl Link {
     }
 
     pub fn running(&self) -> bool {
-        self.shared.lock().unwrap().running
+        self.shared.lock().unwrap().session.running()
     }
 
     /// Starts connecting, unless already at it. Returns at once.
     pub fn start(self: &Arc<Self>) {
         let generation = {
             let mut shared = self.shared.lock().unwrap();
-            if shared.running {
+            let Some(generation) = shared.session.start() else {
                 return;
-            }
-            shared.generation += 1;
-            shared.running = true;
-            shared.generation
+            };
+            generation
         };
         let link = Arc::clone(self);
         thread::spawn(move || link.supervise(generation));
@@ -604,24 +602,29 @@ impl Link {
     pub fn stop(&self, reason: &str) {
         let conn = {
             let mut shared = self.shared.lock().unwrap();
-            shared.generation += 1;
-            shared.running = false;
             shared.root = None;
             shared.state = Some(State::NotConnected {
                 reason: reason.into(),
             });
-            shared.conn.take()
+            shared.session.stop()
         };
         if let Some(conn) = conn {
             conn.close();
         }
         self.wake.notify_all();
+        self.events.reviews_lost(&self.machine);
+        self.events.waiting(&self.machine, None);
         self.events.status(&self.status());
     }
 
     /// Which host the label reached: its machine name and root.
     pub fn host(&self) -> Option<String> {
-        self.shared.lock().unwrap().host.clone()
+        self.shared
+            .lock()
+            .unwrap()
+            .session
+            .host()
+            .map(str::to_owned)
     }
 
     pub fn root(&self) -> Option<PathBuf> {
@@ -634,8 +637,8 @@ impl Link {
     pub fn pinned(&self) -> Option<Pinned> {
         let shared = self.shared.lock().unwrap();
         Some(Pinned {
-            conn: Arc::clone(shared.conn.as_ref()?),
-            host: shared.host.clone()?,
+            conn: shared.session.connection()?,
+            host: shared.session.host()?.to_owned(),
             pi_requests: shared.pi_requests,
             pi_answers: shared.pi_answers,
             text_files: shared.text_files,
@@ -649,45 +652,48 @@ impl Link {
             .shared
             .lock()
             .unwrap()
-            .conn
-            .clone()
+            .session
+            .connection()
             .ok_or(NOT_CONNECTED)?;
-        conn.call(op, fields, CALL_WAIT)
-    }
-
-    pub fn watching(&self, path: &Path) -> bool {
-        self.shared.lock().unwrap().watches.contains_key(path)
-    }
-
-    /// Records the hash last read of a watched document, for the next re-arm.
-    pub fn seen(&self, path: &Path, hash: &str) {
-        if let Some(seen) = self.shared.lock().unwrap().watches.get_mut(path) {
-            *seen = Some(hash.to_string());
+        let result = conn.call(op, fields, CALL_WAIT)?;
+        if !self.shared.lock().unwrap().session.active(&conn) {
+            return Err(NOT_CONNECTED.into());
         }
+        Ok(result)
     }
 
-    pub fn watch(&self, path: &Path, hash: Option<String>) -> Result<(), String> {
-        // The connection and what its host said it serves, together: the one that is asked is the one judged.
-        let conn = {
-            let shared = self.shared.lock().unwrap();
-            if shared.watches.len() >= MAX_WATCHES && !shared.watches.contains_key(path) {
-                return Err("Sidelit watches too many files on that machine.".into());
-            }
-            let conn = shared.conn.clone().ok_or(NOT_CONNECTED)?;
-            if !asked(path, shared.text_files) {
-                return Err(super::TEXT_TOO_OLD.into());
-            }
-            conn
-        };
-        let mut fields = Map::new();
-        fields.insert("path".into(), json!(path.to_string_lossy()));
+    pub fn active(&self, pinned: &Pinned) -> bool {
+        self.shared.lock().unwrap().session.active(&pinned.conn)
+    }
+
+    pub fn seen(&self, pinned: &Pinned, path: &Path, hash: &str) -> bool {
+        self.shared
+            .lock()
+            .unwrap()
+            .session
+            .seen(&pinned.conn, path, hash)
+    }
+
+    pub fn watch(&self, pinned: &Pinned, path: &Path, hash: Option<String>) -> Result<(), String> {
+        if !self.shared.lock().unwrap().session.can_watch(path) {
+            return Err("Sidelit watches too many files on that machine.".into());
+        }
+        if !asked(path, pinned.text_files) {
+            return Err(super::TEXT_TOO_OLD.into());
+        }
+        let mut fields = object(json!({"path":path.to_string_lossy()}));
         if let Some(hash) = &hash {
             fields.insert("ifHash".into(), json!(hash));
         }
-        conn.call("watch", fields, CALL_WAIT)?;
-        let mut shared = self.shared.lock().unwrap();
-        if shared.watches.len() < MAX_WATCHES || shared.watches.contains_key(path) {
-            shared.watches.insert(path.to_path_buf(), hash);
+        pinned.call("watch", fields)?;
+        if !self
+            .shared
+            .lock()
+            .unwrap()
+            .session
+            .watched(&pinned.conn, path, hash)
+        {
+            return Err(NOT_CONNECTED.into());
         }
         Ok(())
     }
@@ -698,7 +704,7 @@ impl Link {
         let _order = self.listing.lock().unwrap();
         let (conn, text_files, pdf_files) = {
             let shared = self.shared.lock().unwrap();
-            let Some(conn) = shared.conn.clone() else {
+            let Some(conn) = shared.session.connection() else {
                 return;
             };
             (conn, shared.text_files, shared.pdf_files)
@@ -710,13 +716,7 @@ impl Link {
         ) else {
             return;
         };
-        let current = self
-            .shared
-            .lock()
-            .unwrap()
-            .conn
-            .as_ref()
-            .is_some_and(|c| Arc::ptr_eq(c, &conn));
+        let current = self.shared.lock().unwrap().session.active(&conn);
         if current {
             self.events.waiting(&self.machine, Some(entries));
         }
@@ -728,6 +728,9 @@ impl Link {
         // The connection and what its host said it serves, together: the answer is judged by the host that gave it.
         let pinned = self.pinned().ok_or(NOT_CONNECTED)?;
         let reply = pinned.call("take", object(json!({"entry": entry})))?;
+        if !self.active(&pinned) {
+            return Err(NOT_CONNECTED.into());
+        }
         let Some(Value::Object(taken)) = reply.get("entry") else {
             return Err(UNREADABLE.into());
         };
@@ -742,19 +745,24 @@ impl Link {
     }
 
     pub fn unwatch(&self, path: &Path) {
-        if self.shared.lock().unwrap().watches.remove(path).is_some() {
-            let _ = self.call("unwatch", object(json!({"path": path.to_string_lossy()})));
+        let conn = self.shared.lock().unwrap().session.unwatch(path);
+        if let Some(conn) = conn {
+            let _ = conn.call(
+                "unwatch",
+                object(json!({"path": path.to_string_lossy()})),
+                CALL_WAIT,
+            );
         }
     }
 
     fn current(&self, generation: u64) -> bool {
-        self.shared.lock().unwrap().generation == generation
+        self.shared.lock().unwrap().session.current(generation)
     }
 
     fn set(&self, generation: u64, state: State) -> bool {
         {
             let mut shared = self.shared.lock().unwrap();
-            if shared.generation != generation {
+            if !shared.session.current(generation) {
                 return false;
             }
             shared.state = Some(state);
@@ -767,7 +775,7 @@ impl Link {
     fn pause(&self, generation: u64, time: Duration) -> bool {
         let deadline = Instant::now() + time;
         let mut shared = self.shared.lock().unwrap();
-        while shared.generation == generation {
+        while shared.session.current(generation) {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return true;
@@ -806,7 +814,10 @@ impl Link {
             match failure {
                 Failure::Stop(state) => {
                     if self.set(generation, state) {
-                        self.shared.lock().unwrap().running = false;
+                        let mut shared = self.shared.lock().unwrap();
+                        if shared.session.current(generation) {
+                            shared.session.stop();
+                        }
                     }
                     break;
                 }
@@ -849,7 +860,15 @@ impl Link {
         // `reviews`: this app takes `reviewRequest`; a host never sends one to an app that does not say so.
         // `textFiles`: it takes a code or other text file too; a host serves and sends only Markdown to an app that
         // does not say so.
-        let hello = json!({"v": PROTOCOL, "id": 1, "op": "hello", "token": endpoint.token,
+        let label = std::env::var("SIDELIT_CLIENT_LABEL")
+            .ok()
+            .filter(|s| {
+                (1..=48).contains(&s.len())
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            })
+            .unwrap_or_else(|| "desktop".into());
+        let hello = json!({"clientLabel":label, "v": PROTOCOL, "id": 1, "op": "hello", "token": endpoint.token,
             "client": format!("Sidelit {}", env!("CARGO_PKG_VERSION")), "capabilities": [REVIEWS, TEXT_FILES, crate::files::PDF_FILES]});
         if !conn.write(&hello) {
             return Err(retry(LOST));
@@ -897,17 +916,13 @@ impl Link {
             &endpoint.local,
         );
         let replaced = {
-            let mut shared = self.shared.lock().unwrap();
-            if shared.generation != generation {
+            let shared = self.shared.lock().unwrap();
+            if !shared.session.current(generation) {
                 drop(shared);
                 conn.close();
                 return Err(retry(LOST));
             }
-            let replaced = shared.host.as_ref().is_some_and(|h| *h != host);
-            if replaced {
-                shared.watches.clear();
-            }
-            replaced
+            shared.session.replaces(&host)
         };
         // What was granted on the host before is void before anything can reach this one: a check made against
         // those grants never finds this connection (`pinned`).
@@ -916,18 +931,16 @@ impl Link {
         }
         {
             let mut shared = self.shared.lock().unwrap();
-            if shared.generation != generation {
+            if !shared.session.attach(generation, host, Arc::clone(&conn)) {
                 drop(shared);
                 conn.close();
                 return Err(retry(LOST));
             }
-            shared.host = Some(host);
             shared.pi_requests = capabilities(&reply).any(|c| c == super::PI_REQUESTS);
             shared.pi_answers = capabilities(&reply).any(|c| c == super::PI_ANSWERS);
             shared.text_files = text_files;
             shared.pdf_files = pdf_files;
             shared.claude_requests = claude_requests;
-            shared.conn = Some(Arc::clone(&conn));
             shared.root = Some(root);
         }
         self.reader(Arc::clone(&conn), reader, text_files, pdf_files);
@@ -956,13 +969,18 @@ impl Link {
         let machine = self.machine.clone();
         // The reader may outlive the link's supervisor, so it holds the link weakly.
         let link = Arc::downgrade(self);
-        let watching = link.clone();
-        let watched = move |path: &Path| watching.upgrade().is_some_and(|link| link.watching(path));
         thread::spawn(move || {
             while let Ok(Line::Text(text)) = read_line(&mut reader, MAX_LINE) {
                 let Ok(Value::Object(message)) = serde_json::from_slice::<Value>(&text) else {
                     continue;
                 };
+                // A reader thread may still have buffered events after disconnect.
+                if !link
+                    .upgrade()
+                    .is_some_and(|l| l.shared.lock().unwrap().session.active(&conn))
+                {
+                    break;
+                }
                 match message.get("op").and_then(Value::as_str) {
                     None => {
                         let Some(id) = message.get("id").and_then(Value::as_u64) else {
@@ -980,7 +998,10 @@ impl Link {
                     }
                     Some("changed") => {
                         let path = message.get("path").and_then(Value::as_str).and_then(clean);
-                        if let Some(path) = path.filter(|p| watched(p)) {
+                        if let Some(path) = path.filter(|p| {
+                            link.upgrade()
+                                .is_some_and(|l| l.shared.lock().unwrap().session.watching(p))
+                        }) {
                             events.changed(&machine, &path);
                         }
                     }
@@ -1058,14 +1079,7 @@ impl Link {
         text_files: bool,
         endpoint: &mut Endpoint,
     ) {
-        let watches: Vec<(PathBuf, Option<String>)> = self
-            .shared
-            .lock()
-            .unwrap()
-            .watches
-            .iter()
-            .map(|(p, h)| (p.clone(), h.clone()))
-            .collect();
+        let watches = self.shared.lock().unwrap().session.rearm(&conn);
         for (path, hash) in watches {
             let mut fields = object(json!({"path": path.to_string_lossy()}));
             if let Some(hash) = hash {
@@ -1094,10 +1108,10 @@ impl Link {
         conn.close();
         {
             let mut shared = self.shared.lock().unwrap();
-            if shared.generation == generation {
-                shared.conn = None;
-                shared.root = None;
+            if !shared.session.dropped(&conn) {
+                return;
             }
+            shared.root = None;
         }
         // A review's way back was this connection; the host has told its command so.
         self.events.reviews_lost(&self.machine);

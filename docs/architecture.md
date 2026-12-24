@@ -236,7 +236,7 @@ For Claude Code on another machine, see `host/src/claude.rs` and `remote/claude.
 
 ## Host and remote documents
 
-See [Document clients](document-clients.md) for shared client responsibilities, current routes and the migration plan.
+See [Document clients](document-clients.md) for the shared [session](../client/src/session.rs), [live targeting](host-protocol.md#choosing-a-live-client) and embedded reads. [Remote integration tests](../src-tauri/src/remote/tests.rs) exercise two clients against two hosts. [Host command tests](../host/tests/host.rs) cover expiry, timeout, refusal and private snapshots. [Bridge tests](../extensions/scorro/test_bridge.py) cover the Tern and Linux bb adapters.
 
 ### Host process, installation and shared Rust modules
 

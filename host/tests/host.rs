@@ -2197,6 +2197,35 @@ fn a_list_from_a_newer_host_is_left_alone_and_a_broken_one_set_aside() {
 }
 
 #[test]
+fn concurrent_takes_have_one_winner() {
+    let place = place();
+    let host = start_and(&place);
+    assert!(run(&place, &["--", "a.md"]).status.success());
+    let (mut one, _) = Conn::hello(&host);
+    let (mut two, _) = Conn::hello(&host);
+    let id = waiting(&mut one)[0]["id"].clone();
+    let gate = std::sync::Barrier::new(2);
+    let take = |client: &mut Conn| {
+        gate.wait();
+        client.call(json!({"op": "take", "entry": id}))
+    };
+    let replies = std::thread::scope(|scope| {
+        let first = scope.spawn(|| take(&mut one));
+        let second = take(&mut two);
+        [first.join().unwrap(), second]
+    });
+    assert_eq!(replies.iter().filter(|r| r["entry"].is_object()).count(), 1);
+    assert_eq!(
+        replies
+            .iter()
+            .filter(|r| r["error"]["code"] == "not_found")
+            .count(),
+        1
+    );
+    assert!(waiting(&mut one).is_empty());
+}
+
+#[test]
 fn take_and_dismiss_are_seen_by_every_client_and_happen_once() {
     let place = place();
     for name in ["b.md", "c.md"] {
@@ -5095,4 +5124,106 @@ fn a_device_paired_again_or_removed_behind_the_hosts_back_is_ended() {
     assert!(live.closed(), "the host ends it without being told");
     let mut after = Conn::tailnet(port);
     assert_eq!(after.code(json!({"op": "hello", "token": new})), "denied");
+}
+
+#[test]
+fn targeted_requests_are_scoped_to_one_live_connection() {
+    let place = place();
+    fs::write(place.root.join("a.pdf"), b"%PDF-1.7").unwrap();
+    let host = start_and(&place);
+    let mut first = Conn::new(&host);
+    first.call(json!({"op":"hello","token":host.token,"clientLabel":"desk"}));
+    let mut latest = Conn::new(&host);
+    latest.call(json!({"op":"hello","token":host.token,"clientLabel":"bad\nlabel","capabilities":["pdfFiles"]}));
+    let list = || {
+        let response = run(&place, &["--clients"]);
+        assert!(response.status.success());
+        assert!(!String::from_utf8_lossy(&response.stdout).contains(&host.token));
+        let clients: Value = serde_json::from_slice(&response.stdout).unwrap();
+        clients["clients"].as_array().unwrap().clone()
+    };
+    let ids = list();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(ids[0]["label"], "desk");
+    assert_eq!(ids[1]["label"], "client");
+    assert_eq!(ids[0]["pdfFiles"], false);
+    let target = ids[0]["id"].as_str().unwrap();
+    assert_ne!(ids[1]["id"], target);
+    let args = ["--to", target, "--", "a.md"];
+    for accepted in [true, false] {
+        let child = spawn(&place, &args);
+        let request = first.event(Duration::from_secs(3)).unwrap();
+        assert_eq!(request["op"], "openRequest");
+        first.send(&json!({"v":1,"id":request["id"],"queued":accepted}));
+        assert_eq!(child.wait_with_output().unwrap().status.success(), accepted);
+    }
+    assert!(!run(&place, &["--to", target, "--", "a.pdf"])
+        .status
+        .success());
+    assert!(!run(&place, &["--to", "desk", "--", "a.md"])
+        .status
+        .success());
+    let child = spawn(&place, &args);
+    let late = first.event(Duration::from_secs(3)).unwrap();
+    let expired = child.wait_with_output().unwrap();
+    assert_eq!(expired.status.code(), Some(1));
+    assert!(stderr(&expired).contains("may have received"));
+    first.send(&json!({"v":1,"id":late["id"],"queued":true}));
+    drop(first);
+    let mut replacement = Conn::new(&host);
+    replacement.call(json!({"op":"hello","token":host.token,"clientLabel":"desk"}));
+    assert!(!run(&place, &args).status.success());
+    assert!(waiting(&mut latest).is_empty());
+    assert!(waiting(&mut replacement).is_empty());
+    assert!(latest.event(Duration::from_millis(100)).is_none());
+    assert!(replacement.event(Duration::from_millis(100)).is_none());
+    assert!(list().iter().all(|app| app["id"] != target));
+}
+
+#[test]
+fn embedded_reader_fetches_a_private_snapshot_without_taking_handoffs() {
+    let p = place();
+    let host = start_and(&p);
+    let (mut app, _) = Conn::hello(&host);
+    let read = |path: &Path| {
+        Command::new(BIN)
+            .args(["snapshot", "--"])
+            .arg(path)
+            .env("XDG_RUNTIME_DIR", &p.runtime)
+            .output()
+            .unwrap()
+    };
+    let md = p.root.join("a.md");
+    let pdf = p.root.join("paper.pdf");
+    let mut data = b"%PDF-1.7\n".to_vec();
+    data.resize(2 * 1024 * 1024 + 13, 0x80);
+    fs::write(&pdf, &data).unwrap();
+    assert_eq!(read(&md).stdout, b"# A\n");
+    assert!(read(&pdf).stdout == data);
+    let alias = p.root.join("alias.md");
+    symlink(&md, &alias).unwrap();
+    let large = p.root.join("large.md");
+    fs::File::create(&large)
+        .unwrap()
+        .set_len(4 * 1024 * 1024 + 1)
+        .unwrap();
+    fs::write(p.root.join("bad.md"), b"a\0b").unwrap();
+    fs::write(p.root.join("bad.pdf"), b"markdown").unwrap();
+    for path in [
+        alias,
+        large,
+        p.root.join("bad.md"),
+        p.root.join("bad.pdf"),
+        p.outside.join("secret.md"),
+        p.root.join("./../root/a.md"),
+    ] {
+        let result = read(&path);
+        assert!(!result.status.success() && result.stdout.is_empty());
+        assert!(!stderr(&result).contains(path.to_str().unwrap()));
+    }
+    let command = spawn(&p, &["--", "a.md"]);
+    let message = app.event(Duration::from_secs(3)).unwrap();
+    assert_eq!(message["op"], "openRequest");
+    app.send(&json!({"v":1,"id":message["id"],"queued":true}));
+    assert!(command.wait_with_output().unwrap().status.success());
 }

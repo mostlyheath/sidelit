@@ -63,6 +63,39 @@ flowchart TD
 
 bb resolves the document through its signed-in file API. The frame receives a filename and content. A line-specific request, conflicting host information, unsupported input or failed read can send you to bb’s original preview. If that happens, check that the thread has access and ask for the whole file. A successful command means bb received the open request. It cannot confirm which viewer you chose.
 
+## Choosing where a document opens
+
+If you want the **desktop app**, ask the agent to list live clients on the document machine. Pick the ID for your connected reader and use it in the second command.
+
+```sh
+sidelit --clients
+sidelit --to "$client_id" -- "reports/Review.pdf"
+```
+
+IDs change when the connection closes. The optional desktop launch variable `SIDELIT_CLIENT_LABEL` makes the list easier to read. Labels alone cannot prove a device’s identity. If the targeted app goes away, the host never hands your request to a different device. If a response times out, check the reader before sending another request.
+
+For the **embedded reader**, the pane or thread already identifies where you want to read. With the matching host and launcher installed, add `--via sidelit` to have Sidelit Host read and validate the file.
+
+```sh
+scorro --host tern --via sidelit "reports/Review.pdf"
+scorro --host bb --via sidelit "reports/Review.pdf"
+```
+
+```mermaid
+flowchart TD
+    A["Agent on document machine"] --> H["Sidelit Host"]
+    H --> V["Verified snapshot"]
+    V --> T["Tern forwarding"]
+    V --> B["Private Linux memory file"]
+    B --> F["bb file API"]
+    T --> R["Reader in selected pane"]
+    F --> S["Reader in selected thread"]
+```
+
+This mode requires the updated `sidelit-host` on PATH and a running host serving the file. Use direct .md, .markdown or .pdf paths. If access fails, the launcher stops. The ordinary commands without `--via sidelit` keep their original access routes.
+
+**Where the bytes go** — Both modes transfer a full snapshot to the receiving device. Tern sends the page from memory. The optional bb route requires a Linux document machine with writable tmpfs at /dev/shm. The launcher uses a private directory and a temporary file readable only by its owner. It removes the name on a read event or cleanup after a timeout or error. Forced termination can leave a file behind until removal or reboot. The OS can swap memory to disk. Reopen from the original path for a fresh copy. Select Scorro as the bb opener before using this mode.
+
 ## What you can do
 
 - **Markdown** supports Find, stepping through matches and reading settings. Use UTF-8 .md, .markdown, .mdown or .mkd files up to 4 MiB. External images and neighboring files are outside this snapshot.

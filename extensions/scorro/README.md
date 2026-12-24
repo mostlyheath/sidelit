@@ -30,6 +30,10 @@ extensions/scorro/open.py "reports/Quarterly review.md"
 
 In a nested session specify `--host bb`, `--host tern` or `--host rex`. The launcher requires the corresponding host context. Use a direct path without parent traversal. Tern and Rex reject symlinks. In bb, `bb thread open "reports/Quarterly review.md" --split right` works after selecting the opener. An accepted request does not imply the person read or approved anything.
 
+## Host-backed reads
+
+Use `--via sidelit` in a connected Tern pane or bb thread to request a verified snapshot from the running local host. Both host binaries must support `snapshot`. This option never falls back after denial. Tern sends the verified page directly from memory. The bb launcher needs Linux tmpfs at /dev/shm and temporarily stages a private file until a read or timeout. See the [storage and targeting details](../../docs/scorro-remote.md#choosing-where-a-document-opens).
+
 ## Verify
 
 ```sh

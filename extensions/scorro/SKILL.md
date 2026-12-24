@@ -7,4 +7,6 @@ Run this skill directory's `open.py` with the quoted path to the requested file.
 
 In bb, the user chooses Scorro as the Markdown and PDF file opener. If they see the built-in preview, explain **Open with → Scorro** or the file default in **Settings → Files → File openers**. In Tern run on the machine that holds the file, inside its connected Tern pane. In Rex the Markdown-only terminal reader supports `/` for Find and `q` to close.
 
+For an explicit Sidelit Host read, add `--via sidelit` in Tern or bb. Use a direct .md, .markdown or .pdf file inside the served root. The bb route requires Linux and briefly stages the snapshot in private tmpfs. After denial or an uncertain result, never switch routes or retry automatically.
+
 Report the handoff as a request only. If it fails, keep the person in their application and explain the relevant setup in the accompanying README.

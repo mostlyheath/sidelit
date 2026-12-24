@@ -36,6 +36,7 @@ mod pi_link;
 mod protocol;
 mod reviews;
 mod setup;
+mod snapshot;
 mod tailnet;
 mod tailscaled;
 mod waiting;
@@ -68,7 +69,8 @@ const START_WAIT: Duration = Duration::from_secs(2);
 const COMMAND_HELP: &str =
     "Sidelit: opens a Markdown, PDF, code, or text file on this machine in a connected Sidelit app, read only.
 
-Usage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH
+Usage: sidelit --clients
+       sidelit [--to ID] [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH
        sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH
        sidelit --help
        sidelit --version
@@ -78,7 +80,9 @@ PATH is a file inside the Sidelit host's root, relative to your current director
 which opens as plain text. HTML and MDX do not open from this machine, and neither do keys,
 credentials, and .env files.
 The command returns once the app has queued the request, not after anyone reads it.
-With no app connected, or none that answers, the running Sidelit host keeps the request and says
+--clients prints JSON with connection IDs and optional self-reported labels. Use --to ID first
+to select one live connection. IDs expire on disconnect. Targeted requests are never kept or rerouted.
+For untargeted requests with no app connected, or none that answers, the running Sidelit host keeps the request and says
 so: the app lists it when it next connects, and nothing opens by itself. Each file is listed once.
 Exit codes: 0 queued or kept, 1 not opened or kept (no Sidelit host running, the app refused
 it or is too old for a code file, or no answer), 2 invalid request.
@@ -105,6 +109,7 @@ document.
 Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host serve --detach [--root DIR] --listen 127.0.0.1:0
        sidelit-host listening
+       sidelit-host snapshot -- ABSOLUTE_PATH
        sidelit-host stop
        sidelit-host setup [--dry-run] [--json]
        sidelit-host setup --tailnet [--remove] [--dry-run] [--json]
@@ -196,6 +201,7 @@ fn main() {
             _ => command(&args),
         },
         Some("serve") => serve(&args[1..]),
+        Some("snapshot") => snapshot::command(&args[1..]),
         Some("listening") if args.len() == 1 => listening(),
         Some("setup") => setup::setup(&args[1..]),
         Some("doctor") => setup::doctor(&args[1..]),
@@ -223,6 +229,26 @@ const WITHHELD: &str =
     "sidelit: the Sidelit host does not serve keys, credentials, or .env files; nothing was opened";
 
 fn command(args: &[String]) -> i32 {
+    if args.first().is_some_and(|arg| arg == "--clients") && args.len() == 1 {
+        if let local::Outcome::Answer(answer) =
+            local::send(&json!({"v":protocol::VERSION,"op":"clients"}))
+        {
+            if answer["v"] == protocol::VERSION && answer["clients"].is_array() {
+                println!("{answer}");
+                return 0;
+            }
+        }
+        eprintln!("sidelit: listing clients requires a running host with targeting support");
+        return NOT_OPENED;
+    }
+    let (target, args) = match args {
+        [flag, id, rest @ ..] if flag == "--to" && protocol::valid_target(id) => (Some(id), rest),
+        [flag, ..] if flag == "--to" => {
+            eprintln!("sidelit: use --to with a live ID from sidelit --clients");
+            return USAGE;
+        }
+        _ => (None, args),
+    };
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let request = match cli::parse(args, &cwd) {
         Ok(Some(request)) => request,
@@ -268,7 +294,7 @@ fn command(args: &[String]) -> i32 {
         eprintln!("{WITHHELD}");
         return USAGE;
     }
-    let message = json!({
+    let mut message = json!({
         "v": protocol::VERSION,
         "op": "open",
         "path": request.path.to_string_lossy(),
@@ -276,6 +302,10 @@ fn command(args: &[String]) -> i32 {
         "stops": request.stops,
         "append": request.append,
     });
+    if let Some(id) = target {
+        message["op"] = json!("openTarget");
+        message["target"] = json!(id);
+    }
     let not_connected = || {
         eprintln!(
             "sidelit: no Sidelit app is connected to {}; nothing was opened",
@@ -319,6 +349,20 @@ fn command(args: &[String]) -> i32 {
     }
     match answer["error"]["code"].as_str().unwrap_or("") {
         "not_connected" => not_connected(),
+        "target_unavailable" => {
+            eprintln!(
+                "sidelit: that client is unavailable. Check sidelit --clients. Nothing was kept."
+            );
+            NOT_OPENED
+        }
+        "target_uncertain" => {
+            eprintln!("sidelit: that client may have received the request. Nothing was kept. Check before retrying.");
+            NOT_OPENED
+        }
+        "bad_request" if target.is_some() => {
+            eprintln!("sidelit: targeted open was rejected. Check sidelit --clients and the host version.");
+            NOT_OPENED
+        }
         "denied" => {
             eprintln!(
                 "sidelit: the file is outside the folder the Sidelit host serves; nothing was opened"

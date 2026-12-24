@@ -31,6 +31,9 @@ class Hosts(unittest.TestCase):
 
         pdf = Path("/tmp/Remote document.PDF")
         self.assertEqual(command("tern", pdf, {"TERN_PANE": "19"})[-1], str(pdf))
+        self.assertEqual(command("tern", pdf, {"TERN_PANE": "19"}, "sidelit")[-1], "--sidelit")
+        with self.assertRaises(ValueError):
+            command("rex", path, {"REX_SESSION":"one","REX_BLOCK":"two"}, "sidelit")
         self.assertIn(str(pdf), command("bb", pdf, {"BB_THREAD_ID": "thread"}))
         with self.assertRaises(ValueError):
             command("rex", pdf, {"REX_SESSION": "session", "REX_BLOCK": "block"})

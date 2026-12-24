@@ -17,16 +17,19 @@ ASSETS = Path(__file__).resolve().parent / "generated"
 sys.path.insert(0, str(ASSETS))
 from markdown import read_markdown, read_pdf
 
+sys.path.insert(0, str(ASSETS.parents[1] / "scorro"))
+from bridge import snapshot as fetch
 
-def render(path):
+
+def render(path, via_host=False):
     pdf = path.suffix.lower() == ".pdf"
     template = "pdf.html" if pdf else "reader.html"
     snapshot = dict(version=1, title=path.name)
     if pdf:
-        data = read_pdf(path)
+        data = fetch(path) if via_host else read_pdf(path)
         snapshot.update(size=len(data))
     else:
-        snapshot.update(text=read_markdown(path))
+        snapshot.update(text=fetch(path).decode("utf-8-sig") if via_host else read_markdown(path))
     metadata = json.dumps(snapshot, ensure_ascii=True).replace("<", "\\u003c")
     html = (ASSETS / template).read_bytes()
     output = BytesIO()
@@ -45,11 +48,11 @@ def render(path):
 
 
 @contextmanager
-def handoff(path):
+def handoff(path, via_host=False):
     # Remote Tern forwards loopback through the pane's own host connection.
     # No path endpoint, disk copy, background service or tailnet listener.
     page = "/" + secrets.token_hex(24)
-    resources = {page: render(path)}
+    resources = {page: render(path, via_host)}
 
     class Snapshot(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -104,10 +107,10 @@ def browser(**operation):
     return json.loads(result.stdout)["ok"]
 
 
-def show(path, owner):
+def show(path, owner, via_host=False):
     if owner <= 0:
         raise ValueError("Missing pane")
-    with handoff(path) as url:
+    with handoff(path, via_host) as url:
         block = browser(op="open", owner=owner, how="beside", url=url)["block"]
         try:
             deadline = time.monotonic() + 45
@@ -126,8 +129,8 @@ def show(path, owner):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 2:
+        if len(sys.argv) != 2 and sys.argv[2:] != ["--sidelit"]:
             raise ValueError()
-        show(Path(sys.argv[1]), int(os.environ["TERN_PANE"]))
+        show(Path(sys.argv[1]), int(os.environ["TERN_PANE"]), len(sys.argv) == 3)
     except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
         sys.exit("Check Tern's browser connection and choose saved Markdown up to 4 MiB or PDF up to 64 MiB.")
