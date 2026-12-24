@@ -45,7 +45,7 @@ The UI can ask for a document. The trusted adapter still checks every request. C
 | Tern | One-use page, adaptive PDF ranges and optional host-pinned Markdown refresh. | Verify reusable sessions across file opens and change notifications. |
 | bb | bb file API pinned to the selected source with in-place Markdown refresh. Optional one-shot host snapshot on Linux. | Prove a trusted adapter can reach the selected Sidelit Host without exposing credentials or widening file access. |
 | Rex | Local terminal integration for Markdown. | Evaluate the same contract within the terminal's capabilities. |
-| Swift clients | Planned. | Run the same protocol fixtures on a phone or tablet with no Mac app running. |
+| Swift | [Standalone Swift and Rust probe](../client/examples/swift/README.md) verified on Linux with two simultaneous clients and two hosts. | Prove discovery and authorization on iPhone and iPad. |
 
 Retain the existing plugin routes until the replacements pass the same reading and safety checks. A fallback that uses a different authority must be explicit. A denial from one host must never trigger a read through another route.
 

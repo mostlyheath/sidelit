@@ -61,6 +61,9 @@ jobs:
           # The Sidelit host will run on the Mac too, so its tests run here as well as on Linux.
           cargo test --manifest-path host/Cargo.toml --locked
 
+      - name: Two standalone Swift clients against two isolated hosts
+        run: sh client/examples/swift/check.sh
+
   # This version against the previous release, both ways (SID-25): saved files, the Pi extension, the preview bridge,
   # and the Sidelit host. A part the previous release cannot take part in is said as skipped in the job's summary.
   compat:
