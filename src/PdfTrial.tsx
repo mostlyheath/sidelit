@@ -58,9 +58,9 @@ export function usePdfPreparation() {
 
 function read(file: PdfFile) {
   if (file.size !== undefined && file.size > pdfLimit) return {};
-  if (!file.machine) return { bytes: file.arrayBuffer() };
+  if (!("remoteRead" in file)) return { bytes: file.arrayBuffer() };
   const controller = new AbortController();
-  return { bytes: file.arrayBuffer(controller.signal), cancelRead: () => controller.abort() };
+  return { source: file.remoteRead(controller.signal), cancelRead: () => controller.abort() };
 }
 
 export default class PdfTrial extends Component<{ workspace?: PdfWorkspace; position?: PdfPosition; preparation: PdfPreparation; file: PdfFile; onClose: () => void }, State> {
@@ -80,7 +80,7 @@ export default class PdfTrial extends Component<{ workspace?: PdfWorkspace; posi
       port.onerror = this.fail;
       Object.assign(this.pending, read(file));
       // The read may reject before the renderer claims it and handles the error.
-      void this.pending.bytes?.catch(() => {});
+      void (this.pending.source ?? this.pending.bytes)?.catch(() => {});
       void import("./scorro/PdfReader").then(module => {
         if (this.pending?.port === port) this.setState({ reader: module.default });
       }, () => { if (this.pending?.port === port) this.fail(); });

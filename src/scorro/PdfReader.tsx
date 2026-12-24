@@ -275,7 +275,10 @@ function Continuous({ doc, number, zoom, jump, turn, position }: {
 
 
 // A host sends a path first. Its size is known only when the native read completes.
-export type PdfFile = { name: string; arrayBuffer(signal?: AbortSignal): Promise<ArrayBuffer>; size?: number; machine?: string };
+export type PdfFile = { name: string; size?: number } & (
+  { machine?: undefined; arrayBuffer(): Promise<ArrayBuffer> } |
+  { machine: string; remoteRead(signal: AbortSignal): NonNullable<PdfInput["source"]> }
+);
 
 export interface PdfPosition {
   page: number; fraction?: number; continuous: boolean; level?: number;
@@ -382,6 +385,11 @@ export default function PdfReader({ file, onClose, claim, workspace, position }:
         frames.clear();
         setError("Couldn’t open this PDF.");
         setDoc(undefined);
+      },
+      onRanges(source) {
+        if (!active) return;
+        setReceiving(false);
+        setRevision(source.revision);
       },
       onBytes(data, useRenderer) {
         if (!active) return;

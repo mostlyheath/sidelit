@@ -353,6 +353,8 @@ Select text on a single page to highlight it or add a private note. Open **Highl
 
 Connect Sidelit to each machine that holds your papers. On that machine run `sidelit -- paper.pdf` from the paper’s folder. Your client can receive papers from multiple machines at once. The tab shows which machine sent it. If you already have another document open, select the new tab to read it. Switching back to the tab reads the file again from the same machine and remembers your page and zoom.
 
+For papers larger than 1 MiB, pages can appear while the rest of the file arrives. Some papers need most of the file to display the first page. Switching tabs stops the transfer. If the file changes during transfer, Sidelit clears the page. Open it again to read the new version.
+
 The limit is 64 MiB. Both the running host and the desktop need PDF support. The [host installer](install-and-how-it-works.md#update-and-remove) updates the bundled skill. Restart the host after upgrading so it serves the new version.
 
 ### What a text document there does

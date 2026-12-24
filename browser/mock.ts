@@ -311,6 +311,8 @@ export function installMock(cfg: MockConfig) {
   const listeners = new Map<number, string>();
   let nextCallback = 0;
   let nextPdfTransfer = 0;
+  const pdfTransfers = new Map<number, { id: string; file: string }>();
+  const pdfBlock = 1024 * 1024;
   const gates = new Map<string, (() => void)[]>((cfg.hold ?? []).map((cmd) => [cmd, []]));
 
   // Set-up: what is at ~/.local/bin/sidelit, and each place Set Up Agents writes, changed only by its commands.
@@ -664,11 +666,23 @@ export function installMock(cfg: MockConfig) {
       return id;
     },
     remote_pdf_start: () => ++nextPdfTransfer,
-    remote_pdf_cancel: () => null,
-    remote_pdf: ({ id }: { id: string }) => {
+    remote_pdf_cancel: ({ transfer }: { transfer: number }) => pdfTransfers.delete(transfer),
+    remote_pdf: ({ id, transfer }: { id: string; transfer: number }) => {
       servedThere(id, machineOf(id));
       if (!remote.grants.includes(id) || !/\.pdf$/i.test(id) || !(id in remote.disk)) throw "PDF unavailable.";
-      return Uint8Array.from(remote.disk[id], c => c.charCodeAt(0)).buffer;
+      const file = remote.disk[id];
+      if (file.length > pdfBlock) pdfTransfers.set(transfer, { id, file });
+      const frame = new Uint8Array(69 + Math.min(file.length, pdfBlock));
+      frame[0] = 1;
+      new DataView(frame.buffer).setUint32(1, file.length, true);
+      frame.fill(97, 5, 69);
+      frame.set(Uint8Array.from(file.slice(0, pdfBlock), c => c.charCodeAt(0)), 69);
+      return frame.buffer;
+    },
+    remote_pdf_chunk: ({ transfer, offset }: { transfer: number; offset: number }) => {
+      const pdf = pdfTransfers.get(transfer);
+      if (!pdf || remote.disk[pdf.id] !== pdf.file) throw "PDF changed.";
+      return Uint8Array.from(pdf.file.slice(offset, offset + pdfBlock), c => c.charCodeAt(0)).buffer;
     },
     remote_open: ({ id }: { id: string }) => {
       machineOf(id);
@@ -1022,7 +1036,7 @@ export function installMock(cfg: MockConfig) {
       if (cmd === "mac_reader" && args instanceof Uint8Array) args = { payload: new TextDecoder().decode(args) };
       const call: Call = { cmd, args: JSON.parse(JSON.stringify(args)) };
       state.calls.push(call);
-      const gate = gates.get(cmd);
+      const gate = gates.get(cmd) ?? (cmd === "remote_pdf_chunk" && gates.get(cmd + ":" + call.args.offset));
       if (gate) await new Promise<void>((go) => gate.push(go));
       const handler = handlers[cmd];
       if (!handler) {

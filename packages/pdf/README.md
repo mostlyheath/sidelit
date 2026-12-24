@@ -42,9 +42,9 @@ Scorro PDF is [MIT licensed](LICENSE). Keep the [Apache 2.0 PDF.js notice](licen
 
 ## Range input
 
-In this checkout, `loadPdf({ port, ranges }, { size, onFailure })` accepts a `PdfRangeSource` in place of `bytes`. Supply a dedicated parser worker and a single authorized revision larger than `rangeChunk` (64 KiB) and at most 64 MiB. Use whole bytes for smaller files.
+In this checkout, `loadPdf({ port, ranges }, { size, onFailure })` accepts a `PdfRangeSource` in place of `bytes`. Supply a dedicated parser worker and a single authorized revision larger than `rangeChunk` (64 KiB) and at most 64 MiB. Use whole bytes for smaller files. When the adapter learns the size only after its first request, pass `source` as a promise resolving to an ArrayBuffer or a PdfRangeSource. Supply only one input.
 
-- Provide `size` and the first `rangeChunk` bytes as `initial`. Return a fresh transferable Uint8Array for each `read(begin, end, signal)`. The end is exclusive. Reads can span several aligned chunks and the final chunk may be short.
+- Provide `size` and one full block as `initial`. The default is 64 KiB. Native sources can set `chunkSize` to 1048576 for files larger than 1 MiB. Keep `adaptiveRanges` on its default 64 KiB blocks. Return a fresh transferable Uint8Array for each `read(begin, end, signal)`. The end is exclusive. Reads can span several aligned chunks and the final chunk may be short.
 - Keep credentials and paths in the adapter. Verify identity, offsets and length before returning bytes. Honor cancellation. Call `dispose()` on close and clear the view on failure, including failures after opening.
 - By default the provider must remain available for later reads. For a delayed whole download, resolve `finishAfter` when the provider should fetch every missing range.
 - Use `autoFetch: true` to let PDF.js interleave page requests with incremental background reads from open. The worker reports completion through `getDownloadInfo()` without copying the whole file back to the UI. In this mode `finishAfter` only delays the completion notification. A temporary provider may shut down when `onComplete` fires. See the [Tern adapter](../../extensions/scorro/pdf.tsx).

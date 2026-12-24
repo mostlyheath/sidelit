@@ -21,7 +21,7 @@ fn pdf_header(bytes: &[u8]) -> bool {
 /// One immutable PDF revision. The adapter must capture a single connection
 /// and an exact path grant. A failed read drops both callbacks and its buffer.
 pub struct Ranges<'a, F, A> {
-    path: &'a str,
+    path: std::borrow::Cow<'a, str>,
     size: usize,
     revision: String,
     source: Option<(F, A)>,
@@ -37,18 +37,19 @@ where
     /// Establish identity from chunk zero. The caller owns the returned bytes
     /// and should pass them directly to the renderer as its initial data.
     pub fn open(
-        path: &'a str,
+        path: impl Into<std::borrow::Cow<'a, str>>,
         mut fetch: F,
         authorize: A,
     ) -> Result<(Self, Vec<u8>), TransferError<E>> {
-        if !crate::clean_path(path) {
+        let path = path.into();
+        if !crate::clean_path(&path) {
             return Err(TransferError::Invalid);
         }
         authorize().map_err(TransferError::Fetch)?;
         let chunk = fetch(0).map_err(TransferError::Fetch)?;
         let (size, revision) = identity(&chunk)?;
         let mut first = Vec::new();
-        decode(&mut first, path, 0, size, &chunk)?;
+        decode(&mut first, &path, 0, size, &chunk)?;
         authorize().map_err(TransferError::Fetch)?;
         Ok((
             Self {
@@ -99,7 +100,7 @@ where
             if size != self.size || revision != self.revision {
                 return Err(TransferError::Changed);
             }
-            decode(&mut bytes, self.path, offset, size, &chunk)?;
+            decode(&mut bytes, &self.path, offset, size, &chunk)?;
         }
         authorize().map_err(TransferError::Fetch)?;
         self.source = Some((fetch, authorize));

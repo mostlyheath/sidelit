@@ -1619,8 +1619,8 @@ pub fn remote_pdf_start(remote: Managed<'_, Remote>) -> Result<u32> {
 #[tauri::command]
 pub fn remote_pdf_cancel(remote: Managed<'_, Remote>, transfer: u32) {
     let read = remote.0.transfers.lock().unwrap().remove(transfer);
-    if let Some(cancel) = read {
-        cancel.cancel();
+    if let Some(read) = read {
+        read.cancel.cancel();
     }
 }
 
@@ -1631,16 +1631,21 @@ pub async fn remote_pdf(
     transfer: u32,
 ) -> Result<tauri::ipc::Response> {
     let inner = Arc::clone(&remote.0);
-    let cancel = inner.transfers.lock().unwrap().claim(transfer)?;
-    let result = blocking(move || inner.read_pdf(&id, &cancel)).await;
-    remote
-        .0
-        .transfers
-        .lock()
-        .unwrap()
-        .remove(transfer)
-        .ok_or("PDF read cancelled.")?;
-    result.map(tauri::ipc::Response::new)
+    blocking(move || inner.pdf_part(transfer, Some(id), 0))
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
+pub async fn remote_pdf_chunk(
+    remote: Managed<'_, Remote>,
+    transfer: u32,
+    offset: usize,
+) -> Result<tauri::ipc::Response> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.pdf_part(transfer, None, offset))
+        .await
+        .map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]

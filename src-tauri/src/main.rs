@@ -591,6 +591,7 @@ fn main() {
             remote::remote_pdf_start,
             remote::remote_pdf_cancel,
             remote::remote_pdf,
+            remote::remote_pdf_chunk,
             remote::remote_read,
             remote::remote_image,
             remote::remote_linked,

@@ -1,3 +1,4 @@
+import type { PdfRangeSource } from "@sidelit/scorro-pdf";
 import { CLIPBOARD_ONLY, isClipboard } from "./clipboard-page";
 import { invoke } from "@tauri-apps/api/core";
 import { feedbackSelection, type FeedbackMessage } from "./inspection";
@@ -524,23 +525,57 @@ export const api = {
   remoteRoot: (machine: string) => invoke<string>("remote_root", { machine }),
   /** Asks the person in a native dialog; the identity it granted, or null if they declined. */
   remoteChoose: (id: string, folder: boolean) => withPaths([id], () => invoke<string | null>("remote_choose", { id, folder })),
-  remotePdf: (id: string, signal?: AbortSignal) => withPaths([id], async () => {
-    signal?.throwIfAborted();
-    // Reserve before starting the blocking job. An early close can then
-    // retire this exact read even if the two IPC calls arrive out of order.
+  remotePdf: (id: string, signal: AbortSignal) => withPaths<ArrayBuffer | PdfRangeSource>([id], async () => {
+    signal.throwIfAborted();
     const transfer = await invoke<number>("remote_pdf_start");
     const cancel = () => { void invoke<void>("remote_pdf_cancel", { transfer }).catch(() => {}); };
-    if (signal?.aborted) {
+    const finish = () => signal.removeEventListener("abort", cancel);
+    // A close may have arrived while Rust was reserving the transfer.
+    if (signal.aborted) {
       cancel();
-      throw new DOMException("Closed PDF", "AbortError");
+      signal.throwIfAborted();
     }
-    signal?.addEventListener("abort", cancel, { once: true });
+    signal.addEventListener("abort", cancel, { once: true });
     try {
-      const bytes = await invoke<ArrayBuffer>("remote_pdf", { id, transfer });
-      signal?.throwIfAborted();
-      return bytes;
-    } finally {
-      signal?.removeEventListener("abort", cancel);
+      const frame = await invoke<ArrayBuffer>("remote_pdf", { id, transfer });
+      signal.throwIfAborted();
+      const block = 1024 * 1024;
+      const header = new DataView(frame);
+      const size = header.getUint32(1, true);
+      const revision = new TextDecoder().decode(new Uint8Array(frame, 5, 64));
+      if (header.getUint8(0) !== 1 || !size || size > 64 * block ||
+          !/^[a-f0-9]{64}$/i.test(revision) || frame.byteLength !== 69 + Math.min(size, block))
+        throw Error("Invalid PDF header");
+      if (size <= block) {
+        finish();
+        return frame.slice(69);
+      }
+      // Keep the reservation alive until PDF.js receives every distinct chunk.
+      let remaining = Math.ceil(size / block) - 1;
+      return {
+        size, revision, initial: new Uint8Array(frame, 69), chunkSize: block, autoFetch: true,
+        async read(begin, end, stop) {
+          const bytes = end - begin > block ? new Uint8Array(end - begin) : undefined;
+          for (let offset = begin; offset < end; offset += block) {
+            stop.throwIfAborted();
+            signal.throwIfAborted();
+            const data = await invoke<ArrayBuffer>("remote_pdf_chunk", { transfer, offset });
+            stop.throwIfAborted();
+            signal.throwIfAborted();
+            if (data.byteLength !== Math.min(block, size - offset)) throw Error("Invalid PDF chunk");
+            remaining--;
+            if (remaining === 0) finish();
+            if (!bytes) return new Uint8Array(data);
+            bytes.set(new Uint8Array(data), offset - begin);
+          }
+          if (!bytes) throw Error("Empty PDF range");
+          return bytes;
+        },
+      };
+    } catch (error) {
+      finish();
+      if (!signal.aborted) cancel();
+      throw error;
     }
   }),
   remoteOpen: (id: string) => withPaths([id], () => invoke<Opened>("remote_open", { id })),

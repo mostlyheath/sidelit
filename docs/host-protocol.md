@@ -110,7 +110,7 @@ A queue acknowledgement covers the request. When its tab becomes active the clie
 {"v":1,"op":"pdfChunk","id":8,"path":"/home/me/paper.pdf","offset":0}
 ```
 
-A success reply includes `v`, `id`, the exact `path` and byte `offset`, total byte `size`, a `revision` string and standard Base64 `data`. Offsets start at zero and advance in 1 MiB steps. Every chunk is exactly 1 MiB except a shorter final chunk. The file must be a regular PDF under the served root with a case-insensitive `.pdf` extension, at most 64 MiB, subject to the same credential exclusions as code. The text limit stays at 16 MiB.
+A success reply includes `v`, `id`, the exact `path` and byte `offset`, total byte `size`, a `revision` string and standard Base64 `data`. Read offset zero first to establish the revision. Subsequent offsets may arrive in any order and must be multiples of 1 MiB. Every chunk is exactly 1 MiB except a shorter final chunk. The file must be a regular PDF under the served root with a case-insensitive `.pdf` extension, at most 64 MiB, subject to the same credential exclusions as code. The text limit stays at 16 MiB.
 
 The revision is an opaque 64-digit hex token derived from file identity, size and modification and change times. The host compares metadata before and after each read. The client pins one connection, checks the path, offset, size and revision throughout, verifies lengths and the PDF header, and discards incomplete or inconsistent results. Retry starts at zero. The host stores no open transfer or temporary file.
 

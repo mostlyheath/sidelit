@@ -282,6 +282,39 @@ fn two_hosts_send_binary_pdfs_to_one_client() {
     assert!(b.hand_over(&["--", "paper.PDF"]).status.success());
     assert_eq!(r.pdf(&two).unwrap(), second);
     assert_eq!(r.pdf(&one).unwrap(), first);
+    let chunk = crate::files::PDF_CHUNK;
+    let start = || {
+        let transfer = r.transfers.lock().unwrap().reserve().unwrap();
+        let frame = r.pdf_part(transfer, Some(one.clone()), 0).unwrap();
+        assert_eq!(frame[0], 1);
+        assert_eq!(&frame[1..5], &(first.len() as u32).to_le_bytes());
+        assert_eq!(&frame[69..], &first[..chunk]);
+        transfer
+    };
+    let transfer = start();
+    assert_eq!(r.pdf_part(transfer, None, 2 * chunk).unwrap(), [0xff]);
+    assert_eq!(
+        r.pdf_part(transfer, None, chunk).unwrap(),
+        first[chunk..2 * chunk]
+    );
+    assert!(r.pdf_part(transfer, None, chunk).is_err());
+    let transfer = start();
+    assert_eq!(r.pdf_part(transfer, None, 2 * chunk).unwrap(), [0xff]);
+    assert!(r.pdf_part(transfer, None, 2 * chunk).is_err());
+    assert!(r.pdf_part(transfer, None, chunk).is_err());
+    let transfer = start();
+    let replacement = a.root.join("replacement.pdf");
+    fs::write(&replacement, &first).unwrap();
+    fs::rename(replacement, &pa).unwrap();
+    assert!(r
+        .pdf_part(transfer, None, chunk)
+        .unwrap_err()
+        .contains("changed"));
+    assert!(r.pdf_part(transfer, None, 2 * chunk).is_err());
+    let transfer = start();
+    r.disconnect("arthur");
+    assert!(r.pdf_part(transfer, None, chunk).is_err());
+    assert_eq!(r.pdf(&two).unwrap(), second);
     assert_eq!(r.open(&one).unwrap_err(), NOT_GRANTED);
     assert_eq!(r.pdf(&identity("marvin", &pa)).unwrap_err(), NOT_GRANTED);
     let queued = window.queued.lock().unwrap();

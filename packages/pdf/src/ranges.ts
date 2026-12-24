@@ -8,6 +8,9 @@ export { rangeChunk } from "./adaptive.js";
 export interface PdfRangeSource {
   size: number;
   initial: Uint8Array;
+  /** Optional native block alignment in bytes. Defaults to 64 KiB. */
+  chunkSize?: number;
+  revision?: string;
   read(begin: number, end: number, signal: AbortSignal): Promise<Uint8Array>;
   /** Let PDF.js fetch in the background from open, interleaved with page reads. */
   autoFetch?: boolean;
@@ -32,7 +35,9 @@ export class RangeTransport extends PDFDataRangeTransport {
 
   override requestDataRange(begin: number, end: number) {
     if (this.controller.signal.aborted) return;
-    if (!validRange(begin, end, this.length)) {
+    const block = this.source.chunkSize;
+    if (!validRange(begin, end, this.length) ||
+        (block && (begin % block || (end !== this.length && end % block)))) {
       this.failed();
       return;
     }

@@ -54,7 +54,7 @@ Retain the existing plugin routes until the replacements pass the same reading a
 1. Resolve the selected connection. A machine label is a routing hint. A host replacing another under the same label invalidates earlier grants. Never treat a label or a reading position as proof of access.
 2. Interpret the v1 remote name as a machine label and an absolute Unix path. Preserve literal characters including percent signs. Reject ambiguous paths. The host resolves the canonical path and the adapter checks it against the grant. A path can name a different file after replacement. V1 provides no durable identity across renames or devices.
 3. Treat a revision as scoped to its host and canonical path. Text uses the hash of the UTF-8 bytes. A PDF revision is an opaque transfer token. An open request carries a path, so the eventual read can see a newer version. A review that requires a specific version needs separate checks.
-4. Keep one pinned connection throughout a PDF transfer. Verify each 1 MiB chunk, enforce the 64 MiB limit and discard partial bytes on failure. Check the exact PDF grant before each fetch and again before display. Installed clients assemble the complete file. The SDK supports aligned reads in any order for the Tern benchmark.
+4. Keep one pinned connection throughout a PDF transfer. Verify each 1 MiB chunk, enforce the 64 MiB limit and discard partial bytes on failure. Check the exact PDF grant before each fetch and again before display. The desktop client uses SDK ranges to serve page requests in any order.
 5. For text, check the 16 MiB protocol limit and the hash. Retain the current snapshot on a failed refresh and report the failure. Reuse it only for the matching conditional read. Independent plugin input limits still apply.
 6. On disconnect or revocation, stop new reads and invalidate pending operations. Clients must reject late responses from a superseded connection or document. Already delivered content cannot be recalled. Treat the receiving device as trusted. Cross-device progress and offline document copies require separate choices.
 
@@ -108,7 +108,11 @@ The adapter captures a single authorized connection and an exact path. It gives 
 
 `Ranges::read(start..end)` validates the half-open interval, rechecks access before each host call and again before returning the complete interval. A malformed reply, changed revision, lost connection or revoked grant invalidates the reader. The adapter must discard rendered content and pending work on failure. A fresh grant and connection require a fresh reader. Bytes already delivered cannot be recalled.
 
-The desktop adapter uses `assemble_checked` to retain whole-file delivery and the same grant checks. Each active read owns an [SDK cancellation handle](../client/src/cancel.rs). The transport registers one wake function for the current chunk while waiting. Cancellation removes that request’s sender, wakes the blocked read and drops partial bytes. The host might finish an already transmitted request. Its late response is ignored. The connection stays usable for other documents, watches and reviews.
+The desktop adapter starts a `Ranges` reader on activation. The first binary IPC response carries version 1, a four-byte little-endian total length, the 64 ASCII bytes of the opaque host revision and the first chunk. PDFs up to 1 MiB are complete at that point. For larger files the webview supplies PDF.js with an aligned 1 MiB source. It can request the page index at the end while the middle is still missing. PDF.js fills gaps in the background. Leaving a tab active eventually transfers the entire document.
+
+`remote_pdf_chunk` accepts only the transfer number and offset. Rust serializes requests within each transfer, tracks delivered chunks in a 64-bit mask and retires the reader on completion, error or cancellation. It holds no decoded chunks between calls. The [desktop browser tests](../browser/scorro-pdf.spec.ts) block a middle chunk and check visible text, pixels, tab-only marks, replacement and close. The [Rust tests](../src-tauri/src/remote/tests.rs) request the tail first and exercise identical file replacement across real host connections.
+
+Each active read owns an [SDK cancellation handle](../client/src/cancel.rs). The transport registers one wake function for the current chunk while waiting. Cancellation removes that request’s sender, wakes the blocked read and drops partial bytes. The host might finish an already transmitted request. Its late response is ignored. The connection stays usable for other documents, watches and reviews.
 
 ```mermaid
 sequenceDiagram
@@ -117,11 +121,20 @@ sequenceDiagram
     participant Link as Host connection
     Tab->>App: Reserve a transfer number
     Tab->>App: Read an approved PDF
-    App->>Link: Request chunk on pinned connection
+    App->>Link: Request first chunk on pinned connection
+    Link-->>App: Size, revision and first chunk
+    App-->>Tab: Verified initial data
+    Tab->>App: Request tail for page index
+    App->>Link: Request final chunk
+    Link-->>App: Same revision and exact offset
+    App-->>Tab: Verified tail
+    Tab->>Tab: Render page when dependencies arrive
+    Tab->>App: Fill a missing range
+    App->>Link: Request middle chunk
     Tab->>App: Switch away and cancel
     App->>Link: Retire this request ID
     Link-->>App: Wake pending read
-    App->>App: Drop partial buffer
+    App->>App: Retire range reader
     Link->>Link: Ignore late reply
 ```
 
@@ -143,4 +156,4 @@ The first useful experiment would use [Blood's verification library](https://git
 
 ### Adaptive delivery in embedded clients
 
-Acquisition and presentation are separate. Tern first freezes the entire file on the document machine. With `--via sidelit`, the host command completes its existing SDK checks before serving any bytes to the browser. The [PDF client](../packages/pdf/README.md#range-input) can then prioritize page data over the forwarded connection. Its shared `adaptiveRanges` wrapper coalesces adjacent requests and consumes preloaded blocks once. Tern owns HTTP requests and revision checks. The [adaptive tests](../tests/pdf-adaptive.test.ts) exercise jumps past stalled work, bounded lookahead and aborts during grouped reads. Its 64 KiB units do not change the host protocol. bb and desktop still receive whole PDFs. See the [Tern sequence](scorro-remote.md#tern-walkthrough).
+Acquisition and presentation are separate. Tern first freezes the entire file on the document machine. With `--via sidelit`, the host command completes its existing SDK checks before serving any bytes to the browser. The [PDF client](../packages/pdf/README.md#range-input) can then prioritize page data over the forwarded connection. Its shared `adaptiveRanges` wrapper coalesces adjacent requests and consumes preloaded blocks once. Tern owns HTTP requests and revision checks. The [adaptive tests](../tests/pdf-adaptive.test.ts) exercise jumps past stalled work, bounded lookahead and aborts during grouped reads. Its 64 KiB units do not change the host protocol. bb still receives whole PDFs. See the [Tern sequence](scorro-remote.md#tern-walkthrough).

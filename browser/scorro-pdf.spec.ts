@@ -5,7 +5,7 @@ import { BASE, ROOT, test, expect, editor, tabButton, modeButton, typeAtEnd } fr
 // An original short PDF. Distinct colors catch stale pixels even when
 // the text and the page number have already advanced.
 // Keep real research documents out of the fixture and the public build.
-function example(first = "Introduction", color = "0 0 0.8", third = false) {
+function example(first = "Introduction", color = "0 0 0.8", third = false, padding = 0) {
   const stream = (text: string, rgb: string) => {
     const draw = rgb + " rg 50 500 90 40 re f BT /F1 14 Tf 50 470 Td (" + text + ") Tj ET";
     return "<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream";
@@ -17,6 +17,7 @@ function example(first = "Introduction", color = "0 0 0.8", third = false) {
     page(6), page(7), "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", stream(first, color), stream("Second timeline", "0 0.55 0.1"),
   ];
   if (third) objects.push(page(9), stream("Third timeline", "0.8 0 0"));
+  if (padding) objects.push("<< /Length " + padding + " >>\nstream\n" + "x".repeat(padding) + "\nendstream");
   return pdfFile(objects);
 }
 
@@ -935,6 +936,42 @@ test.describe("PDFs handed over by connected Sidelit hosts", () => {
     [b]: example("Other paper", "0.8 0 0").buffer.toString("latin1"),
   } };
   test.use({ editorFirst: false, config: { ...BASE, open: [], remote, storage: { remoteMachines: JSON.stringify(["arthur", "marvin"]) } } });
+
+  for (const action of ["complete", "replace", "close"]) {
+    test("progressive remote PDF paints before the middle arrives then handles " + action, async ({ page, mock }) => {
+      const block = 1024 * 1024;
+      const gate = "remote_pdf_chunk:" + block;
+      await mock.changeRemote(a, example("Introduction", "0 0 0.8", false, 3 * block).buffer.toString("latin1"));
+      await mock.hold(gate);
+      await mock.fromHost("arthur", [arrival(a)]);
+      const pdf = page.locator(".pdf-reader");
+      await expectPage(pdf, "Introduction", "blue");
+      const offsets = async () => (await mock.calls("remote_pdf_chunk")).map(c => c.args.offset);
+      await expect.poll(offsets).toContain(block);
+      expect(await offsets()).toContain(3 * block);
+      if (action === "complete") {
+        await selectPdfText(page);
+        await page.getByRole("button", { name: "Highlight", exact: true }).click();
+        await expect(pdf.locator(".pdf-mark").first()).toBeVisible();
+      }
+      if (action === "replace") await mock.changeRemote(a, remote.files[b]);
+      if (action === "close") {
+        await page.getByRole("button", { name: "Close PDF", exact: true }).click();
+        await expect.poll(async () => (await mock.calls("remote_pdf_cancel")).length).toBe(1);
+      }
+      await mock.release(gate);
+      if (action === "replace") {
+        await expect(pdf.getByRole("alert")).toBeVisible();
+        await expect(pdf.locator("canvas")).toHaveCount(0);
+      } else if (action === "complete") {
+        await expect.poll(offsets).toHaveLength(3);
+        await expectPage(pdf, "Introduction", "blue");
+        await expect(pdf.locator(".pdf-mark").first()).toBeVisible();
+        expect(await mock.calls("store_annotations")).toHaveLength(0);
+        expect(await mock.calls("remote_pdf_cancel")).toHaveLength(0);
+      } else await expect(pdf).toHaveCount(0);
+    });
+  }
 
   test("remote PDF marks stay in one tab and never reach native storage", async ({ page, mock }) => {
     await page.setViewportSize({ width: 390, height: 844 });

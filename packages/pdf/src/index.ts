@@ -142,6 +142,7 @@ export type PdfInput = {
   port: Worker;
   renderer?: ReturnType<typeof prepareRenderer>;
   bytes?: Promise<ArrayBuffer>;
+  source?: Promise<PdfRangeSource | ArrayBuffer>;
   cancelRead?: () => void;
   ranges?: PdfRangeSource;
 };
@@ -151,12 +152,13 @@ export class PdfReadError extends Error {}
 
 interface LoadOptions {
   size?: number;
+  onRanges?: (source: PdfRangeSource) => void;
   onBytes?: (data: ArrayBuffer, useRenderer: boolean) => void;
   onFailure?: () => void;
 }
 
 /** Claim a dedicated parser and optional prepared renderer. Dispose on close, even during loading. */
-export function loadPdf({ port, bytes, cancelRead, ranges, renderer }: PdfInput, options: LoadOptions = {}) {
+export function loadPdf({ port, bytes, source, cancelRead, ranges: supplied, renderer }: PdfInput, options: LoadOptions = {}) {
   let loading: PDFDocumentLoadingTask | undefined;
   let worker: PDFWorker | undefined;
   let transport: RangeTransport | undefined;
@@ -186,17 +188,24 @@ export function loadPdf({ port, bytes, cancelRead, ranges, renderer }: PdfInput,
     worker = PDFWorker.create({ port, verbosity: VerbosityLevel.ERRORS });
     let data: ArrayBuffer | undefined;
     let useRenderer = false;
+    if ((source && bytes) || (supplied && (source || bytes))) throw new PdfReadError("Ambiguous PDF input");
+    let input: PdfRangeSource | ArrayBuffer | undefined;
+    try { input = supplied ?? await (source ?? bytes); }
+    catch { throw new PdfReadError("Unable to read the PDF"); }
+    if (disposed) throw new DOMException("Closed PDF", "AbortError");
+    const ranges = input instanceof ArrayBuffer ? undefined : input;
+    const block = ranges?.chunkSize ?? rangeChunk;
     if (ranges) {
-      if (bytes || !Number.isSafeInteger(ranges.size) || ranges.size > pdfLimit ||
-          ranges.size <= rangeChunk || (options.size !== undefined && options.size !== ranges.size) ||
-          ranges.initial.length !== rangeChunk ||
-          String.fromCharCode(...ranges.initial.subarray(0, 5)) !== "%PDF-")
+      if (!Number.isSafeInteger(ranges.size) || ranges.size > pdfLimit ||
+          (block !== rangeChunk && block !== 1024 * 1024) ||
+          ranges.size <= block || (options.size !== undefined && options.size !== ranges.size) ||
+          ranges.initial.length !== block ||
+          !String.fromCharCode(...ranges.initial.subarray(0, 1024)).includes("%PDF-"))
         throw new PdfReadError("Invalid PDF range source");
       transport = new RangeTransport(ranges, fail);
+      options.onRanges?.(ranges);
     } else {
-      try { data = await bytes; }
-      catch { throw new PdfReadError("Unable to read the PDF"); }
-      if (disposed) throw new DOMException("Closed PDF", "AbortError");
+      data = input instanceof ArrayBuffer ? input : undefined;
       if (!data || data.byteLength > pdfLimit || (options.size ?? 0) > pdfLimit)
         throw new PdfSizeError("Choose a PDF of 64 MiB or less.");
       useRenderer = Math.max(options.size ?? 0, data.byteLength) <= rendererLimit;
@@ -210,7 +219,7 @@ export function loadPdf({ port, bytes, cancelRead, ranges, renderer }: PdfInput,
     try {
       if (prepared) GlobalWorkerOptions.rendererPorts = [prepared];
       loading = getDocument({
-        worker, ...(transport ? { range: transport, rangeChunkSize: rangeChunk,
+        worker, ...(transport ? { range: transport, rangeChunkSize: block,
           disableAutoFetch: !ranges?.autoFetch, disableStream: true } : { data }), CanvasFactory: PdfCanvasFactory, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
         useWasm: false, disableWorkerRendering: !useRenderer, maxImageSize: 24_000_000,
         canvasMaxAreaInBytes: maxPixels * 4,

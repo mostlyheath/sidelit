@@ -86,8 +86,8 @@ function open() {
     }
   });
   observer.observe(host, { childList: true, subtree: true, attributeFilter: ["role"] });
-  root.render(<PdfReader file={file} claim={source => ranges ? { port: startWorker(), ranges } : {
-    port: startWorker(), bytes: source.arrayBuffer(),
+  root.render(<PdfReader file={file} claim={() => ranges ? { port: startWorker(), ranges } : {
+    port: startWorker(), bytes: file.arrayBuffer(),
     renderer: size <= rendererLimit ? prepareRenderer() : undefined,
   }}
     onClose={() => {
