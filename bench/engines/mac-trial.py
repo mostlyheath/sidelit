@@ -20,10 +20,15 @@ PROBE = driver.PROBE
 
 def processes(app):
     records = {}
-    for line in subprocess.check_output(['ps', '-axo', 'pid=,comm='], text=True).splitlines():
+    for line in subprocess.check_output(['ps', '-wwaxo', 'pid=,comm='], text=True).splitlines():
         pair = line.split(None, 1)
-        if len(pair) == 2 and ('/com.apple.WebKit.' in pair[1] or pair[1] == str(app)):
-            records[int(pair[0])] = pair[1].rsplit('/', 1)[-1]
+        if len(pair) != 2:
+            continue
+        name = pair[1].rsplit('/', 1)[-1]
+        # ps can give a service name without its bundle path. Only the exact
+        # executable path identifies our app. Trace still verifies ownership.
+        if name.startswith('com.apple.WebKit.') or pair[1] == str(app):
+            records[int(pair[0])] = name
     return records
 
 

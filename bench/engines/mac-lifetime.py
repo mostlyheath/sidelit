@@ -64,6 +64,10 @@ def probe(track_pages=False, controls=False):
     return source
 
 
+class MissingWebKit(RuntimeError):
+    """Only expected role names leave the sampler, never PIDs or paths."""
+
+
 class Trace:
     def __init__(self, app, recovery, tail=3, track_pages=False):
         self.app = app
@@ -105,8 +109,12 @@ class Trace:
             raise RuntimeError('Expected one test app')
         family = {pid: name for pid, name in rows.items() if pid not in self.before
                   and name in COMPONENTS and trial.owner(pid) == owner}
-        if set(family.values()) != set(COMPONENTS):
-            raise RuntimeError('Incomplete WebKit process attribution')
+        missing = set(COMPONENTS) - set(family.values())
+        if missing:
+            observed = {name for pid, name in rows.items() if pid not in self.before}
+            reasons = [name + (' (owner mismatch)' if name in observed else ' (not observed)')
+                       for name in sorted(missing)]
+            raise MissingWebKit('Incomplete WebKit process attribution: ' + ', '.join(reasons))
         return family
 
     def mark(self, event):

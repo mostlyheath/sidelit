@@ -2,14 +2,47 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
-from mac_pdf import BLOCK, generate, memory, server, summary, visit
+from mac_pdf import BLOCK, ROOT, generate, memory, server, start_trace, summary, visit
 
 
 class BenchmarkTest(unittest.TestCase):
+    @patch('mac_pdf.time.sleep')
+    def test_webkit_delayed_or_wrong_owner(self, sleep):
+        lifetime = runpy.run_path(str(ROOT / 'bench/engines/mac-lifetime.py'))
+        trial = lifetime['trial']
+        missing = lifetime['MissingWebKit']
+        trace = Mock()
+        trace.start.side_effect = [missing('late'), None]
+        self.assertIsNone(start_trace(trace, missing))
+        sleep.assert_called_once_with(.2)
+        trace.start.side_effect = missing('unavailable')
+        self.assertEqual(start_trace(trace, missing), 'unavailable')
+        trace.start.side_effect = RuntimeError('Ambiguous app identity')
+        with self.assertRaises(RuntimeError):
+            start_trace(trace, missing)
+        ps = """1 /test/sidelit
+2 com.apple.WebKit.GPU
+3 /XPC/com.apple.WebKit.WebContent
+4 /XPC/com.apple.WebKit.Networking
+5 /other/sidelit"""
+        with patch.object(subprocess, 'check_output', return_value=ps), \
+                patch.object(trial, 'owner', create=True, return_value=1) as owner:
+            trace = lifetime['Trace'](Path('/test/sidelit'), False)
+            trace.before = set()
+            self.assertEqual(set(trace.discover()), {1, 2, 3, 4})
+            owner.side_effect = lambda pid: 99 if pid == 2 else 1
+            with self.assertRaisesRegex(missing, 'GPU .*owner mismatch'):
+                trace.discover()
+            trace.before = {2}
+            with self.assertRaisesRegex(missing, 'GPU .*not observed'):
+                trace.discover()
+
     def test_out_of_order_tail_and_late_reply(self):
         size = 2 * BLOCK + 17
         rows = [[10, 0, size], [11, 2 * BLOCK, size], [16, BLOCK, size]]
@@ -42,6 +75,8 @@ class BenchmarkTest(unittest.TestCase):
             runs.append(dict(bundle='app.sidelit.scorro-' + bundle, memory=dict(peakMiB=100 + index),
                              visits=[sample(name, i == 0) for i, name in enumerate(names * 10)]))
         self.assertIn('| Whole | atlas | 999 | 10 | 1.00 | 103 |', summary(runs))
+        runs[0]['memory']['peakMiB'] = None
+        self.assertIn('| Whole | atlas | 999 | 10 | 1.00 | unavailable |', summary(runs))
         runs[0]['visits'][0]['bytesAtPage'] = 0
         with self.assertRaises(ValueError):
             summary(runs)

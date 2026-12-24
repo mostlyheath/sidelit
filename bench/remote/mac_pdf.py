@@ -87,6 +87,18 @@ def memory(rows):
                 maxGapMs=max(gaps), samples=len(rows))
 
 
+def start_trace(trace, missing):
+    # XPC services can appear after Home. Never pin a partial set of PIDs.
+    for attempt in range(11):
+        try:
+            trace.start()
+            return None
+        except missing as error:
+            if attempt == 10:
+                return str(error)
+            time.sleep(.2)
+
+
 def run(lifetime, binary, endpoint, handoff, root, order):
     driver = lifetime['driver']
     now = lifetime['milliseconds']
@@ -123,7 +135,9 @@ def run(lifetime, binary, endpoint, handoff, root, order):
         driver.wait(lambda: any(row['machine'] == 'fixture' and row['state'] == 'connected'
                                 for row in invoke('remote_status')), 'Host link')
         try:
-            trace.start()
+            unavailable = start_trace(trace, lifetime['MissingWebKit'])
+            if unavailable:
+                print(unavailable, flush=True)
             for name in order:
                 js(PAGE + '''
                   window.pdfFirstPage = null;
@@ -138,11 +152,17 @@ def run(lifetime, binary, endpoint, handoff, root, order):
                 replies = invoke('benchmark_replies')
                 samples.append(visit(name, (root / (name + '.pdf')).stat().st_size,
                                      start, visible, now(), replies))
-            trace.finish(js)
+            if unavailable:
+                if trace.file.exists():
+                    raise RuntimeError('Unexpected recovery write')
+                footprint = dict(peakMiB=None, unavailable=unavailable)
+            else:
+                trace.finish(js)
+                footprint = memory(trace.rows)
         finally:
             trace.close()
         focus = guard.check()
-    return dict(build=build, bundle=identifier, visits=samples, memory=memory(trace.rows), focus=focus)
+    return dict(build=build, bundle=identifier, visits=samples, memory=footprint, focus=focus)
 
 
 def summary(runs):
@@ -152,7 +172,8 @@ def summary(runs):
              '| Desktop | Fixture | Cold ms | Warm median ms | Warm median MiB at page | Session peak MiB |',
              '| --- | --- | ---: | ---: | ---: | ---: |']
     for label, pair in [('Whole', [runs[0], runs[3]]), ('Progressive', runs[1:3])]:
-        peak = max(run['memory']['peakMiB'] for run in pair)
+        peaks = [run['memory']['peakMiB'] for run in pair]
+        peak = max(peaks) if None not in peaks else 'unavailable'
         for name in ('atlas', 'scans'):
             cold = [r['visits'][0] for r in pair if r['visits'][0]['fixture'] == name]
             warm = [v for r in pair for v in r['visits'][1:] if v['fixture'] == name]
