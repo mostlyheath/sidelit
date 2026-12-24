@@ -106,3 +106,110 @@ fn reconnects_and_delayed_messages_never_cross_host_boundaries() {
         }
     }
 }
+
+#[test]
+fn changes_during_subscription_are_coalesced_and_only_released_on_success() {
+    let mut session = Session::default();
+    let generation = session.start().unwrap();
+    let conn = Arc::new(());
+    assert!(session.attach(generation, "A".into(), conn.clone()));
+    let path = Path::new("/same.md");
+    let other = Path::new("/other.md");
+    let start = session
+        .begin_watch(&conn, path, Some("old".into()))
+        .unwrap();
+    assert_eq!(start.fields()["ifHash"], "old");
+    assert_eq!(start.fields()["path"], "/same.md");
+    assert!(session.begin_watch(&conn, other, None).is_none());
+    assert!(!session.changed(&conn, other));
+    assert!(!session.changed(&conn, path));
+    assert!(!session.changed(&conn, path));
+    assert!(!session.watching(path));
+    assert!(session.seen(&conn, path, "newer"));
+    assert_eq!(session.finish_watch(&conn, start.clone(), true), Some(true));
+    assert_eq!(session.finish_watch(&conn, start, true), None);
+    assert!(session.changed(&conn, path));
+    assert_eq!(session.watch_hash(&conn, path), Some(Some("newer".into())));
+
+    let refused = session.begin_watch(&conn, other, None).unwrap();
+    assert!(!refused.fields().contains_key("ifHash"));
+    assert!(!session.changed(&conn, other));
+    assert!(session.changed(&conn, path));
+    assert_eq!(session.finish_watch(&conn, refused, false), None);
+    assert!(!session.watching(other));
+    let next = session.begin_watch(&conn, other, None).unwrap();
+    assert_eq!(session.finish_watch(&conn, next, true), Some(false));
+}
+
+#[test]
+fn late_watch_replies_cannot_claim_a_reopened_path_or_replacement_host() {
+    let path = Path::new("/report.md");
+    let mut session = Session::default();
+    let generation = session.start().unwrap();
+    let a = Arc::new(());
+    let b = Arc::new(());
+    assert!(session.attach(generation, "A".into(), a.clone()));
+    let closed = session.begin_watch(&a, path, None).unwrap();
+    assert!(!session.changed(&a, path));
+    session.unwatch(path);
+    let reopened = session.begin_watch(&a, path, None).unwrap();
+    assert_eq!(session.finish_watch(&a, closed, true), None);
+    assert!(!session.changed(&a, path));
+    assert!(session.dropped(&a));
+    assert!(session.attach(generation, "B".into(), b.clone()));
+    let fresh = session.begin_watch(&b, path, None).unwrap();
+    assert_eq!(session.finish_watch(&a, reopened, true), None);
+    assert!(!session.changed(&a, path));
+    assert_eq!(session.finish_watch(&b, fresh, true), Some(false));
+    assert!(!session.changed(&a, path));
+    assert!(session.changed(&b, path));
+}
+
+#[test]
+fn reconnect_delay_is_capped_and_resets_independently() {
+    let mut a = sidelit_client::session::Reconnect::default();
+    let mut b = sidelit_client::session::Reconnect::default();
+    for seconds in [1, 2, 4, 8, 16, 30, 30, 30] {
+        assert_eq!(a.retry_after().as_secs(), seconds);
+    }
+    assert_eq!(b.retry_after().as_secs(), 1);
+    a.connected();
+    assert_eq!(a.retry_after().as_secs(), 1);
+    assert_eq!(b.retry_after().as_secs(), 2);
+}
+
+#[test]
+fn rearming_uses_latest_baseline_and_skips_closed_documents() {
+    use sidelit_client::session::WatchRequest;
+    let mut session = Session::default();
+    let generation = session.start().unwrap();
+    let (a, b) = (Arc::new(()), Arc::new(()));
+    let (one, two) = (Path::new("/a.md"), Path::new("/b.md"));
+    assert!(session.attach(generation, "host".into(), a.clone()));
+    for path in [one, two] {
+        assert!(session.watched(&a, path, Some("original".into())));
+    }
+    assert!(session.dropped(&a));
+    assert!(session.attach(generation, "host".into(), b.clone()));
+    assert!(session.rearm_paths(&a).is_empty());
+    assert_eq!(session.rearm_paths(&b).len(), 2);
+    session.unwatch(one);
+    assert!(session.begin_rearm(&b, one).is_none());
+    assert!(session.seen(&b, two, "before"));
+    let request = session.begin_rearm(&b, two).unwrap();
+    assert_eq!(request.fields()["ifHash"], "before");
+    assert!(session.seen(&b, two, "during"));
+    assert_eq!(session.finish_watch(&b, request, true), Some(false));
+    assert_eq!(session.watch_hash(&b, two), Some(Some("during".into())));
+    for (payload, expected) in [
+        (serde_json::json!({"watching":true,"future":1}), true),
+        (serde_json::json!({"watching":false}), false),
+        (serde_json::json!({"watching":"true"}), false),
+        (serde_json::json!({"watching":true,"error":"denied"}), false),
+    ] {
+        assert_eq!(
+            WatchRequest::acknowledged(payload.as_object().unwrap()),
+            expected
+        );
+    }
+}

@@ -4,9 +4,58 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 pub const MAX_WATCHES: usize = 256;
+
+/// One retry sequence per connection supervisor. Only transport failures
+/// advance it. The adapter owns the interruptible wait and permanent refusals.
+#[derive(Default)]
+pub struct Reconnect {
+    seconds: u64,
+}
+
+impl Reconnect {
+    pub fn connected(&mut self) {
+        self.seconds = 0;
+    }
+
+    pub fn retry_after(&mut self) -> Duration {
+        self.seconds = (self.seconds * 2).clamp(1, 30);
+        Duration::from_secs(self.seconds)
+    }
+}
+
+/// An adapter serializes watch commands, but its reader can receive a change
+/// before the acknowledgment. A request identity protects close and reopen.
+pub struct WatchRequest {
+    path: PathBuf,
+    baseline: Option<String>,
+}
+
+impl WatchRequest {
+    /// Validate the host payload after the transport has matched the reply ID.
+    pub fn acknowledged(reply: &serde_json::Map<String, serde_json::Value>) -> bool {
+        !reply.contains_key("error")
+            && reply.get("watching").and_then(serde_json::Value::as_bool) == Some(true)
+    }
+
+    pub fn fields(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut fields = serde_json::Map::new();
+        fields.insert("path".into(), self.path.to_string_lossy().into());
+        if let Some(hash) = &self.baseline {
+            fields.insert("ifHash".into(), hash.as_str().into());
+        }
+        fields
+    }
+}
+
+struct PendingWatch {
+    request: Arc<WatchRequest>,
+    changed: bool,
+    newer: Option<String>,
+}
 
 pub struct Session<C> {
     generation: u64,
@@ -14,6 +63,7 @@ pub struct Session<C> {
     host: Option<String>,
     connection: Option<Arc<C>>,
     watches: HashMap<PathBuf, Option<String>>,
+    pending: Option<PendingWatch>,
 }
 
 impl<C> Default for Session<C> {
@@ -24,6 +74,7 @@ impl<C> Default for Session<C> {
             host: None,
             connection: None,
             watches: HashMap::new(),
+            pending: None,
         }
     }
 }
@@ -44,6 +95,7 @@ impl<C> Session<C> {
         self.running && generation == self.generation
     }
     pub fn stop(&mut self) -> Option<Arc<C>> {
+        self.pending = None;
         self.running = false;
         self.connection.take()
     }
@@ -77,6 +129,7 @@ impl<C> Session<C> {
         if !self.active(conn) {
             return false;
         }
+        self.pending = None;
         self.connection = None;
         true
     }
@@ -94,6 +147,78 @@ impl<C> Session<C> {
         path.to_str().is_some_and(crate::clean_path)
             && (self.watching(path) || self.watches.len() < MAX_WATCHES)
     }
+    /// Reserve before sending the request. Call finish_watch even on a
+    /// transport failure. Only confirmed subscriptions survive a disconnect.
+    pub fn begin_watch(
+        &mut self,
+        conn: &Arc<C>,
+        path: &Path,
+        baseline: Option<String>,
+    ) -> Option<Arc<WatchRequest>> {
+        if self.pending.is_some() || !self.active(conn) || !self.can_watch(path) {
+            return None;
+        }
+        let request = Arc::new(WatchRequest {
+            path: path.to_owned(),
+            baseline,
+        });
+        self.pending = Some(PendingWatch {
+            request: request.clone(),
+            changed: false,
+            newer: None,
+        });
+        Some(request)
+    }
+
+    /// The list is only a work queue. Resolve each baseline just before
+    /// sending it so a newer read or close wins while earlier paths wait.
+    pub fn rearm_paths(&self, conn: &Arc<C>) -> Vec<PathBuf> {
+        if !self.active(conn) {
+            return vec![];
+        }
+        self.watches.keys().cloned().collect()
+    }
+
+    pub fn begin_rearm(&mut self, conn: &Arc<C>, path: &Path) -> Option<Arc<WatchRequest>> {
+        let hash = self.watch_hash(conn, path)?;
+        self.begin_watch(conn, path, hash)
+    }
+
+    /// True means notify the reader now. Coalesce early notices into a
+    /// single invalidation, without retaining any document bytes.
+    pub fn changed(&mut self, conn: &Arc<C>, path: &Path) -> bool {
+        if !self.active(conn) || !path.to_str().is_some_and(crate::clean_path) {
+            return false;
+        }
+        if self.watching(path) {
+            return true;
+        }
+        if let Some(pending) = self.pending.as_mut().filter(|p| p.request.path == path) {
+            pending.changed = true;
+        }
+        false
+    }
+
+    /// None means stale or refused. On success notify once if requested,
+    /// after releasing both the session lock and the watch command lock.
+    pub fn finish_watch(
+        &mut self,
+        conn: &Arc<C>,
+        request: Arc<WatchRequest>,
+        accepted: bool,
+    ) -> Option<bool> {
+        if !self.active(conn) || !Arc::ptr_eq(&self.pending.as_ref()?.request, &request) {
+            return None;
+        }
+        let pending = self.pending.take()?;
+        if !accepted {
+            return None;
+        }
+        let hash = pending.newer.or_else(|| request.baseline.clone());
+        self.watched(conn, &request.path, hash)
+            .then_some(pending.changed)
+    }
+
     pub fn watched(&mut self, conn: &Arc<C>, path: &Path, hash: Option<String>) -> bool {
         if !self.active(conn) || !self.can_watch(path) {
             return false;
@@ -105,12 +230,24 @@ impl<C> Session<C> {
         if !self.active(conn) {
             return false;
         }
+        if let Some(pending) = self.pending.as_mut().filter(|p| p.request.path == path) {
+            pending.newer = Some(hash.to_owned());
+        }
         if let Some(last) = self.watches.get_mut(path) {
             *last = Some(hash.to_owned());
         }
         true
     }
     pub fn unwatch(&mut self, path: &Path) -> Option<Arc<C>> {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.request.path == path)
+        {
+            self.pending = None;
+            self.watches.remove(path);
+            return self.connection();
+        }
         self.watches.remove(path)?;
         self.connection()
     }

@@ -64,6 +64,34 @@ Protocol v1 adds an optional clientLabel to hello and preserves per-connection c
 
 The [live client selector](host-protocol.md#choosing-a-live-client) distinguishes a connection from a machine label. The last eligible connection wins an untargeted request. An explicit target expires on disconnect. A declined or unacknowledged targeted request stays out of the shared queue. The existing atomic take operation applies only to untargeted requests. Queue acknowledgement alone proves neither reading nor approval.
 
+## Subscribing to saved changes
+
+The [SDK session](../client/src/session.rs) handles one authenticated host binding. Each client serializes watch commands and closes per connection. Release the session lock during network calls so the receiver can process notifications.
+
+```mermaid
+sequenceDiagram
+    participant A as Adapter
+    participant S as SDK session
+    participant H as Host
+    A->>S: begin_watch on the pinned connection
+    A->>H: watch with last accepted hash
+    opt File changed since open
+        H-->>A: changed
+        A->>S: Remember one pending change
+    end
+    H-->>A: watch reply
+    A->>S: finish_watch for this request
+    alt Accepted with a pending change
+        S-->>A: Notify once after unlocking
+    else Refused or disconnected
+        S-->>A: Discard pending change
+    end
+```
+
+The session stores a path, revision and notification flag for the pending subscription. The reader owns the document bytes. An acknowledged watch can receive changes immediately. A newer verified read during subscription takes precedence over the original hash. Closing and reopening the same path invalidates the earlier request.
+
+For retryable connection losses, the SDK schedules delays of 1, 2, 4, 8, 16 and then 30 seconds until a connection succeeds. Each adapter owns the interruptible wait, authentication and permanent refusal handling. On reconnect, take a list of paths with `rearm_paths` and call `begin_rearm` just before sending each request. A closed path drops out, and a later read supplies the current hash. Replacing the host clears subscriptions. The [lifecycle tests](../client/tests/lifecycle.rs) exercise delayed replies and per-host isolation.
+
 ## What has moved
 
 The [Rust client](../client/src/lib.rs) parses remote names, validates text snapshots by taking ownership of their existing buffers and handles conditional reads. Its [PDF module](../client/src/pdf.rs) checks each chunk and pins the original revision for both whole reads and ranges. The [session](../client/src/session.rs) tracks connection identity, supervisor generations and bounded watches. It keeps hashes across a reconnect to the same host, discards watches on replacement and rejects acknowledgements from superseded connections. The [desktop adapter](../src-tauri/src/remote/mod.rs) owns sockets, grants, Tauri commands and user-facing errors. The [embedded command](../host/src/snapshot.rs) reuses the same validators over one same-user socket. Tern and bb can reuse a Markdown reader for its original target. Neither registers for desktop handoffs. [Refresh behavior](scorro-remote.md#refresh-a-saved-report) differs by authority. No Swift or TypeScript bindings are required to run these checks.

@@ -480,6 +480,21 @@ fn a_wrong_token_is_refused_and_tried_again() {
 }
 
 #[test]
+fn an_edit_before_the_first_watch_acknowledgment_is_delivered() {
+    let place = place();
+    let (_host, _direct, remote, window) = connected(&place);
+    let path = place.root.join("a.md");
+    let a = id(&path);
+    choose(&remote, &a, false);
+    let old = remote.0.open(&a).unwrap().snapshot.hash;
+    fs::write(&path, "# Saved before watch\n").unwrap();
+    remote.0.watch(&a, Some(old.clone())).unwrap();
+    assert!(window.saw_change(&a, Duration::from_secs(3)));
+    let fresh = remote.0.read(&a, Some(&old)).unwrap().unwrap();
+    assert_eq!(fresh.text, "# Saved before watch\n");
+}
+
+#[test]
 fn a_dropped_connection_reconnects_and_rearms_its_watches() {
     let place = place();
     let (mut host, direct, remote, window) = connected(&place);

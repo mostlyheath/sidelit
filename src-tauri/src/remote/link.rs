@@ -29,7 +29,7 @@ pub const MIN_HOST: (u64, u64, u64) = (0, 11, 1);
 const MAX_LINE: usize = 6 * crate::files::MAX_BYTES as usize + 64 * 1024;
 const MAX_HELLO: usize = 64 * 1024;
 const MAX_PENDING: usize = 64;
-use sidelit_client::session::Session;
+use sidelit_client::session::{Reconnect, Session, WatchRequest};
 const HELLO_WAIT: Duration = Duration::from_secs(10);
 // Over `ssh -W` the wait also holds ssh's own connecting and login, which `ConnectTimeout` bounds only in part.
 const PIPE_HELLO_WAIT: Duration = Duration::from_secs(45);
@@ -37,7 +37,6 @@ const CALL_WAIT: Duration = Duration::from_secs(30);
 const WRITE_WAIT: Duration = Duration::from_secs(30);
 const PING_EVERY: Duration = Duration::from_secs(15);
 const PING_WAIT: Duration = Duration::from_secs(10);
-const BACKOFF: [u64; 6] = [1, 2, 4, 8, 16, 30];
 
 pub const NOT_CONNECTED: &str = "The Sidelit host on that machine is not connected.";
 pub const UNREADABLE: &str = "The Sidelit host's answer could not be read.";
@@ -678,36 +677,43 @@ impl Link {
     }
 
     pub fn watch(&self, pinned: &Pinned, path: &Path, hash: Option<String>) -> Result<(), String> {
-        let _order = self.watch_order.lock().unwrap();
-        {
-            let shared = self.shared.lock().unwrap();
-            if !shared.session.active(&pinned.conn) {
-                return Err(NOT_CONNECTED.into());
-            }
-            if !shared.session.can_watch(path) {
-                return Err("Sidelit watches too many files on that machine.".into());
-            }
-        }
+        let order = self.watch_order.lock().unwrap();
         if !asked(path, pinned.text_files) {
             return Err(super::TEXT_TOO_OLD.into());
         }
-        let mut fields = object(json!({"path":path.to_string_lossy()}));
-        if let Some(hash) = &hash {
-            fields.insert("ifHash".into(), json!(hash));
+        let request = {
+            let mut shared = self.shared.lock().unwrap();
+            if !shared.session.can_watch(path) {
+                return Err("Sidelit watches too many files on that machine.".into());
+            }
+            shared
+                .session
+                .begin_watch(&pinned.conn, path, hash)
+                .ok_or(NOT_CONNECTED)?
+        };
+        let changed = self.send_watch(&pinned.conn, request)?;
+        drop(order);
+        if changed {
+            self.events.changed(&self.machine, path);
         }
-        if pinned.call("watch", fields)?.get("watching") != Some(&Value::Bool(true)) {
-            return Err(UNREADABLE.into());
-        }
-        if !self
+        Ok(())
+    }
+
+    fn send_watch(&self, conn: &Arc<Conn>, request: Arc<WatchRequest>) -> Result<bool, String> {
+        let reply = conn.call("watch", request.fields(), CALL_WAIT);
+        let accepted = reply.as_ref().is_ok_and(WatchRequest::acknowledged);
+        // A transport error must also clear the reservation.
+        let changed = self
             .shared
             .lock()
             .unwrap()
             .session
-            .watched(&pinned.conn, path, hash)
-        {
-            return Err(NOT_CONNECTED.into());
+            .finish_watch(conn, request, accepted);
+        reply?;
+        if !accepted {
+            return Err(UNREADABLE.into());
         }
-        Ok(())
+        changed.ok_or_else(|| NOT_CONNECTED.into())
     }
 
     /// Asks the host for its list again and tells the window, unless the connection it asked on
@@ -800,7 +806,7 @@ impl Link {
 
     fn supervise(self: Arc<Self>, generation: u64) {
         let mut endpoint: Option<Endpoint> = None;
-        let mut attempt = 0;
+        let mut reconnect = Reconnect::default();
         while self.set(generation, State::Connecting) {
             let reached = self.reach.reach(&self.machine, endpoint.take());
             if !self.current(generation) {
@@ -810,7 +816,7 @@ impl Link {
                 Err(failure) => failure,
                 Ok(mut found) => match self.connect(generation, &found) {
                     Ok((conn, text_files)) => {
-                        attempt = 0;
+                        reconnect.connected();
                         self.serve(generation, conn, text_files, &mut found);
                         endpoint = Some(found);
                         Failure::Retry(LOST.into())
@@ -838,9 +844,7 @@ impl Link {
                     self.set(generation, State::NotConnected { reason });
                 }
             }
-            let wait = BACKOFF[attempt.min(BACKOFF.len() - 1)];
-            attempt += 1;
-            if !self.pause(generation, Duration::from_secs(wait)) {
+            if !self.pause(generation, reconnect.retry_after()) {
                 break;
             }
         }
@@ -1013,7 +1017,7 @@ impl Link {
                         let path = message.get("path").and_then(Value::as_str).and_then(clean);
                         if let Some(path) = path.filter(|p| {
                             link.upgrade()
-                                .is_some_and(|l| l.shared.lock().unwrap().session.watching(p))
+                                .is_some_and(|l| l.shared.lock().unwrap().session.changed(&conn, p))
                         }) {
                             events.changed(&machine, &path);
                         }
@@ -1092,23 +1096,24 @@ impl Link {
         text_files: bool,
         endpoint: &mut Endpoint,
     ) {
-        let watches = self.shared.lock().unwrap().session.rearm(&conn);
-        for (path, _) in watches {
+        let watches = self.shared.lock().unwrap().session.rearm_paths(&conn);
+        for path in watches {
             let order = self.watch_order.lock().unwrap();
-            // A close or newer read can arrive while a previous path is rearming.
-            let Some(hash) = self.shared.lock().unwrap().session.watch_hash(&conn, &path) else {
-                continue;
+            let notify = if asked(&path, text_files) {
+                let request = self
+                    .shared
+                    .lock()
+                    .unwrap()
+                    .session
+                    .begin_rearm(&conn, &path);
+                let Some(request) = request else { continue };
+                // A failed rearm triggers a read so the window can explain the failure.
+                self.send_watch(&conn, request).unwrap_or(true)
+            } else {
+                true
             };
-            let mut fields = object(json!({"path": path.to_string_lossy()}));
-            if let Some(hash) = hash {
-                fields.insert("ifHash".into(), json!(hash));
-            }
-            let armed = asked(&path, text_files)
-                && conn
-                    .call("watch", fields, CALL_WAIT)
-                    .is_ok_and(|reply| reply.get("watching") == Some(&Value::Bool(true)));
             drop(order);
-            if !armed
+            if notify
                 && self
                     .shared
                     .lock()
@@ -1117,7 +1122,6 @@ impl Link {
                     .watch_hash(&conn, &path)
                     .is_some()
             {
-                // Told as a change, so the window reads it again and learns what is wrong.
                 self.events.changed(&self.machine, &path);
             }
         }
