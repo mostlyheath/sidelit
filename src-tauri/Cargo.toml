@@ -8,6 +8,7 @@ default-run = "sidelit"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+sidelit-client = { path = "../client" }
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "=2.5.3" # See running_mac.rs before updating.
 tauri-plugin-dialog = "2"

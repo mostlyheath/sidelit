@@ -259,7 +259,7 @@ impl ReviewLine {
     pub fn unchanged(&self, path: &Path, hash: &str) -> bool {
         self.conn
             .call("read", object(json!({"path": path})), CALL_WAIT)
-            .and_then(|reply| super::verified(reply.get("snapshot").unwrap_or(&Value::Null)))
+            .and_then(super::verified)
             .is_ok_and(|snapshot| snapshot.hash == hash)
     }
 

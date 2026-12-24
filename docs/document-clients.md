@@ -1,0 +1,83 @@
+# Sidelit document clients
+
+[SID-155](https://linear.app/steppe-ai/issue/SID-155) tracks the architecture. This decision defines the boundaries for new work. The [host protocol](host-protocol.md) remains the wire contract. The [plugin walkthrough](scorro-remote.md) describes the routes available today.
+
+## Decision
+
+Any authorized client should be able to read from several hosts. Several clients should be able to use the same host without a Mac app coordinating them. Applications choose their presentation. A developer can embed Scorro with local data or build a host client that uses a different renderer.
+
+The following diagram shows the target. Each client embeds its own adapter, library and optional renderer. The document protocol runs directly over each authorized connection. It requires no central service.
+
+```mermaid
+flowchart TD
+    A["Host A"] --> M["Mac client"]
+    B["Host B"] --> M
+    A --> T["Tern client"]
+    B --> T
+    B --> P["Mobile client"]
+```
+
+```mermaid
+flowchart TD
+    H["Sidelit Host"] <--> A["Trusted connection adapter"]
+    A <--> C["Sidelit client library"]
+    C --> D["Verified snapshot"]
+    D --> S["Scorro"]
+    S --> U["Application UI"]
+    U -->|Request| A
+```
+
+| Responsibility | Owner |
+| --- | --- |
+| File safety, canonical paths, root exclusions, revisions and pending requests | Host |
+| Authentication, endpoint selection, platform permission prompts, connection lifetime and grant enforcement | Trusted adapter |
+| Protocol validation, conditional reads, bounded transfers and eventually watch and reconnect state | Client library |
+| Parsing, search, passage anchors and rendering primitives | Scorro |
+| Layout, navigation, lifecycle, accessibility and user decisions | Application |
+
+The UI can ask for a document. The trusted adapter still checks every request. Credentials and unrestricted host APIs stay outside the rendering frame. There is no new listener, automatic pairing, persistent document cache or write path in this decision.
+
+## Current routes
+
+| Client | How content arrives today | Next proof |
+| --- | --- | --- |
+| Mac | Sidelit Host over an approved connection. Rust checks grants and consumes the shared library. | Extract watch and connection state while keeping grants tied to host identity. |
+| Tern | One-use loopback page with reader and snapshot forwarded by Tern. | Test a trusted bridge and a reusable local reader within Tern's browser restrictions. |
+| bb | bb file API scoped to the selected file source. | Prove a trusted adapter can reach the selected Sidelit Host without exposing credentials or widening file access. |
+| Rex | Local terminal integration for Markdown. | Evaluate the same contract within the terminal's capabilities. |
+| Swift clients | Planned. | Run the same protocol fixtures on a phone or tablet with no Mac app running. |
+
+Retain the existing plugin routes until the replacements pass the same reading and safety checks. A fallback that uses a different authority must be explicit. A denial from one host must never trigger a read through another route.
+
+## Document identity and lifetime
+
+1. Resolve the selected connection. A machine label is a routing hint. A host replacing another under the same label invalidates earlier grants. Never treat a label or a reading position as proof of access.
+2. Interpret the v1 remote name as a machine label and an absolute Unix path. Preserve literal characters including percent signs. Reject ambiguous paths. The host resolves the canonical path and the adapter checks it against the grant. A path can name a different file after replacement. V1 provides no durable identity across renames or devices.
+3. Treat a revision as scoped to its host and canonical path. Text uses the hash of the UTF-8 bytes. A PDF revision is an opaque transfer token. An open request carries a path, so the eventual read can see a newer version. A review that requires a specific version needs separate checks.
+4. Keep one pinned connection throughout a PDF transfer. Verify each 1 MiB chunk, enforce the 64 MiB limit and discard partial bytes on failure. Check the exact PDF grant before each fetch and again before display. Current clients assemble the complete file. Range-based viewing is a separate experiment.
+5. For text, check the 16 MiB protocol limit and the hash. Retain the current snapshot on a failed refresh and report the failure. Reuse it only for the matching conditional read. Independent plugin input limits still apply.
+6. On disconnect or revocation, stop new reads and invalidate pending operations. A future client must reject late responses from a superseded connection or document. Already delivered content cannot be recalled. Treat the receiving device as trusted. Cross-device progress and offline document copies require separate choices.
+
+## Compatibility and migration
+
+The first extraction adds no wire fields. Protocol v1 keeps the existing hello, per-connection capabilities, queue and host selection. Unknown fields stay forward compatible. Reject incompatible versions and preserve existing stored formats. A new feature needs an explicit capability when an older peer might silently do the wrong thing.
+
+For targeted handoff, distinguish the live client instance from the host and document. Today the last eligible connection wins an untargeted request. A future explicit target must be acknowledged by that client or reported unavailable. Never redirect an explicit target to the last connection or the general waiting list. Define target expiry, decline and atomic take before adding a wire operation. Queue acknowledgement alone proves neither reading nor approval.
+
+## What has moved
+
+The [Rust client](../client/src/lib.rs) parses remote names, validates text snapshots by taking ownership of their existing buffers and handles conditional reads. Its [PDF module](../client/src/pdf.rs) checks ordered chunks and revision consistency through a caller-supplied fetch operation. The [desktop adapter](../src-tauri/src/remote/mod.rs) retains connections, permissions, watch state, Tauri commands and user-facing errors. No Swift or TypeScript bindings are required to run these checks.
+
+```sh
+cargo test --manifest-path client/Cargo.toml --locked
+cargo test --manifest-path src-tauri/Cargo.toml --locked remote::
+cargo test --manifest-path host/Cargo.toml --locked
+```
+
+## Proof before rollout
+
+- **SID-157 and SID-158** — Run two clients against two isolated hosts. Exercise identical filenames, concurrent takes, explicit targets, host replacement, revocation mid-read and reconnect with stale responses. Test old and new peers in both directions.
+- **SID-159 and SID-160** — Compare the existing routes with shared access on the same generated reports. Record transferred bytes, request count, connection time, first readable paragraph or page, Find latency and peak memory through switching. Report cold and warm runs separately. Keep remote end-to-end latency separate from the local goals of a first paragraph under 50 ms, native Find under 200 ms and peak memory under 500 MiB.
+- **SID-161** — Define opt-in reading continuity and test stale anchors, deletion and conflicts before syncing any reading state.
+- **SID-162** — Keep Scorro in this repository until independent package consumers, benchmarks, licensing and release checks demonstrate that a split is useful. Keep renderer and host dependencies separate.
+- **SID-163** — Validate a Swift consumer and shared fixtures before expanding the platform UI work.

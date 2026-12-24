@@ -39,8 +39,8 @@ use std::{
 use tauri::{AppHandle, Emitter, State as Managed};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-pub const PREFIX: &str = "remote://";
-const MAX_PATH: usize = 4096;
+pub use sidelit_client::PREFIX;
+const _: () = assert!(sidelit_client::TEXT_LIMIT as u64 == crate::files::MAX_BYTES);
 const MAX_GRANTS: usize = 4096;
 const MAX_LINKS: usize = 8;
 const MAX_ENTRIES: usize = 1000;
@@ -49,14 +49,7 @@ type Result<T> = std::result::Result<T, String>;
 
 /// An absolute path as the protocol names one: UTF-8, no `.` or `..`, no empty part.
 pub fn clean(path: &str) -> Option<PathBuf> {
-    let ok = path.starts_with('/')
-        && path.len() <= MAX_PATH
-        && !path.contains('\0')
-        && (path == "/"
-            || path[1..]
-                .split('/')
-                .all(|part| !matches!(part, "" | "." | "..")));
-    ok.then(|| PathBuf::from(path))
+    sidelit_client::clean_path(path).then(|| PathBuf::from(path))
 }
 
 pub fn identity(machine: &str, path: &Path) -> String {
@@ -65,14 +58,9 @@ pub fn identity(machine: &str, path: &Path) -> String {
 
 /// The machine and path a remote identity names. A local path is refused.
 pub fn parse(id: &str) -> Result<(String, PathBuf)> {
-    let refused = || "Not a document on another machine.".to_string();
-    let rest = id.strip_prefix(PREFIX).ok_or_else(refused)?;
-    let slash = rest.find('/').ok_or_else(refused)?;
-    let (machine, path) = rest.split_at(slash);
-    if !machine_ok(machine) {
-        return Err(refused());
-    }
-    Ok((machine.to_string(), clean(path).ok_or_else(refused)?))
+    sidelit_client::parse_identity(id, machine_ok)
+        .map(|(machine, path)| (machine.to_owned(), PathBuf::from(path)))
+        .ok_or_else(|| "Not a document on another machine.".to_string())
 }
 
 /// A machine's label as an identity carries it: one Rex lists (`rex::label_ok`), or a destination added over SSH,
@@ -540,15 +528,10 @@ impl Events for Inner {
     }
 }
 
-fn verified(value: &Value) -> Result<Snapshot> {
-    let snapshot: Snapshot = serde_json::from_value(value.clone())
-        .map_err(|_| "The Sidelit host's answer could not be read.")?;
-    if snapshot.text.len() as u64 > crate::files::MAX_BYTES
-        || crate::files::text_snapshot(&snapshot.text).hash != snapshot.hash
-    {
-        return Err("The Sidelit host's answer could not be read.".into());
-    }
-    Ok(snapshot)
+fn verified(reply: Map<String, Value>) -> Result<Snapshot> {
+    let sidelit_client::TextSnapshot { text, hash } =
+        sidelit_client::text_snapshot(reply).ok_or(link::UNREADABLE)?;
+    Ok(Snapshot { text, hash })
 }
 
 fn path_field(reply: &Map<String, Value>, name: &str) -> Result<PathBuf> {
@@ -888,7 +871,7 @@ impl Inner {
         if !link::asked(&canonical, host.text_files) {
             return Err(link::refusal(Some("not_supported")));
         }
-        let snapshot = verified(reply.get("snapshot").unwrap_or(&Value::Null))?;
+        let snapshot = verified(reply)?;
         let mut grants = self.grants.lock().unwrap();
         // A link may lead somewhere the person was not asked about, or to a file of another kind.
         if !grants.readable(&machine, &canonical) {
@@ -921,23 +904,25 @@ impl Inner {
     /// The document's text, or `None` when its hash is still `if_hash`.
     pub fn read(&self, id: &str, if_hash: Option<&str>) -> Result<Option<Snapshot>> {
         let (machine, path) = self.opened(id)?;
-        let mut fields = object(json!({"path": path.to_string_lossy()}));
-        if let Some(hash) = if_hash {
-            fields.insert("ifHash".into(), json!(hash));
-        }
         let link = self.link(&machine)?;
         let host = link.pinned().ok_or(link::NOT_CONNECTED)?;
         // The tab keeps what it last read; the window says why (`remote_read`'s caller).
         if !link::asked(&path, host.text_files) {
             return Err(TEXT_TOO_OLD.into());
         }
-        let reply = host.call("read", fields)?;
-        if reply.get("unchanged") == Some(&json!(true)) {
+        let snapshot =
+            sidelit_client::read_text(path.to_str().ok_or(NOT_GRANTED)?, if_hash, |op, fields| {
+                host.call(op, fields)
+            })
+            .map_err(|error| match error {
+                sidelit_client::ReadError::Fetch(message) => message,
+                sidelit_client::ReadError::Invalid => link::UNREADABLE.into(),
+            })?;
+        let Some(sidelit_client::TextSnapshot { text, hash }) = snapshot else {
             return Ok(None);
-        }
-        let snapshot = verified(reply.get("snapshot").unwrap_or(&Value::Null))?;
-        link.seen(&path, &snapshot.hash);
-        Ok(Some(snapshot))
+        };
+        link.seen(&path, &hash);
+        Ok(Some(Snapshot { text, hash }))
     }
 
     /// An image a remote document names, resolved against it as `local_asset` resolves one against
@@ -1048,7 +1033,7 @@ impl Inner {
         }
         let reply = host.call("open", object(json!({"path": target.to_string_lossy()})))?;
         let canonical = path_field(&reply, "path")?;
-        verified(reply.get("snapshot").unwrap_or(&Value::Null))?;
+        verified(reply)?;
         {
             // A link on that machine may lead out of both, or to a file of another kind. Checked and granted under
             // one lock: a host that took the label meanwhile has cleared what was open, and nothing is granted on it.

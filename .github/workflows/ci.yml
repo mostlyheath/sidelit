@@ -123,10 +123,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          workspaces: host -> target
+          workspaces: |
+            host -> target
+            client -> target
 
-      - name: Host
+      - name: Host and standalone client
         run: |
+          cargo fmt --manifest-path client/Cargo.toml --check
+          cargo clippy --manifest-path client/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path client/Cargo.toml --locked
           cargo fmt --manifest-path host/Cargo.toml --check
           cargo clippy --manifest-path host/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path host/Cargo.toml --locked

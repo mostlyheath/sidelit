@@ -348,9 +348,7 @@ impl Inner {
             }
             let answer = link.call("read", object(json!({"path": path.to_string_lossy()})));
             let snapshot = match answer {
-                Ok(reply) => {
-                    verified(reply.get("snapshot").unwrap_or(&Value::Null)).map_err(|_| false)
-                }
+                Ok(reply) => verified(reply).map_err(|_| false),
                 // Gone is an answer; anything else is not knowing.
                 Err(e) => Err(e == super::link::refusal(Some("not_found"))),
             };

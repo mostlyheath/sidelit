@@ -4,6 +4,7 @@ dist-playground/
 public/preview-runtime/
 src-tauri/target/
 host/target/
+client/target/
 src-tauri/gen/schemas/
 .firecrawl/
 .impeccable/

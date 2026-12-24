@@ -236,6 +236,8 @@ For Claude Code on another machine, see `host/src/claude.rs` and `remote/claude.
 
 ## Host and remote documents
 
+See [Document clients](document-clients.md) for shared client responsibilities, current routes and the migration plan.
+
 ### Host process, installation and shared Rust modules
 
 `host/`: the Sidelit host, a headless process that serves a machine's documents to the app ("host" is the process, "machine" the computer; Rex calls machines hosts). Its own crate with its own `Cargo.lock` and no Tauri, GTK, or WebKit, built static for Linux, and for Apple Silicon Macs.

@@ -3773,6 +3773,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sidelit-client",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -3782,6 +3783,15 @@ dependencies = [
  "tauri-plugin-wdio-webdriver",
  "tempfile",
  "url",
+]
+
+[[package]]
+name = "sidelit-client"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
