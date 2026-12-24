@@ -1131,3 +1131,7 @@ Times are median/worst. First and ready measure driver start through a web frame
 ### Local host snapshot transfer
 
 Run `cargo build --locked --manifest-path host/Cargo.toml` and then `python3 -I bench/host-snapshot.py`. The benchmark starts an isolated debug host and times the CLI process, Unix socket, validation and output pipe. It compares every byte of generated 1, 17 and 64 MiB payloads. The data has a PDF header and padding. Results exclude rendering, networking, Tern packaging and bb staging. Compare matching build profiles and record individual samples.
+
+## Remote access experiments
+
+[Generated transfer and switching results](../bench/remote/README.md) compare full snapshots, two PDF range sizes and two Markdown preview strategies. Run `pnpm bench:remote` for transport and `SWITCH_ONLY=1 pnpm bench:remote` for parser cancellation and renderer memory. The fixtures run on Linux in Chromium over a loopback simulator. Measure the live host and the native reader separately.

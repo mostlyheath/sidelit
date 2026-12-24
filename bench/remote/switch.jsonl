@@ -1,0 +1,7 @@
+{"phase":"start","rss":110120,"peak":110968}
+{"batch":0,"count":100,"canceled":99,"rss":176572,"peak":254388}
+{"batch":1,"count":100,"canceled":99,"rss":215100,"peak":254388}
+{"batch":2,"count":100,"canceled":99,"rss":190448,"peak":254388}
+{"batch":3,"count":100,"canceled":99,"rss":225252,"peak":256640}
+{"batch":4,"count":100,"canceled":99,"rss":198844,"peak":256640}
+{"phase":"idle","rss":198844,"peak":256640}
