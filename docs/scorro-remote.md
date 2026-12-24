@@ -4,18 +4,11 @@ Keep your conversation on one side and the report on the other. Start in the pan
 
 ## Where everything lives
 
-```text
-        Laptop running Tern or bb
-   ┌────────────────┬───────────────┐
-   │ Conversation   │ Scorro reader │
-   │ “Open review”  │ Find • Pages  │
-   └───────┬────────┴───────▲───────┘
-           │ request        │ snapshot
-           ▼                │
-   ┌────────────────────────┴───────┐
-   │ Selected machine               │
-   │ Agent ──► saved review.pdf     │
-   └────────────────────────────────┘
+```mermaid
+flowchart TD
+    A["Conversation on your laptop"] -->|Open review.pdf| B["Agent on the selected host"]
+    B -->|Read| C["Saved PDF on that host"]
+    C -->|Snapshot| D["Scorro beside your conversation"]
 ```
 
 The original lives on the selected machine. A copy of the content travels to your laptop for display. There is no manual download or synchronized folder to manage. Treat the laptop and the host application as trusted with the document. The reader uses Sidelit’s Markdown and PDF views. It runs inside the host app, independently of the Sidelit desktop app and its native Mac reader.
@@ -31,20 +24,16 @@ The original lives on the selected machine. A copy of the content travels to you
 scorro --host tern "reports/Review.pdf"
 ```
 
-```text
-Remote machine                 Laptop
-──────────────                 ──────
-Agent in pane ─── open ─────► Tern
-     │                          │
-     ▼                          ▼
-Read one file              Browser block
-     │                          │
-     ▼                          │
-Loopback only ◄── one GET ──────┘
-     │
-     ├── reader + snapshot ──► Scorro
-     ▼
-Listener closes
+```mermaid
+sequenceDiagram
+    participant H as Remote host
+    participant T as Tern on laptop
+    H->>H: Package one file and reader
+    H->>T: Open a browser block
+    T->>H: Request the one-use page
+    H-->>T: Send the reader and snapshot
+    H->>H: Close the listener
+    T->>T: Display Scorro
 ```
 
 The launcher packages the reader and document in memory. A temporary listener on 127.0.0.1 serves a single compressed page at a random address. Tern forwards the request through its existing host connection. The address contains no filename. It grants access for one retrieval, so keep it private. There is no directory listing, permanent web service or exposed network port. The response asks the browser not to cache it. Scorro makes no guarantee about the host app’s own history, session storage or screenshots.
@@ -61,22 +50,15 @@ The launcher packages the reader and document in memory. A temporary listener on
 bb thread open "reports/Review.pdf" --split right
 ```
 
-```text
-Thread ───► bb file opener
-                 │
-                 ▼
-          Identify location
-           ┌─────┴─────┐
-           ▼           ▼
-      Workspace    Host file or
-                   thread storage
-           └─────┬─────┘
-                 ▼
-          bb reads the file
-          on the chosen host
-                 │
-                 ▼
-        Isolated Scorro frame
+```mermaid
+flowchart TD
+    A["bb thread"] --> B["Scorro file opener"]
+    B --> C{"File location"}
+    C --> D["Workspace"]
+    C --> E["Host or thread storage"]
+    D --> F["bb reads from the selected host"]
+    E --> F
+    F --> G["Isolated Scorro frame"]
 ```
 
 bb resolves the document through its signed-in file API. The frame receives a filename and content. A line-specific request, conflicting host information, unsupported input or failed read can send you to bb’s original preview. If that happens, check that the thread has access and ask for the whole file. A successful command means bb received the open request. It cannot confirm which viewer you chose.
