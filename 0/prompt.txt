@@ -1,0 +1,3 @@
+ok push what we have and then let's continue digging. let's improve range handling. 
+
+we're making improvements on clients now, right? not the sdk itself?
