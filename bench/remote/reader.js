@@ -11,7 +11,7 @@ const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 const now = () => performance.now();
 const decode = bytes => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 
-window.measure = async ({ name, size, chunk }) => {
+window.measure = async ({ name, size, chunk, endpoint, initial }) => {
   const start = now();
   const stats = { name, size, chunk, requests: 0, bytes: 0 };
   const controller = new AbortController();
@@ -20,7 +20,7 @@ window.measure = async ({ name, size, chunk }) => {
     const headers = { Range: `bytes=${begin}-${end - 1}` };
     if (revision) headers["If-Match"] = revision;
     stats.requests++;
-    const response = await fetch("/fixture/" + name, { headers, signal: controller.signal });
+    const response = await fetch(endpoint ?? "/fixture/" + name, { headers, signal: controller.signal });
     const tag = response.headers.get("ETag");
     if (!tag || (revision && tag !== revision) || response.status !== 206 ||
         response.headers.get("Content-Range") !== `bytes ${begin}-${end - 1}/${size}`) throw Error("Changed range");
@@ -37,7 +37,7 @@ window.measure = async ({ name, size, chunk }) => {
     stats.firstBytes = stats.bytes;
     stats.firstRequests = stats.requests;
   }
-  const first = read(0, chunk || size);
+  const first = read(0, initial || chunk || size);
   if (name.endsWith(".pdf")) {
     const port = startWorker();
     const worker = PDFWorker.create({ port });
@@ -159,3 +159,26 @@ window.switchReports = async count => {
     return { count, canceled };
   } finally { reader.dispose(); }
 };
+
+// The real-host driver opens a single temporary pane. Only the generated
+// fixture assigned by the driver is accessible during each measurement.
+const key = new URLSearchParams(location.search).get("live");
+if (key && /^[0-9a-f]{48}$/.test(key)) {
+  const base = "/live/" + key;
+  const submit = data => fetch(base + "/result", { method: "POST", body: JSON.stringify(data) });
+  async function run() {
+    for (;;) {
+      const response = await fetch(base + "/next");
+      if (response.status === 204) return;
+      if (!response.ok) throw Error();
+      const job = await response.json();
+      document.title = "Scorro · " + job.name + (job.chunk ? " · Ranges" : " · Snapshot");
+      const result = await window.measure({ ...job, endpoint: base + "/" + job.index });
+      if (!(await submit(result)).ok) throw Error();
+    }
+  }
+  run().catch(() => {
+    document.title = "Scorro · Test failed";
+    void submit({ failed: true }).catch(() => {});
+  });
+}

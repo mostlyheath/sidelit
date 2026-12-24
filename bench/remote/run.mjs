@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { resolve } from "node:path";
+import { config } from "./site.mjs";
 import { chromium } from "@playwright/test";
 import { build, preview } from "vite";
 import { fixtures, report } from "../pdf/fixtures.mjs";
@@ -19,9 +19,6 @@ const docs = new Map([
   ["scans.pdf", report(fixtures.scans)],
 ]);
 const tags = new Map([...docs].map(([key, data]) => [key, '"' + createHash("sha256").update(data).digest("hex") + '"']));
-const config = { configFile: false, root: resolve("bench/remote"), publicDir: false, logLevel: "error",
-  resolve: { conditions: ["worker", "module", "browser", "development|production"] },
-  worker: { format: "es" }, build: { outDir: resolve("test-results/remote/site"), emptyOutDir: true, target: "esnext" } };
 await build(config);
 const server = await preview({ ...config, preview: { host: "127.0.0.1", port: 0 },
   plugins: [{ name: "generated-only", configurePreviewServer(server) {
