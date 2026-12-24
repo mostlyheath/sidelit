@@ -1,0 +1,61 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAMWM21A0Z54GR9CNKEQM9SA",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "COMPATIBILITY.md",
+    "docs/architecture.md",
+    "docs/document-clients.md",
+    "docs/host-protocol.md",
+    "docs/safety-invariants.md",
+    "docs/scorro-remote.md",
+    "extensions/bb-plugin-scorro/README.md",
+    "extensions/bb-plugin-scorro/app.tsx",
+    "extensions/bb-plugin-scorro/contract.ts",
+    "extensions/bb-plugin-scorro/host.ts",
+    "extensions/bb-plugin-scorro/package.json",
+    "extensions/bb-plugin-scorro/pnpm-lock.yaml",
+    "extensions/bb-plugin-scorro/server.ts",
+    "extensions/bb-plugin-scorro/tsconfig.json",
+    "extensions/scorro/README.md",
+    "extensions/scorro/SKILL.md",
+    "extensions/scorro/bridge.py",
+    "extensions/scorro/open.py",
+    "extensions/scorro/test_bridge.py",
+    "extensions/scorro/verify.mjs",
+    "host/src/local.rs",
+    "host/src/snapshot.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 27412,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 1916099,
+    "output_tokens": 9914,
+    "api_call_count": 27
+  },
+  "redaction": {
+    "replacements": 43,
+    "layers": {
+      "betterleaks": 1,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 53,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
