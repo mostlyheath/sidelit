@@ -3,6 +3,7 @@
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
+pub mod embedded;
 pub mod pdf;
 pub mod session;
 
@@ -75,6 +76,13 @@ pub fn read_text<E>(
         fields.insert("ifHash".into(), hash.into());
     }
     let reply = call("read", fields).map_err(ReadError::Fetch)?;
+    text_result(reply, if_hash)
+}
+
+fn text_result<E>(
+    reply: Map<String, Value>,
+    if_hash: Option<&str>,
+) -> Result<Option<TextSnapshot>, ReadError<E>> {
     if reply.get("unchanged") == Some(&Value::Bool(true)) {
         if if_hash.is_none() || reply.contains_key("snapshot") {
             return Err(ReadError::Invalid);

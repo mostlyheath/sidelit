@@ -141,35 +141,8 @@ fn session(path: &str) -> Option<Vec<u8>> {
         return None;
     };
     let state: Map<String, Value> = serde_json::from_slice(&input).ok()?;
-    if state.get("v")?.as_u64()? != VERSION {
-        return None;
-    }
-    let (previous, hash) = match (state.get("instance"), state.get("hash")) {
-        (None, None) => (None, None),
-        (Some(id), None) if state.get("path")?.as_str()? == path => (Some(id.as_str()?), None),
-        (Some(id), Some(hash)) if state.get("path")?.as_str()? == path => {
-            let hash = hash.as_str()?;
-            if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return None;
-            }
-            (Some(id.as_str()?), Some(hash))
-        }
-        _ => return None,
-    };
-    // A metadata check never advances the reader's accepted revision.
-    let check = state.get("checkOnly") == Some(&Value::Bool(true));
-    if check && hash.is_none() {
-        return None;
-    }
-    let exchange = |mut fields: Map<String, Value>| {
-        fields.insert("v".into(), json!(VERSION));
-        fields.insert("op".into(), json!("refreshSnapshot"));
-        if let Some(id) = previous {
-            fields.insert("instance".into(), json!(id));
-        }
-        if check {
-            fields.insert("checkOnly".into(), Value::Bool(true));
-        }
+    use sidelit_client::embedded::{refresh, Revision};
+    let result = refresh(path, &state, |fields| {
         let socket = local::connect(&Value::Object(fields)).map_err(|_| ())?;
         socket
             .set_read_timeout(Some(local::COMMAND_WAIT))
@@ -180,42 +153,24 @@ fn session(path: &str) -> Option<Vec<u8>> {
         else {
             return Err(());
         };
-        let reply: Map<String, Value> = serde_json::from_slice(&bytes).map_err(|_| ())?;
-        let id = reply.get("instance").and_then(Value::as_str).ok_or(())?;
-        if reply.get("v") != Some(&json!(VERSION))
-            || reply.get("path").and_then(Value::as_str) != Some(path)
-            || reply.contains_key("error")
-            || id.len() != 32
-            || previous.is_some_and(|old| old != id)
-        {
-            return Err(());
-        }
-        Ok((id.to_owned(), reply))
-    };
-    if check {
-        let (id, reply) = exchange(Map::from_iter([
-            ("path".into(), json!(path)),
-            ("ifHash".into(), json!(hash?)),
-        ]))
-        .ok()?;
-        let changed = reply.get("changed")?.as_bool()?;
-        return serde_json::to_vec(&json!({"v":VERSION,"instance":id,"changed":changed})).ok();
-    }
-    let mut instance = None;
-    let result = sidelit_client::read_text(path, hash, |_, fields| {
-        let (id, reply) = exchange(fields)?;
-        instance = Some(id);
-        Ok::<_, ()>(reply)
+        serde_json::from_slice(&bytes).map_err(|_| ())
     })
     .ok()?;
-    let id = instance?;
-    let response = match result {
-        Some(snapshot) if snapshot.text.len() <= TEXT_MAX && !snapshot.text.contains('\0') => {
-            json!({"v":VERSION,"instance":id,"hash":snapshot.hash,"text":snapshot.text})
+    let mut response = json!({"v":VERSION,"instance":result.instance});
+    match result.revision {
+        Revision::Changed(changed) => response["changed"] = Value::Bool(changed),
+        Revision::Unchanged(hash) => {
+            response["hash"] = Value::String(hash);
+            response["unchanged"] = Value::Bool(true);
         }
-        None => json!({"v":VERSION,"instance":id,"hash":hash?,"unchanged":true}),
-        _ => return None,
-    };
+        Revision::Snapshot(snapshot) => {
+            if snapshot.text.len() > TEXT_MAX || snapshot.text.contains('\0') {
+                return None;
+            }
+            response["hash"] = Value::String(snapshot.hash);
+            response["text"] = Value::String(snapshot.text);
+        }
+    }
     serde_json::to_vec(&response).ok()
 }
 
