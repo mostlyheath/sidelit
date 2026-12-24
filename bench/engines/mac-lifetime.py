@@ -3,6 +3,7 @@ import ctypes
 import importlib.util
 import json
 import os
+import runpy
 from pathlib import Path
 from statistics import median
 import sys
@@ -236,6 +237,54 @@ def summarize(record):
               sum(page is not None for page in columns[0]), *map(sum, columns[1:]))
 
 
+def budget_report(extended, mixed, reverse):
+    """Compare complete sessions. Local and hosted runs use opposite bundle letters."""
+    if [len(group) for group in (extended, mixed, reverse)] != [4, 2, 2]:
+        raise ValueError('Expected extended, mixed and mixed-reverse results')
+    stats = runpy.run_path(str(HERE / 'mac-stages.py'))
+    candidate, baseline = extended[:2]
+    if ({candidate['bundle'], baseline['bundle']} != {'app.sidelit.scorro-a', 'app.sidelit.scorro-b'}
+            or candidate['build'] == baseline['build']):
+        raise ValueError('Expected two distinct test builds and profiles')
+    sizes = sorted({(s['bytes'], s['sha256']) for s in mixed[0]['samples']})
+    if len({size for size, _ in sizes}) != 3 or len(sizes) != 3:
+        raise ValueError('Expected three reports')
+    lines = [
+        '## Scorro switching in background WKWebView',
+        'Memory in MiB includes the app, WebContent, GPU and Networking. Session peaks include 15 s after Close.',
+        'Starts count switches already at or above 500 MiB. Latency cells give passes / visits and worst ms.',
+        '',
+        '| Build | Visits | First peak | Median visit peak | Session peak | Starts | Prose <50 ms | Native Find <200 ms | Max sample gap ms |',
+        '|---|---|---:|---:|---:|---:|---:|---:|---:|',
+    ]
+    for group, order in [(extended, 'cbbc'), (mixed, 'bc'), (reverse, 'cb')]:
+        reports = [sizes[-1]] * 20 if group is extended else mixed_reports(sizes)
+        visits = [(*report, visit) for report in reports for visit in ('open', 'reopen')]
+        for run, role in zip(group, order):
+            expected = candidate if role == 'c' else baseline
+            focus = run['focus']
+            if (run['bundle'] != expected['bundle'] or run['build'] != expected['build']
+                    or run['environment'] != candidate['environment'] or run['mode'] != 'native'
+                    or not run['recovery'] or not run['writes'] or not focus['focusSamples']
+                    or focus['visibleWindows'] or focus['focusStolen']):
+                raise ValueError('Inconsistent builds, order or test conditions')
+            samples = run['samples']
+            if [(s['bytes'], s['sha256'], s['visit']) for s in samples] != visits:
+                raise ValueError('Incomplete visits or changed fixtures')
+            memory = stats['footprint'](run)
+            switches = stats['switching'](run)
+            cells = ['Candidate' if role == 'c' else 'Baseline', '40 large' if group is extended else '100 mixed',
+                     switches['firstPeakMiB'], switches['medianPeakMiB'], memory['peakMiB'],
+                     f"{switches['alreadyAtBudget']}/{switches['switches']}"]
+            for key, limit in [('firstProse', 50), ('findThroughFrames', 200)]:
+                values = [s[key] for s in samples]
+                if not all(isinstance(v, (int, float)) and 0 < v < float('inf') for v in values):
+                    raise ValueError('Invalid timing')
+                cells.append(f"{sum(v < limit for v in values)}/{len(values)} · {max(values)}")
+            lines.append('| ' + ' | '.join(map(str, [*cells, memory['maxGapMs']])) + ' |')
+    return '\n'.join(lines)
+
+
 def main(mode):
     if sys.platform != 'darwin' or not __debug__ or 'SIDELIT_TEST_VISIBLE' in os.environ:
         raise SystemExit('Requires macOS and background desktop-test bundles')
@@ -282,7 +331,11 @@ def main(mode):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] == '--summary':
+    if len(sys.argv) > 1 and sys.argv[1] == '--budget':
+        if len(sys.argv) != 5:
+            raise SystemExit('Pass extended, mixed and mixed-reverse JSON files in order')
+        print(budget_report(*(json.loads(Path(path).read_text()) for path in sys.argv[2:])))
+    elif len(sys.argv) == 3 and sys.argv[1] == '--summary':
         runs = json.loads(Path(sys.argv[2]).read_text())
         if runs and len(runs[0]['samples']) == 100:
             if sorted(r['bundle'] for r in runs) != ['app.sidelit.scorro-a', 'app.sidelit.scorro-b'] or any(

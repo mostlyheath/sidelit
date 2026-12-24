@@ -8,6 +8,10 @@ on:
         description: Compare packaged Sidelit builds on one Apple Silicon runner
         type: boolean
         default: false
+      mac_switching:
+        description: Run the packaged Mac comparison with 40 large and 100 mixed visits per session
+        type: boolean
+        default: false
       mac_baseline:
         description: Baseline commit or tag for the packaged Mac comparison
         type: string
@@ -52,7 +56,7 @@ permissions:
 
 jobs:
   mac-reader:
-    if: github.event_name == 'workflow_dispatch' && inputs.mac_reader
+    if: github.event_name == 'workflow_dispatch' && (inputs.mac_reader || inputs.mac_switching)
     runs-on: macos-15
     timeout-minutes: 75
     steps:
@@ -83,10 +87,18 @@ jobs:
           (cd candidate && pnpm tauri build --bundles app --features desktop-test --config '{"identifier":"app.sidelit.scorro-b","productName":"Scorro Check B"}')
       - name: Compare WKWebView sessions
         working-directory: candidate
+        env:
+          RUN_SWITCHING: ${{ inputs.mac_switching }}
         run: |
           export SIDELIT_BASE_BINARY="$PWD/../baseline/src-tauri/target/release/bundle/macos/Scorro Check A.app/Contents/MacOS/sidelit"
           export SIDELIT_TEST_BINARY="$PWD/src-tauri/target/release/bundle/macos/Scorro Check B.app/Contents/MacOS/sidelit"
           pnpm bench:scorro:mac
+          if [[ "$RUN_SWITCHING" == true ]]; then
+            for mode in extended mixed mixed-reverse; do
+              python3 bench/engines/mac-lifetime.py "$mode"
+            done
+            python3 bench/engines/mac-lifetime.py --budget test-results/scorro-mac/lifetime-*.json >> "$GITHUB_STEP_SUMMARY"
+          fi
       - if: always() && hashFiles('candidate/test-results/scorro-mac/*.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -95,7 +107,7 @@ jobs:
           if-no-files-found: error
 
   corpus:
-    if: ${{ !inputs.mac_reader }}
+    if: ${{ !inputs.mac_reader && !inputs.mac_switching }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -155,7 +167,7 @@ jobs:
             test-results/scorro-engines/results.json
             test-results/scorro-engines/report.md
   bench:
-    if: github.event_name == 'workflow_dispatch' && !inputs.mac_reader
+    if: github.event_name == 'workflow_dispatch' && !inputs.mac_reader && !inputs.mac_switching
     runs-on: macos-15
     timeout-minutes: 45
     defaults:

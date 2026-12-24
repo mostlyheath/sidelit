@@ -77,6 +77,49 @@ class FootprintTest(unittest.TestCase):
 lifetime = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-lifetime.py'))
 
 
+class SwitchingReportTest(unittest.TestCase):
+    @staticmethod
+    def session(role, mixed):
+        sizes = lifetime['mixed_reports']([1, 2, 3]) if mixed else [3] * 20
+        samples = []
+        rows = []
+        for size in sizes:
+            for visit in ('open', 'reopen'):
+                t = len(samples) * 100
+                events = dict(start=t, ready=t+25, find=t+25, visible=t+65, close=t+70, home=t+90)
+                samples.append(dict(bytes=size, sha256=str(size), visit=visit, events=events,
+                                    firstProse=23, findThroughFrames=40))
+                rows.extend([[t+dt, 497 * 2**20, 2**20, 2**20, 2**20] for dt in (1, 76)])
+        rows.append([t+15090, 597 * 2**20, 2**20, 2**20, 2**20])
+        return dict(build=role, bundle='app.sidelit.scorro-' + role, mode='native', recovery=True,
+                    environment=dict(scale=2), writes=[[1, 1]], samples=samples, memory=rows,
+                    focus=dict(focusSamples=1, visibleWindows=0, focusStolen=False))
+
+    def setUp(self):
+        self.groups = [[self.session(role, i > 0) for role in roles]
+                       for i, roles in enumerate(('baab', 'ab', 'ba'))]
+
+    def test_candidate_can_be_b_and_the_tail_only_counts_towards_session_peak(self):
+        self.groups[0][0]['samples'][3].update(firstProse=50, findThroughFrames=200)
+        report = lifetime['budget_report'](*self.groups)
+        self.assertIn('Candidate | 40 large | 500.0 | 500.0 | 600.0 | 39/39 | 39/40 · 50 | 39/40 · 200', report)
+        self.assertEqual(report.count('Baseline | 100 mixed'), 2)
+
+    def test_reject_mismatched_or_incomplete_sessions(self):
+        extended, mixed, reverse = self.groups
+        for groups in [(extended[1:], mixed, reverse), (extended, mixed, mixed), (extended, reverse, mixed)]:
+            with self.assertRaises(ValueError):
+                lifetime['budget_report'](*groups)
+        run = reverse[-1]
+        for key, value in [('samples', run['samples'][:-1]), ('writes', []), ('environment', dict(scale=1)),
+                           ('build', 'different'), ('focus', dict(run['focus'], focusStolen=True))]:
+            with patch.dict(run, {key: value}), self.assertRaises(ValueError):
+                lifetime['budget_report'](*self.groups)
+        run['samples'][0]['sha256'] = 'different'
+        with self.assertRaises(ValueError):
+            lifetime['budget_report'](*self.groups)
+
+
 class LifetimeTest(unittest.TestCase):
     def test_mixed_paths_include_all_sizes_in_each_cycle(self):
         paths = lifetime['mixed_reports'](['s', 'm', 'l'])

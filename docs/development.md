@@ -275,7 +275,7 @@ For packaged WKWebView automation, use an isolated test bundle. Run the smoke sc
 
 Check the test-app cleanup with `python3 -m unittest discover -s scripts -p 'test_desktop_app.py'`.
 
-For [Scorro measurements in packaged WKWebView](../bench/engines/README.md#packaged-mac-comparison), use the dedicated comparison bundles and `pnpm bench:scorro:mac`. The manual Benchmarks workflow can run the same comparison against the source behind Nightly on a hosted Mac.
+For [Scorro measurements in packaged WKWebView](../bench/engines/README.md#packaged-mac-comparison), use the dedicated comparison bundles and `pnpm bench:scorro:mac`. The manual Benchmarks workflow can run the same comparison against the source behind Nightly on a hosted Mac. Select `mac_switching` to include 40 large and 100 mixed visits per session with a memory and latency summary.
 
 A `desktop-test` bundle runs in the background: it never activates, its window is transparent and clicks pass through it, it has no Dock icon, and AeroSpace does not tile it, so you can keep working during a run. `scripts/focus_guard.py` fails a run if the app was ever frontmost or left a visible window. Set `SIDELIT_TEST_VISIBLE=1` to watch a test in a normal window; that window does take focus, and the guard is off. Background runs force key-window status, so they do not exercise real activation, the Dock, the menu bar, or native dialogs.
 
