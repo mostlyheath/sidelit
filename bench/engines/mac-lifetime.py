@@ -243,30 +243,32 @@ def main(mode):
     trial.owner = trial.lib.responsibility_get_pid_responsible_for_pid
     fixture = driver.fixtures()
     app = Path(os.environ['SIDELIT_TEST_BINARY']).resolve()
-    if mode == 'recovery':
+    if mode in ('recovery', 'recovery-rapid'):
+        if mode == 'recovery-rapid':
+            fixture['reports'] = [fixture['reports'][-1]] * 10
         sessions = [(app, enabled) for enabled in (True, False, False, True)]
-    elif mode in ('pair', 'repeat', 'extended', 'pages', 'controls', 'mixed'):
+    elif mode in ('pair', 'repeat', 'extended', 'pages', 'controls', 'mixed', 'mixed-reverse'):
         base = Path(os.environ['SIDELIT_BASE_BINARY']).resolve()
         if driver.identify(base) == driver.identify(app):
             raise ValueError('Choose different builds')
-        if mode == 'mixed':
+        if mode in ('mixed', 'mixed-reverse'):
             fixture['reports'] = mixed_reports(fixture['reports'])
         elif mode != 'pair':
             # Distinct paths. Each gets a first visit and a reopen.
             fixture['reports'] = [fixture['reports'][-1]] * (20 if mode == 'extended' else 10)
         order = (app, base, base, app) if mode in ('extended', 'pages') else (base, app, app, base)
-        if mode == 'mixed':
-            order = (base, app)
+        if mode in ('mixed', 'mixed-reverse'):
+            order = (base, app) if mode == 'mixed' else (app, base)
         sessions = [(binary, True) for binary in order]
     else:
-        raise SystemExit('Choose recovery, pair, repeat, extended, mixed, pages or controls')
+        raise SystemExit('Choose recovery, recovery-rapid, pair, repeat, extended, mixed, mixed-reverse, pages or controls')
     tracking = mode in ('pages', 'controls')
     driver.PROBE = probe(track_pages=tracking, controls=mode == 'controls')
     output = trial.ROOT / 'test-results/scorro-mac' / f'lifetime-{time.time_ns()}.json'
     output.parent.mkdir(parents=True, exist_ok=True)
     runs = []
     for binary, recovery in sessions:
-        trace = Trace(binary, recovery, tail=15 if mode in ('extended', 'mixed') or tracking else 3,
+        trace = Trace(binary, recovery, tail=15 if mode in ('extended', 'mixed', 'mixed-reverse') or tracking else 3,
                       track_pages=tracking)
         try:
             with tempfile.TemporaryDirectory(prefix='scorro-life-') as folder:
@@ -283,7 +285,7 @@ if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == '--summary':
         runs = json.loads(Path(sys.argv[2]).read_text())
         if runs and len(runs[0]['samples']) == 100:
-            if [r['bundle'] for r in runs] != ['app.sidelit.scorro-b', 'app.sidelit.scorro-a'] or any(
+            if sorted(r['bundle'] for r in runs) != ['app.sidelit.scorro-a', 'app.sidelit.scorro-b'] or any(
                     len(r['samples']) != 100 for r in runs):
                 raise ValueError('Incomplete mixed comparison')
         elif len(runs) != 4:

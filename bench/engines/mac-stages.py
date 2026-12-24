@@ -220,7 +220,7 @@ def switching(run):
     """Compare the last reading before each new request with its active peak."""
     rows = run['memory']
     visits = [s['events'] for s in run['samples']]
-    before, ages, after = [], [], 0
+    before, ages, peaks, after = [], [], [], 0
     for i, event in enumerate(visits):
         if i:
             prior = next(row for row in reversed(rows) if row[0] < event['start'])
@@ -228,9 +228,13 @@ def switching(run):
             ages.append(event['start'] - prior[0])
         peak = max((row for row in rows if event['start'] <= row[0] <= event['home']),
                    key=lambda row: sum(row[1:]))
+        peaks.append(sum(peak[1:]) / 2**20)
         after += peak[0] >= event['visible']
     return dict(switches=len(before), alreadyAtBudget=sum(m >= 500 for m in before),
-                maxAgeMs=max(ages), maxBeforeMiB=round(max(before), 1), peaksFromVisible=after)
+                maxAgeMs=max(ages), maxBeforeMiB=round(max(before), 1), peaksFromVisible=after,
+                firstPeakMiB=round(peaks[0], 1), medianPeakMiB=round(median(peaks), 1),
+                activePeakMiB=round(max(peaks), 1), peakVisit=1 + peaks.index(max(peaks)),
+                visitsAtBudget=sum(m >= 500 for m in peaks))
 
 
 def home_footprint(run):

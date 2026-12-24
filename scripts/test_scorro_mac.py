@@ -304,7 +304,8 @@ class StagesTest(unittest.TestCase):
                    memory=[[t, 2**20 * mib, 0, 0, 0] for t, mib in
                            [(1, 450), (7, 460), (19, 500), (20, 620), (30, 600), (40, 650)]])
         self.assertEqual(stages['switching'](run), dict(switches=1, alreadyAtBudget=1,
-                         maxAgeMs=1, maxBeforeMiB=500, peaksFromVisible=1))
+                         maxAgeMs=1, maxBeforeMiB=500, peaksFromVisible=1,
+                         firstPeakMiB=460, medianPeakMiB=540, activePeakMiB=620, peakVisit=2, visitsAtBudget=1))
 
     def test_measure_the_original_find_and_check_exact_visible_text(self):
         for kind in stages['CSS']:
@@ -335,3 +336,52 @@ class StagesTest(unittest.TestCase):
         run['memory'].pop()
         with self.assertRaises(ValueError):
             stages['footprint'](run)
+
+
+class RegionTest(unittest.TestCase):
+    def test_late_finalizers_are_counted_only_on_delivery(self):
+        outstanding = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-regions.py'))['outstanding']
+        run = dict(columns=['model', 'control'], samples=[dict(events=dict(home=t)) for t in (10, 20, 30)],
+                   released=[[20, 1, 0], [31, 3, 0], [9, 1, 1]])
+        self.assertEqual(outstanding(run, 'model'), [1, 1, 2, 1])
+        self.assertEqual(outstanding(run, 'control'), [0, 1, 2, 2])
+
+
+    def test_only_named_webcontent_dirty_columns_survive(self):
+        parse = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-regions.py'))['regions']
+        summary = """Path: /private/example
+Physical footprint:        591.7M
+Physical footprint (peak): 1.1G
+WebKit Malloc metadata      256.1M   752K   720K   0K
+WebKit Malloc               451.3M   328.0M 222.1M 0K
+owned unmapped (graphics)   297.6M   297.6M 8192K  0K
+"""
+        self.assertEqual(parse(summary), dict(physical=591.7, highWater=1126.4,
+                                               mallocDirty=222.1, graphicsDirty=8))
+        with self.assertRaises(ValueError):
+            parse(summary.replace('WebKit Malloc ', 'Unused '))
+
+
+class OpeningCheckpointTest(unittest.TestCase):
+    def test_check_both_text_copies_and_their_original_hash_before_close(self):
+        import hashlib
+        check = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-checkpoint.py'))['Check']
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            text = '\ufeffLine\r\n🙂\x00'
+            trace = check(folder, text.encode())
+            trace.file = folder / 'session.json'
+            stored = dict(path=str(trace.path), mode='rendered', text=text,
+                          disk=dict(text=text, hash=hashlib.sha256(text.encode()).hexdigest()))
+            session = dict(active=str(trace.path), documents=[stored])
+            record = dict(version=1, enabled=True, session=session)
+            trace.file.write_text(json.dumps(record))
+            trace.mark('close')
+            for obj, key in [(stored, 'text'), (stored['disk'], 'text'), (stored['disk'], 'hash'),
+                             (stored, 'path'), (session, 'active'), (record, 'version')]:
+                old, obj[key] = obj[key], 'different'
+                trace.file.write_text(json.dumps(record))
+                with self.assertRaises(RuntimeError):
+                    trace.mark('close')
+                obj[key] = old
+            self.assertEqual(trace.count, 1)
