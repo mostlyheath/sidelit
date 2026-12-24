@@ -23,6 +23,8 @@ The indexed clock starts at the reader API call. App keyboard dispatch and the i
 
 ## Ownership and opening stages
 
+The [checkpoint study](mac-checkpoints.md) separates the opening write from the footprint already present at each request. It adds the reverse mixed order, private record verification and a WebContent diagnostic that pairs VM regions with finalizer delivery. The stage summary now reports first-visit, median and worst active peaks alongside the whole-session maximum.
+
 The [follow-up on physical pressure and latency](mac-pressure.md) records ten-visit collection traces without heap snapshots, optional graph capture, the worker reuse control, file transport diagnostics and the 40- and 100-visit Mac comparisons. Keep build IDs with the raw files because the experiments reuse disposable bundle identifiers.
 
 The [December 23 investigation](mac-representation.md) includes the Linux inspector runs, minimal native search control and large-first Mac diagnostics. It links the raw paired, geometry, lifetime and matched-return samples and gives commands to rerun them. Use the Linux probe for JavaScript ownership and the Mac process family for physical memory.
@@ -63,6 +65,17 @@ We rejected the eager policy. It moved substantial work into opening, and the fo
 ## Packaged Mac comparison
 
 Run **Benchmarks** manually with **Compare packaged Sidelit** checked. The job builds the selected ref and a baseline in separate folders on one Apple Silicon runner. The baseline defaults to the public Nightly tag. Set `mac_baseline` to a full commit ID to isolate a particular change. Check both commit IDs in the log. Only the JSON results go into the `scorro-mac` artifact. The job has read-only repository access and no release step.
+
+Select `mac_switching` to include the packaged comparison and eight longer sessions. The job summary shows observed peaks, switches and searches starting at or above 500 MiB, strict latency pass counts and worst times. A missed target is reported. Incomplete sessions or different fixtures invalidate the comparison. Run the same sequence locally with both binaries set, then pass only the three new files in chronological order.
+
+```sh
+python3 bench/engines/mac-lifetime.py extended
+python3 bench/engines/mac-lifetime.py mixed
+python3 bench/engines/mac-lifetime.py mixed-reverse
+python3 bench/engines/mac-lifetime.py --budget extended.json mixed.json reverse.json
+```
+
+Substitute the printed `test-results/scorro-mac/lifetime-*.json` paths. The 40-visit order is candidate, baseline, baseline, candidate. The two 100-visit comparisons run in opposite orders, baseline first and then candidate first. Each mixed session uses 70 small, 20 medium and 10 large visits. Each process ends with 15 seconds at Home. Keep hosted and physical machines separate.
 
 On a Mac with Node 24, install with `pnpm install --frozen-lockfile` and build the candidate as follows.
 
