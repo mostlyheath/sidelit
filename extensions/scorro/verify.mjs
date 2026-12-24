@@ -53,7 +53,10 @@ async function check(engine) {
           ranges.bytes += length;
           if (ranges.fault && length > 65536) return route.fulfill({ status: 206, body: "short" });
           ranges.reads++;
-          if (length > 65536 && Number(match[1]) >= ranges.holdFrom) await ranges.gate;
+          if (ranges.hold.some(offset => Number(match[1]) <= offset && Number(match[2]) >= offset)) {
+            ranges.blocked = true;
+            await ranges.gate;
+          }
           return route.continue();
         }
       }
@@ -180,7 +183,7 @@ with api["handoff"](Path(sys.argv[1]), delivery=sys.argv[2]) as url:
           // Each plate ends with its own page dictionary. The final block is short.
           const seeded = mode === "plates" ? 11 * 65536 + content.length % 65536 : 0;
           ranges = { origin: new URL(permit).origin, bytes: 65536 + seeded, reads: 0,
-            holdFrom: mode === "plates" ? 1048576 : 0, gate: gate.promise, fault: mode === "fault" };
+            hold: mode === "plates" ? [3500000, 4500000] : [2500000], blocked: false, gate: gate.promise, fault: mode === "fault" };
         }
         await page.goto(permit);
         if (mode === "fault") {
@@ -192,6 +195,17 @@ with api["handoff"](Path(sys.argv[1]), delivery=sys.argv[2]) as url:
               await expect(page).toHaveTitle("Scorro · Reading");
               await expect(page.locator(".pdf-page canvas")).toBeVisible();
               expect(ranges.bytes).toBeLessThan(content.length);
+              if (mode === "plates") {
+                // Pages four and five are still in flight. A jump must bypass that unrelated read.
+                await expect.poll(() => ranges.blocked).toBe(true);
+                const pageNumber = page.getByRole("textbox", { name: "Page number" });
+                for (const number of ["7", "1"]) {
+                  await pageNumber.fill(number);
+                  await pageNumber.press("Enter");
+                  await expect(page.locator(".pdf-text")).toContainText("Station log " + number);
+                }
+                await expect(page).toHaveTitle("Scorro · Reading");
+              }
             } finally { gate.resolve(); }
           }
           await expect(page).toHaveTitle("Scorro · Ready", { timeout: 15000 });

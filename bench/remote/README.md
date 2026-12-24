@@ -120,3 +120,9 @@ On December 24, 2026, three pairs used the same timing boundaries as the launche
 | Bundled | 2483 | 1844 | 4247 | 2760 |
 
 The median first observation improved from 2,490 to 2,147 ms. Timings varied with the connection. After each launch the reader turned to page 2 and found Station log 7 on page 7. An additional driver check measured 2,770 and 2,189 ms respectively. The [browser suite](../../extensions/scorro/verify.mjs) compares pages 1 and 7 pixel for pixel with whole delivery in each engine. These measurements cover one layout and do not establish a benefit on all PDFs.
+
+### Page jumps during background delivery
+
+The [embedded browser suite](../../extensions/scorro/verify.mjs) holds responses covering offsets 3,500,000 and 4,500,000 of the plates PDF. Once a response is waiting, the test jumps to page 7 and back to page 1, checking selectable text before releasing the gate. It then verifies all bytes arrived once, the 12-request budget, offline navigation and pixel equality with whole delivery.
+
+On December 24, 2026, the eager completion path in 07c6aa9 passed when holding only page 4. Holding both regions left Chromium displaying “Loading page 7…” until the gate opened. Incremental PDF.js loading let page 7 overtake the blocked transfer. A live Tern check also found the page 7 heading while page 4 was held, then turned to page 8 and found page 7 after launcher exit. The experiment tests independence from unrelated reads. It does not set an upper bound on page-turn latency.

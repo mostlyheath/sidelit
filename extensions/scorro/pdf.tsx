@@ -37,8 +37,26 @@ function source(size: number, key: string, revision: string, blocks: number[], f
   const seeded = new Map<number, Uint8Array>();
   blocks.forEach((start, i) => seeded.set(start, inline.subarray((i + 1) * rangeChunk, (i + 2) * rangeChunk)));
   const tag = '"' + revision + '"';
+  const claimed = new Set(blocks);
+  const ahead = new Map<number, { start: number; data: Promise<Uint8Array> }>();
+  let visible = false;
+  void finishAfter.then(() => { visible = true; });
+
+  async function fetchPart(start: number, stop: number, signal: AbortSignal) {
+    // The forwarded origin authenticates the browser with its own cookie.
+    const response = await fetch("/" + key, {
+      headers: { Range: `bytes=${start}-${stop - 1}`, "If-Match": tag },
+      cache: "no-store", credentials: "same-origin", mode: "same-origin", redirect: "error", signal,
+    });
+    if (response.status !== 206 || response.headers.get("ETag") !== tag ||
+        response.headers.get("Content-Range") !== `bytes ${start}-${stop - 1}/${size}`) throw Error();
+    const part = new Uint8Array(await response.arrayBuffer());
+    if (part.byteLength !== stop - start) throw Error();
+    return part;
+  }
+
   return {
-    size, initial: inline.slice(0, rangeChunk), finishAfter,
+    size, initial: inline.slice(0, rangeChunk), finishAfter, autoFetch: true,
     onComplete() { document.title = "Scorro · Ready"; },
     async read(begin, end, signal) {
       // PDF.js may group many consecutive missing chunks into one request.
@@ -51,18 +69,31 @@ function source(size: number, key: string, revision: string, blocks: number[], f
           start += chunk.length;
           continue;
         }
-        // Even a merged read must never request a block already sent inline.
-        const stop = Math.min(end, start + 1048576, blocks.find(offset => offset > start) ?? end);
-        // The forwarded origin authenticates the browser with its own cookie.
-        const response = await fetch("/" + key, {
-          headers: { Range: `bytes=${start}-${stop - 1}`, "If-Match": tag },
-          cache: "no-store", credentials: "same-origin", mode: "same-origin", redirect: "error", signal,
-        });
-        if (response.status !== 206 || response.headers.get("ETag") !== tag ||
-            response.headers.get("Content-Range") !== `bytes ${start}-${stop - 1}/${size}`) throw Error();
-        const part = new Uint8Array(await response.arrayBuffer());
-        if (part.byteLength !== stop - start) throw Error();
-        bytes.set(part, start - begin);
+        const reserved = ahead.get(start);
+        if (reserved) {
+          const offset = start - reserved.start;
+          const data = await reserved.data;
+          bytes.set(data.subarray(offset, offset + rangeChunk), start - begin);
+          ahead.delete(start);
+          start += rangeChunk;
+          continue;
+        }
+        if (claimed.has(start)) throw Error();
+        // PDF.js fills one chunk at a time. Coalesce adjacent unclaimed blocks
+        // after paint, or within a known gap before the next page dictionary.
+        // Two overlapping page reads may each retain one 1 MiB response.
+        const next = blocks.find(offset => offset > start);
+        const gap = next !== undefined && next - start <= 1048576;
+        const batch = (visible || gap) && new Set(Array.from(ahead.values(), entry => entry.data)).size < 2;
+        const limit = Math.min(batch ? size : end, start + 1048576);
+        let stop = start;
+        while (stop < limit && !claimed.has(stop)) {
+          claimed.add(stop);
+          stop = Math.min(size, stop + rangeChunk);
+        }
+        const data = fetchPart(start, stop, signal);
+        for (let i = end; i < stop; i += rangeChunk) ahead.set(i, { start, data });
+        bytes.set((await data).subarray(0, end - start), start - begin);
         start = stop;
       }
       return bytes;

@@ -36,7 +36,11 @@ sequenceDiagram
         T->>H: Request chunks needed to display page one
         H-->>T: Return bytes from the frozen copy
         T->>T: Display page one
-        T->>H: Request remaining chunks while reading
+        T->>H: Continue background reads
+        opt Jump to another page
+            T->>H: Request missing data for that page
+            H-->>T: Return the requested bytes
+        end
         H-->>T: Complete the copy
     else Markdown or whole PDF
         H-->>T: Reader and full document
@@ -50,7 +54,7 @@ The launcher packages the reader and document in memory. A temporary listener on
 
 For PDFs, the default `--delivery auto` keeps files up to 8 MiB together. Above that size, the launcher compresses a sample from the beginning, middle and end. If gzip saves more than half, it sends the whole page. Otherwise the reader requests parts of the frozen PDF over the same forwarded connection. To reduce round trips, the launcher can bundle up to 1 MiB of likely page metadata with the first 64 KiB. Each part is available once. This works with direct reads and with `--via sidelit`.
 
-**Reading** means the first page is on screen. **Ready** means the entire document has arrived. This can shorten the wait to start reading. It still transfers the whole file if you leave the pane open. Some PDFs require most of their bytes for the first page. If a transfer fails, reopen the file. For comparisons, use `--delivery snapshot` or `--delivery ranges`. A PDF that fits in the first 64 KiB always travels in the page.
+**Reading** means the first page is on screen. **Ready** means the entire document has arrived. You can jump to another page while the rest arrives. A jump still needs the bytes for that page. It still transfers the whole file if you leave the pane open. Some PDFs require most of their bytes for the first page. If a transfer fails, reopen the file. For comparisons, use `--delivery snapshot` or `--delivery ranges`. A PDF that fits in the first 64 KiB always travels in the page.
 
 **Changing machines** means switching the active Tern pane. Run the same command on the second machine. If both have a reports/Review.pdf, each pane reads its own copy. To compare revisions, keep both blocks open.
 

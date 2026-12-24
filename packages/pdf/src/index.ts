@@ -208,7 +208,7 @@ export function loadPdf({ port, bytes, ranges, renderer }: PdfInput, options: Lo
       if (prepared) GlobalWorkerOptions.rendererPorts = [prepared];
       loading = getDocument({
         worker, ...(transport ? { range: transport, rangeChunkSize: rangeChunk,
-          disableAutoFetch: true, disableStream: true } : { data }), CanvasFactory: PdfCanvasFactory, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
+          disableAutoFetch: !ranges?.autoFetch, disableStream: true } : { data }), CanvasFactory: PdfCanvasFactory, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
         useWasm: false, disableWorkerRendering: !useRenderer, maxImageSize: 24_000_000,
         canvasMaxAreaInBytes: maxPixels * 4,
       });
@@ -216,12 +216,12 @@ export function loadPdf({ port, bytes, ranges, renderer }: PdfInput, options: Lo
       if (prepared) GlobalWorkerOptions.rendererPorts = ports;
     }
     const doc = await loading.promise;
-    if (ranges?.finishAfter) {
-      void ranges.finishAfter.then(async () => {
+    if (ranges && (ranges.finishAfter || ranges.autoFetch)) {
+      void Promise.resolve(ranges.finishAfter).then(async () => {
         if (disposed) return;
-        // PDF.js requests only missing chunks. The launcher can leave once
-        // the worker owns the entire snapshot, including unvisited pages.
-        const complete = await doc.getData();
+        // An incremental worker already fetches missing chunks. Calling getData
+        // would queue all gaps at once and copy the entire PDF back to the UI.
+        const complete = await (ranges.autoFetch ? doc.getDownloadInfo() : doc.getData());
         if (complete.length !== ranges.size) throw new PdfReadError("Incomplete PDF");
         if (!disposed) ranges.onComplete?.();
       }).catch(fail);

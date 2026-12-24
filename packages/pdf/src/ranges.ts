@@ -8,7 +8,9 @@ export interface PdfRangeSource {
   size: number;
   initial: Uint8Array;
   read(begin: number, end: number, signal: AbortSignal): Promise<Uint8Array>;
-  /** A short-lived provider can finish the download after the first page is visible. */
+  /** Let PDF.js fetch in the background from open, interleaved with page reads. */
+  autoFetch?: boolean;
+  /** Delay completion notification (and eager filling when autoFetch is off). */
   finishAfter?: Promise<void>;
   onComplete?: () => void;
 }
