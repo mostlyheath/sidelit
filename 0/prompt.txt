@@ -1,0 +1,3 @@
+<send_user_message_question_reply>
+[{"answer":"Yes, push the benchmark fix and rerun","question":"If the fresh Mac runner hits the same attribution failure, may I push a benchmark-only fix and rerun it? I’ll keep the strict memory checks and save valid page timings separately if memory attribution is unavailable.","questionItemId":"[\"request_user_input_async\",\"call_07795546b2944e7cae3386e6c41477d5\",0]"}]
+</send_user_message_question_reply>
