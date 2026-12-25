@@ -1,3 +1,4 @@
+import { hostBlock, largePdf, PdfOpening } from "./remote-pdf";
 import type { PdfRangeSource } from "@sidelit/scorro-pdf";
 import { CLIPBOARD_ONLY, isClipboard } from "./clipboard-page";
 import { invoke } from "@tauri-apps/api/core";
@@ -539,7 +540,7 @@ export const api = {
     try {
       const frame = await invoke<ArrayBuffer>("remote_pdf", { id, transfer });
       signal.throwIfAborted();
-      const block = 1024 * 1024;
+      const block = hostBlock;
       const header = new DataView(frame);
       const size = header.getUint32(1, true);
       const revision = new TextDecoder().decode(new Uint8Array(frame, 5, 64));
@@ -552,9 +553,12 @@ export const api = {
       }
       // Keep the reservation alive until PDF.js receives every distinct chunk.
       let remaining = Math.ceil(size / block) - 1;
+      const opening = size > largePdf ? new PdfOpening() : undefined;
       return {
         size, revision, initial: new Uint8Array(frame, 69), chunkSize: block, autoFetch: true,
         async read(begin, end, stop) {
+          const delay = opening?.delay(begin, end);
+          if (delay) await new Promise<void>(resolve => setTimeout(resolve, delay));
           const bytes = end - begin > block ? new Uint8Array(end - begin) : undefined;
           for (let offset = begin; offset < end; offset += block) {
             stop.throwIfAborted();
@@ -563,12 +567,14 @@ export const api = {
             stop.throwIfAborted();
             signal.throwIfAborted();
             if (data.byteLength !== Math.min(block, size - offset)) throw Error("Invalid PDF chunk");
+            opening?.receivedChunk(offset);
             remaining--;
             if (remaining === 0) finish();
             if (!bytes) return new Uint8Array(data);
             bytes.set(new Uint8Array(data), offset - begin);
           }
           if (!bytes) throw Error("Empty PDF range");
+          opening?.receivedBatch();
           return bytes;
         },
       };

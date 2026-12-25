@@ -174,3 +174,36 @@ The [Apple Silicon run](https://github.com/mostlyheath/sidelit/actions/runs/5169
 The scan opened 191 ms sooner at the warm median and received 31 MiB less payload by that point. All progressive warm scan opens (317–440 ms) finished first-page verification sooner than the fastest whole-file warm scan open (446 ms). The atlas received every byte before display in both builds. Its latency ranges overlapped. These measurements cover an immediate close on loopback. Leaving the tab open still fetches the remaining bytes.
 
 All four sessions lacked an observed WebKit GPU process at Home. The sampler withheld all four peaks. This run supports a latency improvement on the generated scans and leaves the 500 MiB memory target untested.
+
+### Physical Mac comparison
+
+The [physical Mac results](mac-m2-pro-pdf.json) cover the same four sessions on a 12-core M2 Pro with 16 GiB RAM, macOS 27.2.1, on AC power. Both bundles used the same release-mode desktop test configuration and fixture instrumentation as the hosted comparison. Each visit closed immediately after first-page verification. All four sessions reported a complete process family and no focus changes.
+
+| Metric | Whole file, ecbba39 | Progressive, 04d727a |
+| --- | ---: | ---: |
+| Scan cold / warm median (ms) | 263 / 235 | 192 / 183 |
+| Scan warm median payload at page (MiB) | 48.01 | 26.01 |
+| Atlas cold / warm median (ms) | 144 / 127 | 145 / 134 |
+| Atlas warm median payload at page (MiB) | 2.08 | 2.08 |
+| Observed session peaks (MiB) | 854.52, 876.52 | 666.21, 763.71 |
+
+The larger observed peak fell by 112.81 MiB. Both progressive sessions exceeded the 500 MiB goal. The longest sampling gap was 94 ms, so short peaks may be missed. The atlas showed a 7 ms warm regression on this machine. The generators produced slightly different fixture bytes between systems. Compare builds within the same run.
+
+### Desktop scheduling trials on the same Mac
+
+[Four paired trials](mac-m2-pro-trials.json) used the same fixture hashes and the B test bundle built from separate worktrees at 04d727a. The tree name distinguishes the experimental source edits. Each pair ran A/B/B/A with 20 alternating opens per session, scans first for the first two sessions and atlas first for the last two. Each array starts with the cold open. Peak components are simultaneous samples. As above, the host runs on loopback and the driver closes at the first verified page. These trials measure rapid switching, not peak memory after reading an entire document.
+
+| Pair | Tree and change | Scan warm payload medians by session (MiB) | Session peaks (MiB) |
+| --- | --- | ---: | ---: |
+| 1 | candidate, progressive baseline | 24.01, 25.51 | 669, 696 |
+| 1 | demand, turn off automatic fetch above 8 MiB | 23.01, 22.51 | 698, 704 |
+| 2 | defer, wait 120 ms to mount neighbors after paint | 30.01, 31.01 | 615, 648 |
+| 2 | both, defer plus demand | 13.01, 13.01 | 601, 614 |
+| 3 | pace, defer plus 32 ms waits for single blocks for 120 ms after the first multi-block read | 16.01, 16.01 | 597, 543 |
+| 3 | lean, pace plus skipping speculative renderer startup for host files | 16.01, 16.01 | 589, 627 |
+| 4 | candidate, progressive baseline | 24.01, 25.51 | 702, 759 |
+| 4 | final, [bounded desktop scheduling](../../docs/document-clients.md#pdf-range-ownership) | 16.01, 16.01 | 651, 630 |
+
+Disabling automatic fetch alone left substantial work from adjacent pages. Combining the two restrictions saved the most bytes but dropped automatic completion. Skipping worker startup gave mixed results. The retained version preserves completion and limits the pause to likely background reads and offscreen neighbors on large host files.
+
+Across 19 warm visits per fixture per build in pair 4, median scan payload fell from 25.01 to 16.01 MiB. Median first-page times were effectively unchanged at 179 to 180 ms for scans and 132 to 131 ms for atlas. The higher observed peak fell from 759.41 to 650.96 MiB. WebContent alone accounted for 549.4 MiB at that latter peak. Both sessions still exceeded the 500 MiB target. Sampling gaps reached 93 ms in this pair. Compare within pairs given run-to-run variation.

@@ -8,6 +8,7 @@ import {
 } from "@sidelit/scorro-pdf";
 export type { PdfInput } from "@sidelit/scorro-pdf";
 import "@sidelit/scorro-pdf/page.css";
+import { largePdf, openingWindow } from "../remote-pdf";
 import { ReadingTools } from "../ReadingTools";
 import { Icon } from "./Icon";
 import "./pdf-reader.css";
@@ -190,7 +191,8 @@ function Sheet({ doc, number, width, zoom, measure, ready }: {
   </>;
 }
 
-function Continuous({ doc, number, zoom, jump, turn, position }: {
+function Continuous({ doc, number, zoom, jump, turn, position, defer }: {
+  defer: boolean;
   position?: PdfPosition;
   doc: PDFDocumentProxy; number: number; zoom: number; jump: number; turn: (n: number) => void;
 }) {
@@ -202,10 +204,17 @@ function Continuous({ doc, number, zoom, jump, turn, position }: {
   const [painted, setPainted] = useState(false);
   const ready = useCallback(() => setPainted(true), []);
   useLayoutEffect(() => {
-    if (!painted) return;
+    if (!painted || neighbors) return;
+    const view = pane.current!;
+    const page = view.querySelector('[aria-current="page"]');
+    // Only postpone sheets outside the viewport. Scroll input ends the pause.
+    if (defer && page && page.getBoundingClientRect().bottom >= view.getBoundingClientRect().bottom) {
+      const timer = window.setTimeout(() => setNeighbors(true), openingWindow);
+      return () => clearTimeout(timer);
+    }
     const id = requestAnimationFrame(() => setNeighbors(true));
     return () => cancelAnimationFrame(id);
-  }, [painted]);
+  }, [painted, neighbors, defer]);
   const [ratios, setRatios] = useState(() => new Map<number, number>());
   const measure = useCallback((page: number, ratio: number) => {
     setRatios(old => old.get(page) === ratio ? old : new Map(old).set(page, ratio));
@@ -243,6 +252,7 @@ function Continuous({ doc, number, zoom, jump, turn, position }: {
   function scroll() {
     const view = pane.current!;
     if (!width) return;
+    if (painted && !neighbors) setNeighbors(true);
     let page = number;
     const y = view.scrollTop + 1;
     while (page < doc.numPages && offsets[page] <= y) page++;
@@ -303,6 +313,7 @@ export default function PdfReader({ file, onClose, claim, workspace, position }:
   const attach = useCallback((element: HTMLElement | null) => { frame.current = element; }, []);
   const [doc, setDoc] = useState<PDFDocumentProxy>();
   const [error, setError] = useState<string>();
+  const [deferNeighbors, setDeferNeighbors] = useState(false);
   const [receiving, setReceiving] = useState(!!file.machine);
   const [number, setNumber] = useState(1);
   const [editing, setEditing] = useState<string>();
@@ -389,6 +400,7 @@ export default function PdfReader({ file, onClose, claim, workspace, position }:
       onRanges(source) {
         if (!active) return;
         setReceiving(false);
+        setDeferNeighbors(!!file.machine && source.size > largePdf);
         setRevision(source.revision);
       },
       onBytes(data, useRenderer) {
@@ -409,6 +421,7 @@ export default function PdfReader({ file, onClose, claim, workspace, position }:
     setRevision(undefined);
     setError(undefined);
     setReceiving(!!file.machine);
+    setDeferNeighbors(false);
     setNumber(1);
     setLevel(position?.level ?? fit);
     setEditing(undefined);
@@ -531,7 +544,7 @@ export default function PdfReader({ file, onClose, claim, workspace, position }:
     </button>}
     {doc && trail.failed && <span role="status" className="pdf-reference-error">Couldn’t find that reference.</span>}
     <PdfLinkContext.Provider value={trail.follow}>
-    {doc && continuous ? <Continuous doc={doc} position={position} number={number} zoom={zoomLevels[level]} jump={jump} turn={setNumber} /> :
+    {doc && continuous ? <Continuous defer={deferNeighbors} doc={doc} position={position} number={number} zoom={zoomLevels[level]} jump={jump} turn={setNumber} /> :
       doc ? <Page key={number} frames={frames} doc={doc} number={number} zoom={zoomLevels[level]} /> :
       <p role={error ? "alert" : "status"}>{error ?? (receiving ? `Receiving PDF from ${file.machine}…` : "Opening PDF…")}
         {error && file.machine && <button onClick={() => retry(n => n + 1)}>Retry</button>}

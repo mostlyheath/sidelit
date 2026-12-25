@@ -1,0 +1,792 @@
+{
+  "fixtures": {
+    "atlas.pdf": "175304340a6ea29dda6352f901828ae6592e3ee0da0f2ab03e18aaf9a3c4c7e5",
+    "scans.pdf": "4209f894199e970f68bdf5a1d1e803c2dc2f88d1edfb2cd2eecfcec92690ac46"
+  },
+  "runs": [
+    {
+      "build": "ecbba39-1798161371",
+      "bundle": "app.sidelit.scorro-a",
+      "visits": [
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 263,
+          "firstReplyMs": 17,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 143,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 230,
+          "firstReplyMs": 15,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 124,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 235,
+          "firstReplyMs": 16,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 122,
+          "firstReplyMs": 16,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 235,
+          "firstReplyMs": 17,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 127,
+          "firstReplyMs": 14,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 236,
+          "firstReplyMs": 16,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 122,
+          "firstReplyMs": 14,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 226,
+          "firstReplyMs": 13,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 122,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 237,
+          "firstReplyMs": 16,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 129,
+          "firstReplyMs": 13,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 232,
+          "firstReplyMs": 15,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 139,
+          "firstReplyMs": 17,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 237,
+          "firstReplyMs": 16,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 133,
+          "firstReplyMs": 20,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 228,
+          "firstReplyMs": 14,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 124,
+          "firstReplyMs": 13,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        }
+      ],
+      "memory": {
+        "peakMiB": 854.52,
+        "maxGapMs": 91,
+        "samples": 150
+      },
+      "focus": {
+        "focusSamples": 46,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      }
+    },
+    {
+      "build": "04d727a-1798161432",
+      "bundle": "app.sidelit.scorro-b",
+      "visits": [
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 192,
+          "firstReplyMs": 15,
+          "bytesAtPage": 25173219,
+          "bytesAtClose": 25173219,
+          "replies": 25
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 146,
+          "firstReplyMs": 16,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 189,
+          "firstReplyMs": 16,
+          "bytesAtPage": 27270371,
+          "bytesAtClose": 27270371,
+          "replies": 27
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 134,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 176,
+          "firstReplyMs": 17,
+          "bytesAtPage": 23076067,
+          "bytesAtClose": 24124643,
+          "replies": 24
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 137,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 185,
+          "firstReplyMs": 16,
+          "bytesAtPage": 25173219,
+          "bytesAtClose": 25173219,
+          "replies": 25
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 135,
+          "firstReplyMs": 16,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 188,
+          "firstReplyMs": 16,
+          "bytesAtPage": 27270371,
+          "bytesAtClose": 27270371,
+          "replies": 27
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 138,
+          "firstReplyMs": 16,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 176,
+          "firstReplyMs": 16,
+          "bytesAtPage": 24124643,
+          "bytesAtClose": 25173219,
+          "replies": 25
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 133,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 189,
+          "firstReplyMs": 17,
+          "bytesAtPage": 28318947,
+          "bytesAtClose": 28318947,
+          "replies": 28
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 127,
+          "firstReplyMs": 16,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 167,
+          "firstReplyMs": 14,
+          "bytesAtPage": 24124643,
+          "bytesAtClose": 24124643,
+          "replies": 24
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 139,
+          "firstReplyMs": 19,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 170,
+          "firstReplyMs": 14,
+          "bytesAtPage": 25173219,
+          "bytesAtClose": 25173219,
+          "replies": 25
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 143,
+          "firstReplyMs": 21,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 189,
+          "firstReplyMs": 25,
+          "bytesAtPage": 23076067,
+          "bytesAtClose": 23076067,
+          "replies": 23
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 129,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        }
+      ],
+      "memory": {
+        "peakMiB": 666.21,
+        "maxGapMs": 91,
+        "samples": 160
+      },
+      "focus": {
+        "focusSamples": 49,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      }
+    },
+    {
+      "build": "04d727a-1798161432",
+      "bundle": "app.sidelit.scorro-b",
+      "visits": [
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 145,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 185,
+          "firstReplyMs": 13,
+          "bytesAtPage": 27270371,
+          "bytesAtClose": 27270371,
+          "replies": 27
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 132,
+          "firstReplyMs": 13,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 190,
+          "firstReplyMs": 16,
+          "bytesAtPage": 27270371,
+          "bytesAtClose": 27270371,
+          "replies": 27
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 129,
+          "firstReplyMs": 14,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 174,
+          "firstReplyMs": 16,
+          "bytesAtPage": 23076067,
+          "bytesAtClose": 23076067,
+          "replies": 23
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 134,
+          "firstReplyMs": 18,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 181,
+          "firstReplyMs": 14,
+          "bytesAtPage": 28318947,
+          "bytesAtClose": 28318947,
+          "replies": 28
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 122,
+          "firstReplyMs": 14,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 187,
+          "firstReplyMs": 17,
+          "bytesAtPage": 28318947,
+          "bytesAtClose": 28318947,
+          "replies": 28
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 153,
+          "firstReplyMs": 22,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 196,
+          "firstReplyMs": 21,
+          "bytesAtPage": 27270371,
+          "bytesAtClose": 27270371,
+          "replies": 27
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 135,
+          "firstReplyMs": 17,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 179,
+          "firstReplyMs": 15,
+          "bytesAtPage": 26221795,
+          "bytesAtClose": 26221795,
+          "replies": 26
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 133,
+          "firstReplyMs": 13,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 183,
+          "firstReplyMs": 16,
+          "bytesAtPage": 26221795,
+          "bytesAtClose": 26221795,
+          "replies": 26
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 129,
+          "firstReplyMs": 17,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 179,
+          "firstReplyMs": 14,
+          "bytesAtPage": 27270371,
+          "bytesAtClose": 27270371,
+          "replies": 27
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 135,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 182,
+          "firstReplyMs": 15,
+          "bytesAtPage": 27270371,
+          "bytesAtClose": 27270371,
+          "replies": 27
+        }
+      ],
+      "memory": {
+        "peakMiB": 763.71,
+        "maxGapMs": 94,
+        "samples": 163
+      },
+      "focus": {
+        "focusSamples": 46,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      }
+    },
+    {
+      "build": "ecbba39-1798161371",
+      "bundle": "app.sidelit.scorro-a",
+      "visits": [
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 144,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 246,
+          "firstReplyMs": 12,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 131,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 232,
+          "firstReplyMs": 13,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 127,
+          "firstReplyMs": 16,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 248,
+          "firstReplyMs": 17,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 142,
+          "firstReplyMs": 17,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 241,
+          "firstReplyMs": 15,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 121,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 234,
+          "firstReplyMs": 15,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 126,
+          "firstReplyMs": 16,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 244,
+          "firstReplyMs": 17,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 119,
+          "firstReplyMs": 13,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 251,
+          "firstReplyMs": 19,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 152,
+          "firstReplyMs": 19,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 244,
+          "firstReplyMs": 17,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 118,
+          "firstReplyMs": 15,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 234,
+          "firstReplyMs": 16,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        },
+        {
+          "fixture": "atlas",
+          "bytes": 2182687,
+          "firstPageMs": 146,
+          "firstReplyMs": 21,
+          "bytesAtPage": 2182687,
+          "bytesAtClose": 2182687,
+          "replies": 3
+        },
+        {
+          "fixture": "scans",
+          "bytes": 50339043,
+          "firstPageMs": 226,
+          "firstReplyMs": 14,
+          "bytesAtPage": 50339043,
+          "bytesAtClose": 50339043,
+          "replies": 49
+        }
+      ],
+      "memory": {
+        "peakMiB": 876.52,
+        "maxGapMs": 91,
+        "samples": 168
+      },
+      "focus": {
+        "focusSamples": 51,
+        "focusStolen": 0,
+        "visibleWindows": 0
+      }
+    }
+  ]
+}

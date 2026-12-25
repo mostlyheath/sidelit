@@ -937,6 +937,23 @@ test.describe("PDFs handed over by connected Sidelit hosts", () => {
   } };
   test.use({ editorFirst: false, config: { ...BASE, open: [], remote, storage: { remoteMachines: JSON.stringify(["arthur", "marvin"]) } } });
 
+  test("large remote PDF scrolls while background reads are held and finishes each block once", async ({ page, mock }) => {
+    const block = 1024 * 1024;
+    const gate = "remote_pdf_chunk:" + block;
+    await mock.changeRemote(a, example("Introduction", "0 0 0.8", false, 9 * block).buffer.toString("latin1"));
+    await mock.hold(gate);
+    await mock.fromHost("arthur", [arrival(a)]);
+    const pdf = page.locator(".pdf-reader");
+    await expectPage(pdf, "Introduction", "blue");
+    await pdf.locator(".pdf-continuous").evaluate(view => view.scrollTop = view.scrollHeight);
+    await expectPage(pdf, "Second timeline", "green");
+    await mock.release(gate);
+    const offsets = async () => (await mock.calls("remote_pdf_chunk")).map(c => c.args.offset);
+    await expect.poll(offsets).toHaveLength(9);
+    expect(new Set(await offsets()).size).toBe(9);
+    await expectPage(pdf, "Second timeline", "green");
+  });
+
   for (const action of ["complete", "replace", "close"]) {
     test("progressive remote PDF paints before the middle arrives then handles " + action, async ({ page, mock }) => {
       const block = 1024 * 1024;
