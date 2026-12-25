@@ -161,3 +161,16 @@ sequenceDiagram
 - `peakMiB` sums physical footprint for the app and attributed WebContent, GPU and Networking processes at each sample before taking the peak. Sampling targets 10 ms and includes three seconds after the last close. The driver rejects changes in process ownership and gaps over 250 ms. The host and test driver are outside this total. At Home, the sampler waits up to two seconds for the required processes. If a role remains absent or has the wrong owner, the run records the missing role and keeps the page results. The comparison omits the peak for any build missing either session.
 
 Loopback isolates desktop overhead. Results exclude connection setup, forwarding, bandwidth limits and network delay. Keep these measurements separate from the Linux simulator and from laptop observations.
+
+### First packaged comparison
+
+The [Apple Silicon run](https://github.com/mostlyheath/sidelit/actions/runs/51697717512) compared `ecbba39` and `04d727a` across [80 generated PDF opens](mac-51697717512.json). Each cell below shows whole-file delivery followed by progressive delivery. Cold has one observation per build and fixture. Each warm median covers 19 visits.
+
+| Fixture | Cold first page (ms) | Warm first page (ms) | Warm payload at first page (MiB) |
+| --- | ---: | ---: | ---: |
+| Scan | 1,113 → 955 | 543 → 352 | 48.01 → 17.01 |
+| Atlas | 515 → 490 | 290 → 244 | 2.09 → 2.09 |
+
+The scan opened 191 ms sooner at the warm median and received 31 MiB less payload by that point. All progressive warm scan opens (317–440 ms) finished first-page verification sooner than the fastest whole-file warm scan open (446 ms). The atlas received every byte before display in both builds. Its latency ranges overlapped. These measurements cover an immediate close on loopback. Leaving the tab open still fetches the remaining bytes.
+
+All four sessions lacked an observed WebKit GPU process at Home. The sampler withheld all four peaks. This run supports a latency improvement on the generated scans and leaves the 500 MiB memory target untested.
