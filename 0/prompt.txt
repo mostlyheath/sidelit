@@ -1,0 +1,11 @@
+i think right now we're using github pages for docs for sidelit, is that right? if not, what am i using github pages for? lol
+
+---
+
+ok i want to kill that, and then i want you to make a full documentation website at scorro.mostlyheath.com through the cloudflare skills you have access to
+
+---
+
+> Should I also push the docs source and updated README and package links to GitHub? A push to main makes the commit eligible for Sidelit’s scheduled Nightly. The Cloudflare deployment and Pages shutdown can proceed independently.
+
+Push to main
