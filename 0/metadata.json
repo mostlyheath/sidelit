@@ -1,0 +1,74 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MASPKS4DYBXTZ32NAGYBED79",
+  "session_id": "01a2b313-46b6-7a30-9e21-325b8fa8d5b5",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-26T17:33:12.818471943Z",
+  "branch": "main",
+  "checkpoints_count": 5,
+  "save_step_count": 4,
+  "files_touched": [
+    "bench/competitive/README.md",
+    "bench/competitive/results/scorro-7c40476.json",
+    "docs/architecture.md",
+    "docs/scorro-distribution.md",
+    "package.json",
+    "playground/main.tsx",
+    "playground/playground.css",
+    "pnpm-lock.yaml",
+    "scripts/scorro-docs.mjs",
+    "scripts/scorro-downloads.mjs",
+    "scripts/scorro-site-smoke.mjs",
+    "site/scorro/benchmarks.ts",
+    "site/scorro/choose.ts",
+    "site/scorro/coast.svg",
+    "site/scorro/docs.css",
+    "site/scorro/docs.js",
+    "site/scorro/docs/benchmarks.md",
+    "site/scorro/docs/downloads.md",
+    "site/scorro/docs/examples.md",
+    "site/scorro/docs/playground.md",
+    "site/scorro/index.html",
+    "site/scorro/main.ts",
+    "site/scorro/site.css",
+    "site/scorro/widgets.mjs",
+    "vite.scorro-site.config.ts"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "a675d1bb96ad",
+  "checkpoint_transcript_start": 654,
+  "transcript_lines_at_start": 654,
+  "compact_transcript_start": 107,
+  "token_usage": {
+    "input_tokens": 173640,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 15097011,
+    "output_tokens": 29706,
+    "api_call_count": 110
+  },
+  "session_token_usage": {
+    "input_tokens": 302016,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 22422274,
+    "output_tokens": 58069,
+    "api_call_count": 191
+  },
+  "redaction": {
+    "replacements": 6,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 6,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 7
+  }
+}

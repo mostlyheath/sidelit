@@ -1,0 +1,19 @@
+ok let's get rid of that image at the top. just use the name "Scorro" in national park font. then the rest of the page is to be ibm plex sans.
+
+---
+
+what's going on with the resources pages? examples, benchmarks, and playground? they all take you to a different page that doesn't have the same themeing...
+
+---
+
+damn benchmarks lol seeing that browser find time is wild. we need to figure that out. 
+
+i did a bunch of work a few days ago to help make this better. is that in github?
+
+---
+
+yeah do that
+
+---
+
+Okay, let's push everything that we have for the website to GitHub. And then once that's done, what I'd like to do is do some work on the complete DOM benchmark. We need to improve that. We're better than markdown it on everything except the complete DOM, we can beat that.
