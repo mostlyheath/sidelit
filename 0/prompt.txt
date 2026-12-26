@@ -1,0 +1,11 @@
+why do we have these three sessions in rex on arthur (the machine you're running on)?
+
+---
+
+ok so one of the things i need to understand more is the dependency of sidelit on rex. when i first started working on this we used rex as a backend but now it's not required, right? 
+
+so let's do this.. let's clean up those windows in rex on arthur and then fix that clean up issue.
+
+---
+
+i think there's a lot of work that's been done to the sdk as well. what i'd like is for you to commit, push, and test this new implementation please.
