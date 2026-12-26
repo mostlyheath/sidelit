@@ -1,0 +1,190 @@
+diff --git a/packages/engine/src/surface.ts b/packages/engine/src/surface.ts
+--- a/packages/engine/src/surface.ts
++++ b/packages/engine/src/surface.ts
+@@ -105,7 +105,7 @@
+   // article after each append.
+   const groups: HTMLElement[] = [];
+   let next = 0, idle = 0, timer = 0;
+-  let reflow = false;
++  let reflow = false, finished = false;
+   function schedule() {
+     if (!idle && !timer && !signal.aborted && !document.hidden && next < groups.length)
+       idle = requestIdleCallback(measure);
+@@ -139,7 +139,8 @@
+   const observer = eagerGroups ? new ResizeObserver(() => {
+     if (!signal.aborted && !reflow && next < groups.length && !document.hidden &&
+         page.parentElement && page.parentElement.clientWidth >= 560)
+-      read(Math.min(next + 8, groups.length), performance.now() + 2);
++      read(Math.min(next + 8, groups.length), performance.now() + 3);
++    if (finished) observer?.disconnect();
+   }) : undefined;
+   observer?.observe(page);
+   function cancel() {
+@@ -159,7 +160,11 @@
+     cancel();
+     remeasure.delete(page);
+   }, { once: true });
+-  return { groups, schedule, finish: () => observer?.disconnect() };
++  // Keep the last layout delivery for immediate Find.
++  return { groups, schedule, finish() {
++    finished = true;
++    if (next >= groups.length) observer?.disconnect();
++  } };
+ }
+
+ // An early jump reserves the remaining groups in source order. Fill the
+@@ -298,21 +303,23 @@
+   return blocks[Math.min(start, blocks.length - 1)] as HTMLElement;
+ }
+
+-// WebKit lays out even skipped groups for native Find. Use ordinary wrapping
+-// for their estimates, then keep the final line breaks once approached.
+-function watchWrapping(page: HTMLElement, view: HTMLElement, signal: AbortSignal) {
+-  const observer = new IntersectionObserver(entries => {
++// Keep distant text searchable. Apply full typesetting on approach and
++// keep those line breaks for the rest of this reading session.
++function watchWrapping(page: HTMLElement, view: HTMLElement, signal: AbortSignal, eager: boolean) {
++  // Eager groups have real boxes. Track the pane and locate its neighbours
++  // by binary search instead of testing every group on each frame.
++  const observer = eager ? undefined : new IntersectionObserver(entries => {
+     if (signal.aborted) return;
+     for (const entry of entries) if (entry.isIntersecting) typeset(entry.target);
+   }, { root: view, rootMargin: "100% 0px" });
+   function typeset(group: Element) {
+-    observer.unobserve(group);
++    observer?.unobserve(group);
+     group.classList.remove("sc-unread");
+   }
+   let coveredTop = 0, margin = 0;
+   function promote() {
+     if (!page.childElementCount || signal.aborted) return;
+-    // Intersections cover small scrolls. Recheck after half a viewport of
++    // The extra screen covers small scrolls. Recheck after half a viewport of
+     // cumulative movement, leaving the other half for layout adjustments.
+     const top = view.scrollTop;
+     if (Math.abs(top - coveredTop) < margin) return;
+@@ -335,8 +342,16 @@
+     const group = event.target instanceof Element && event.target.closest(".sc-unread");
+     if (group) typeset(group);
+   }, { signal });
+-  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+-  return observer;
++  const resize = eager ? new ResizeObserver(() => {
++    margin = 0;
++    promote();
++  }) : undefined;
++  resize?.observe(view);
++  signal.addEventListener("abort", () => {
++    observer?.disconnect();
++    resize?.disconnect();
++  }, { once: true });
++  return { observer };
+ }
+
+ /** Relative to the first block at eye level. A block can span several screens. */
+@@ -365,6 +380,13 @@
+ // move the target after Find, Contents or Back has returned to the user.
+ export function prepareDestination(page: HTMLElement, block: number) {
+   destinations.get(page)?.(block);
++  if (page.classList.contains("sc-eager")) {
++    const group = blocksOf(page)[block]?.closest(".sc-batch");
++    group?.previousElementSibling?.classList.remove("sc-unread");
++    group?.classList.remove("sc-unread");
++    group?.nextElementSibling?.classList.remove("sc-unread");
++    return;
++  }
+   if (!page.classList.contains("sc-long")) return;
+   markArrival(page, block, true);
+ }
+@@ -551,9 +573,10 @@
+     const navigable = bounded && !doc.root.children.some(block => block.type === "table" &&
+       block.children.reduce((cells, row) => cells + row.children.length, 0) > 128);
+     const deferred = batches && !eagerGroups;
+-    const wrapping = deferred && typeof requestIdleCallback !== "function" &&
+-      typeof IntersectionObserver === "function" && desktopPane(view) && CSS.supports("text-wrap", "pretty")
+-      ? watchWrapping(page, view, signal) : undefined;
++    const delayedType = eagerGroups ? quickLookup : deferred && typeof requestIdleCallback !== "function" &&
++      typeof IntersectionObserver === "function" && desktopPane(view);
++    const wrapping = delayedType && CSS.supports("text-wrap", "pretty")
++      ? watchWrapping(page, view, signal, eagerGroups) : undefined;
+     const idle = desktop ? idleLayout(page, doc, signal, eagerGroups) : undefined;
+     const eagerMath = !deferred && doc.input.text.includes("$");
+     const renderer = createRenderer(doc, {
+@@ -643,8 +666,10 @@
+             // the block cap. Leave room for one more indivisible block.
+             if (eagerGroups) splitAt = doc.root.children[index - 1].position!.start.offset! + eagerReadLimit - eagerBlockLimit;
+             group = document.createElement("div");
+-            group.className = wrapping ? "sc-batch sc-unread" : "sc-batch";
+-            wrapping?.observe(group);
++            // The opening groups cover the initial viewport before any scroll.
++            const unread = wrapping && (!eagerGroups || (idle?.groups.length ?? 0) >= 2);
++            group.className = unread ? "sc-batch sc-unread" : "sc-batch";
++            wrapping?.observer?.observe(group);
+             fragment.append(group);
+             idle?.groups.push(group);
+             topLevel++;
+@@ -700,6 +725,7 @@
+       if (!more && navigable) stopNavigation();
+       // End and browser search can jump straight to the last screen
+       // without going through the reader's own navigation controls.
++      if (!more && eagerGroups && wrapping) prepareDestination(page, doc.root.children.length - 1);
+       if (!more && page.classList.contains("sc-long")) markArrival(page, doc.root.children.length - 1);
+       if (eagerGroups) idle?.schedule();
+       if (!more && idle) {
+diff --git a/packages/engine/src/page.css b/packages/engine/src/page.css
+--- a/packages/engine/src/page.css
++++ b/packages/engine/src/page.css
+@@ -97,6 +97,11 @@
+ .scorro-page p { margin: 0 0 var(--sc-gap, .89em); text-align: var(--sc-align, start); text-wrap: pretty; }
+ @media screen {
+   .scorro-page > .sc-unread p { text-wrap: wrap; }
++  .scorro-page.sc-eager > .sc-unread {
++    font-kerning: none;
++    font-variant-ligatures: none;
++    text-rendering: optimizeSpeed;
++  }
+ }
+ .scorro-page strong { font-weight: 600; }
+ .scorro-page :is(ol, ul) { padding-inline-start: 1.5em; margin: 0 0 1em; }
+@@ -163,7 +168,7 @@
+
+ /* Keep every paragraph in the document for selection, links and accessibility.
+    Only the offscreen line layout is deferred. Remember actual sizes after reading. */
+-:where(.scorro) .sc-scroll:has(> :is(.sc-long, .sc-seeking)), .scorro.sc-scroll:has(> :is(.sc-long, .sc-seeking)) { overflow-anchor: auto; }
++:where(.scorro) .sc-scroll:has(> :is(.sc-long, .sc-seeking, .sc-eager)), .scorro.sc-scroll:has(> :is(.sc-long, .sc-seeking, .sc-eager)) { overflow-anchor: auto; }
+ @supports (contain-intrinsic-block-size: auto 1lh) {
+   .scorro-page > .sc-batch { display: flow-root; }
+   .scorro-page > .sc-batch[data-pending] { block-size: calc(4lh * var(--sc-blocks)); }
+diff --git a/bench/corpus/compare-blocks.mjs b/bench/corpus/compare-blocks.mjs
+--- a/bench/corpus/compare-blocks.mjs
++++ b/bench/corpus/compare-blocks.mjs
+@@ -17,8 +17,19 @@
+     });
+     await page.waitForFunction(() =>
+       document.querySelector('.scorro-reader[data-state="ready"] article')?.ariaLabel === "sample.md");
+-    return await page.evaluate(async () => {
++    return await page.evaluate(async visit => {
+       const article = document.querySelector("article");
++      // Compare final line breaks through normal scrolling. The default
++      // comparison still measures the initially laid out, unread groups.
++      if (visit) {
++        for (const group of article.querySelectorAll(".sc-unread")) {
++          if (!group.classList.contains("sc-unread")) continue;
++          group.scrollIntoView({ block: "start" });
++          await new Promise(requestAnimationFrame);
++          await new Promise(requestAnimationFrame);
++        }
++        if (article.querySelector(".sc-unread")) throw Error("Groups still awaiting typography");
++      }
+       const elements = [...article.querySelectorAll("[data-block]")];
+       // A box with automatic visibility can still report an estimated
+       // height. Measure its contents first, including code and table cells.
+@@ -38,7 +49,7 @@
+           ? Array.from(fragments, r => [r.x - rect.x, r.y - rect.y, r.width, r.height]) : [];
+         return [el.outerHTML, rect.width, rect.height, lines];
+       });
+-    });
++    }, process.env.SCORRO_VISIT === "1");
+   } finally {
+     await page.close();
+     await server.close();

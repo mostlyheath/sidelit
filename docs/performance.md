@@ -853,6 +853,74 @@ The [stress test](../bench/competitive/results/find-paragraphs/stress.txt) measu
 
 The [isolated 200-open session](../bench/competitive/results/find-paragraphs/lifetime.jsonl) preserved all 200 saved passages and peaked at 489 MiB. Closing left 466 MiB resident, falling to 180 MiB with 106 DOM nodes and 3 MiB of JS after diagnostic collection. An [earlier session](../bench/competitive/results/find-paragraphs/trials/lifetime.jsonl) overlapping the end of host tests peaked at 668 MiB. Both kept the same passages. In the isolated run the 20 large opens had a median visible indexed lookup of 13.1 ms and a maximum of 22.6 ms. The largest gap during scrolling on those opens was 48.8 ms. This mixed-size switching workload does not bound peak memory across consecutive native searches.
 
+### Eager layout and font loading
+
+December 26, 2026. The [desktop scheduler](architecture.md#progressive-layout) retains immediate layout for eligible documents. The renderer still appends the complete document before reporting ready, and the original Complete DOM clock still includes the next rendering opportunity. The [sample files and reproduction steps](../bench/competitive/results/eager-dom/) cover a shared eight-CPU Linux host with Chromium 159.0.8154.6, synthetic reports and loaded modules.
+
+#### Comparing the two Scorro builds
+
+The [first run](../bench/competitive/results/eager-dom/versus.jsonl) and [repeat](../bench/competitive/results/eager-dom/versus-repeat.jsonl) alternate the previous and updated Scorro builds in fresh browsers. Each cell shows the previous / updated median in milliseconds across 12 pairs per size. Each gap is the largest interval between animation callbacks during that phase of one open.
+
+| Report | First paragraph | Complete DOM | Opening gap | Scroll gap | Native Find after scroll | Faster DOM pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | 20.1 / 18.2 | 221.6 / 203.2 | 46.4 / 74.9 | 27.0 / 25.9 | 33.6 / 33.3 | 5 of 12 |
+| 901 KB | 24.0 / 25.3 | 655.0 / 588.8 | 59.8 / 72.2 | 23.6 / 23.5 | 67.1 / 67.0 | 9 of 12 |
+| 2.75 MB | 30.3 / 24.9 | 1,601.5 / 1,418.1 | 63.5 / 78.3 | 26.6 / 25.0 | 166.4 / 166.8 | 11 of 12 |
+
+The large report saved 183 ms at the median. Larger batches also made the longest frame during opening worse in 10 of the 12 large pairs and 11 of the 12 small pairs. The slowest large post-scroll search took 217 ms before and 266 ms after. The 1,000 ms DOM goal remains open.
+
+The [playground trial](../bench/competitive/results/eager-dom/native.jsonl) and [repeat](../bench/competitive/results/eager-dom/native-repeat.jsonl) searched immediately after ready. Each build had 16 large searches in four sessions. Immediate native Find fell from 164 to 155.5 ms at the median. The slowest fell from 292 to 233 ms, though searches above 200 ms rose from two to three. The [block comparison](../bench/competitive/results/eager-dom/geometry.jsonl) found identical markup and line wrapping across 17,016 blocks and a maximum vertical fragment difference of 0.375 CSS pixels.
+
+#### Comparing Scorro and markdown-it
+
+**What the clocks include.** At Complete DOM the browser still reported fonts loading in all 24 markdown-it first opens and none of the 24 Scorro first opens in the standard comparison. Scorro requests IBM Plex Serif during module setup. A separate trace of the large report showed that markdown-it was still loading all three prose weights at the end of this interval. Chromium performed additional layout before scrolling. The new Font-ready frame column includes the intervening content assertions, `document.fonts.ready` and one animation callback. It measures more than time waiting on fonts.
+
+Each cell gives **Scorro / markdown-it** first-open medians in milliseconds. The [first run](../bench/competitive/results/eager-dom/pair.json) and [repeat](../bench/competitive/results/eager-dom/pair-repeat.json) give eight standard pairs per size. The final column comes from a [separate run](../bench/competitive/results/eager-dom/fonts.json) of four pairs per size with the same three prose font weights preloaded on both pages.
+
+| Report | First paragraph | Complete DOM | Font-ready frame | Native Find after scroll | Complete DOM with preloaded prose fonts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | 19.1 / 145.9 | 200.4 / 153.8 | 221.5 / 249.8 | 33.5 / 33.8 | 297 / 181 |
+| 901 KB | 31.7 / 470.9 | 619.4 / 479.0 | 637.2 / 844.4 | 66.4 / 94.5 | 712 / 514 |
+| 2.75 MB | 33.2 / 1,430.4 | 1,496.0 / 1,441.0 | 1,525.0 / 2,400.9 | 180.6 / 224.0 | 1,638 / 1,668 |
+
+Markdown-it had lower Complete DOM medians at all three sizes. Scorro finished the large DOM sooner in three of eight standard pairs and two of four preloaded pairs. Scorro reached the font-ready frame sooner in 23 of the 24 standard first opens. For the 16 large reopens per renderer, the fonts were already available and markdown-it led at both milestones. Large reopens took 1,490 / 1,286 ms for DOM completion, 1,515 / 1,317 ms for the font-ready frame and 171 / 202 ms for native Find.
+
+### Desktop typography on approach
+
+December 26, 2026. The [three-way comparison](../bench/competitive/results/desktop-type/) used fresh Chromium processes on the shared Linux host with the 2.75 MB report. Each set of six rounds used every possible order of the previous local Scorro build, markdown-it and the candidate. The control included the adaptive batches described above. The builds used the original Complete DOM clock and the same native text search.
+
+**Rejected experiment.** Distant groups used ordinary wrapping, disabled kerning and ligatures, and requested faster text rendering. Scrolling, keyboard focus or explicit navigation restored full typography near the destination. In 12 rounds this cut the median DOM time from 1,487 to 1,336 ms. Markdown-it took 1,231 ms. Median native Find after scrolling was 167 ms on both Scorro builds. Across 16 immediate searches per build, the median rose from 168.5 to 181.5 ms. The desktop markup and line breaks matched after scrolling through every group. One phone block height differed by 73.75 CSS pixels.
+
+A stress document containing repeated AV pairs exposed a second cost. The selected line moved 97–98 CSS pixels between the initial jump and the finished layout. The [regression test](../browser/scorro-embed.spec.ts) requires the hit to remain visible and within two pixels of the initial position. Eager pages retain full typography throughout.
+
+**Final layout trial.** Giving the last append a resize callback and increasing the rendered-text read budget by one millisecond improved immediate Find from 176 to 150 ms across eight searches per build. In a separate [six-round renderer comparison](../bench/competitive/results/desktop-type/last-layout.jsonl), post-scroll Find slowed in every pair, from 149.6 to 175.0 ms at the median. Complete DOM took 1,473 ms before, 1,442 ms in this trial and 1,258 ms on markdown-it. The engine keeps the earlier two-millisecond budget and disconnects the observer on the last append.
+
+### Shared Scorro parser and document reuse
+
+December 26, 2026. [Samples and commands](../bench/competitive/results/shared-parser/) cover the public synchronous API, opening a source string in Chromium and rendering a previously parsed model. Each experiment has its own clock. All times below are medians in milliseconds.
+
+**Synchronous parsing.** The reference runs the previous whole-file parse, freeze and assembly. The new API shares the worker's verified section parser and frozen model builder. Both Scorro results include source positions and heading IDs. Walking the tree with `plainText` forces any deferred nodes to materialize. Total includes parsing, a search near the end and this full walk. The separate markdown-it measurement produces tokens with the same plugins as the rendering comparison. It omits Scorro’s model, Find and tree traversal. Six warmed rounds use each order of the three parsers once.
+
+| Input | Previous parse | Current parse | markdown-it tokens | Previous total | Current total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Meridian, 2.75 MB | 5,448.7 | 79.7 | 132.5 | 5,496.3 | 158.2 |
+| Essay, 2,000 paragraphs without headings | 444.0 | 6.1 | 10.9 | 447.5 | 14.7 |
+| Host protocol guide | 130.5 | 66.6 | 1.9 | 131.1 | 67.5 |
+
+Meridian and the essay have unusually predictable prose. On Meridian, Scorro's first indexed search fell from 20.2 to 3.5 ms. Reading every inline child separately cost more, rising from 24.0 to 74.9 ms. The [protocol guide](host-protocol.md) mixes code, tables, lists and links. Its result shows how much the general Markdown path still costs. Every measured Scorro pair had equivalent document trees, positions and Find results.
+
+**Browser opening from Markdown.** Twelve fresh triples compare the previous desktop scheduler, markdown-it and the new build on the same large report.
+
+| Renderer | First text | Complete DOM | Font-ready frame | Native Find after scrolling |
+| --- | ---: | ---: | ---: | ---: |
+| Previous Scorro | 33.0 | 1,469.1 | 1,490.9 | 167.5 |
+| markdown-it | 1,312.5 | 1,358.8 | 2,297.0 | 214.0 |
+| Current Scorro | 31.8 | 1,486.4 | 1,507.4 | 159.6 |
+
+The browser already used the optimized section parser. Current Scorro beat the previous DOM time in six of twelve pairs, leaving no consistent improvement. Markdown-it led the Complete DOM median by 127.6 ms. Fonts were still loading in ten of its twelve samples and zero Scorro samples. Immediate native Find in the playground took 167 ms before and 154 ms after across 16 searches per build. The first eight alone took 158 and 159.5 ms respectively. Both combined Find medians meet the target. The DOM comparison still fails it.
+
+**Opening an existing model.** In six separate pairs, passing a complete document to the reader reduced Complete DOM from 1,506.2 to 1,165.4 ms and the longest opening frame gap from 72.8 to 50.3 ms. It finished sooner in every pair. Without the provisional preview the first paragraph came later, at 39.5 versus 27.1 ms. Post-scroll native Find had a higher median of 174.9 versus 169.3 ms despite being faster in four pairs. Reuse is opt-in. These times exclude the work of creating the model and should be kept separate from opens starting with Markdown.
+
 ### Direct opening in Scorro
 
 The [desktop entry benchmark](../browser/scorro-direct.perf.ts) runs the production frontend in headless Chromium on Linux with a mocked native bridge. It measures from a queued foreground file request in a ready window. Each route gets five fresh pages per generated report, alternating order. The ordinary route requests Scorro on the first frame with editor content. The direct route fails the check if an editor appears. Times are medians in milliseconds from 2026-12-20.

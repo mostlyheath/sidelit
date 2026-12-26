@@ -4,9 +4,9 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { parseDataTable } from "./table";
-import { proseRun, type ParsedBlock } from "./prose";
+import { leadingProse, proseRun, type ParsedBlock } from "./prose";
 import { bodyOffset } from "./frontmatter";
-import { assemble, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
+import { assemble, collectBlocks, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
 
 export { ReadError } from "./frontmatter";
 
@@ -222,7 +222,14 @@ export function* reportBlocks(text: string): Generator<ParsedBlock[] | null, Roo
     if (root) return root;
     yield null;
   }
-  const root = parseTree(text, true);
+  // Without verified sections, retain only the independent opening prose.
+  // Keep the entire uncertain suffix together for definitions and nesting.
+  const offset = bodyOffset(text);
+  const lines = text.slice(0, offset).split("\n").length - 1;
+  const tail = text.length >= sectionSize ? yield* leadingProse(text, offset, lines) : { offset, lines };
+  const root = parseBody(text.slice(tail.offset), { links: new Set(), notes: new Set() });
+  normalize(root, text, tail.offset, tail.lines);
+  if (tail.offset > offset) root.position!.start = { line: lines + 1, column: 1, offset };
   yield root.children;
   return { ...root, children: [] };
 }
@@ -261,10 +268,20 @@ function normalize(root: Root, text: string, offset: number, lines: number, actu
   return root;
 }
 
-/** Synchronous, DOM-free parse for tests, workers and small inputs. Use loadDocument in a browser. */
+/** Synchronous, DOM-free parse. Use loadDocument to keep large parses off the UI thread. */
 export function parseDocument(source: ScorroInput): ScorroDocument {
   const input = snapshot(source);
-  const root = parseTree(input.text);
-  freezeTree(root);
-  return assemble(input, root);
+  if (input.text.length < sectionSize) {
+    const root = parseTree(input.text);
+    freezeTree(root);
+    return assemble(input, root);
+  }
+  const blocks = collectBlocks(input);
+  const parts = reportBlocks(input.text);
+  for (;;) {
+    const part = parts.next();
+    if (part.done) return blocks.finish(part.value);
+    if (part.value === null) blocks.reset();
+    else blocks.append(part.value);
+  }
 }

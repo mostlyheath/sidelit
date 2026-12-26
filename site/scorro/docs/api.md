@@ -63,4 +63,6 @@ Pass the complete model to resolve an anchor. If no document is available, the r
 | `close()` | Cancel work and release the current revision. |
 | `dispose()` | Close and remove the mounted DOM. The instance cannot reopen. |
 
+Building from `main`? You can also [open an existing document](/reader/#reuse-a-document-on-main) in another reader.
+
 For custom surfaces, see [loader and renderer](/render/).

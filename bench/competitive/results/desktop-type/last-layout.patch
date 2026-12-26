@@ -1,0 +1,37 @@
+diff --git a/packages/engine/src/surface.ts b/packages/engine/src/surface.ts
+--- a/packages/engine/src/surface.ts
++++ b/packages/engine/src/surface.ts
+@@ -105,7 +105,7 @@
+   // article after each append.
+   const groups: HTMLElement[] = [];
+   let next = 0, idle = 0, timer = 0;
+-  let reflow = false;
++  let reflow = false, finished = false;
+   function schedule() {
+     if (!idle && !timer && !signal.aborted && !document.hidden && next < groups.length)
+       idle = requestIdleCallback(measure);
+@@ -139,7 +139,8 @@
+   const observer = eagerGroups ? new ResizeObserver(() => {
+     if (!signal.aborted && !reflow && next < groups.length && !document.hidden &&
+         page.parentElement && page.parentElement.clientWidth >= 560)
+-      read(Math.min(next + 8, groups.length), performance.now() + 2);
++      read(Math.min(next + 8, groups.length), performance.now() + 3);
++    if (finished) observer?.disconnect();
+   }) : undefined;
+   observer?.observe(page);
+   function cancel() {
+@@ -159,7 +160,13 @@
+     cancel();
+     remeasure.delete(page);
+   }, { once: true });
+-  return { groups, schedule, finish: () => observer?.disconnect() };
++  // The last append still needs its first layout. Give it the same
++  // bounded rendered-text read as earlier batches, even without idle time.
++  function finish() {
++    finished = true;
++    if (next >= groups.length) observer?.disconnect();
++  }
++  return { groups, schedule, finish };
+ }
+
+ // An early jump reserves the remaining groups in source order. Fill the

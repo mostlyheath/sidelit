@@ -1,7 +1,7 @@
 import { expandRow, type ParsedRow } from "./table";
-import { expandBlock, prosePreview, unpackBlocks, type ParsedBlock } from "./prose";
+import { prosePreview, unpackBlocks, type ParsedBlock } from "./prose";
 import type { Root, TableRow } from "mdast";
-import { assemble, compactParagraph, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
+import { assemble, collectBlocks, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
 
 /** A bounded, provisional first screen. Never use it for navigation or selection. */
 export function previewDocument(source: ScorroInput): ScorroDocument | undefined {
@@ -67,8 +67,7 @@ export async function loadDocument(
   if (signal.aborted) throw abort();
   const input = snapshot(source);
   const worker = takeWorker();
-  const children: Root["children"] = [];
-  const prose: number[] = [];
+  const blocks = collectBlocks(input);
   let rows: TableRow[] = [];
   let cancel: () => void;
   return new Promise<ScorroDocument>((resolve, reject) => {
@@ -89,7 +88,8 @@ export async function loadDocument(
             onPreview?.(assemble(input, data.root, true));
             break;
           case "reset":
-            children.length = rows.length = prose.length = 0;
+            blocks.reset();
+            rows.length = 0;
             break;
           case "rows":
             for (const source of data.rows) {
@@ -99,27 +99,14 @@ export async function loadDocument(
             }
             break;
           case "blocks": {
-            // Keep compact prose runs within a worker batch. A common word
-            // in one batch needn't trigger flattening later chapters.
-            const first = children.length;
-            for (const block of unpackBlocks(data)) {
-              if (block.type === "prose") {
-                if (children.length > first && prose.at(-1) === children.length) prose[prose.length - 1]++;
-                else prose.push(children.length, children.length + 1);
-                if (!block.depth && !rows.length) {
-                  children.push(compactParagraph(input.text, block));
-                  continue;
-                }
-              }
-              const node = expandBlock(input.text, block);
-              if (rows.length) {
-                if (node.type !== "table") return fail();
-                node.children = rows.concat(node.children);
-                rows = [];
-              }
-              freezeTree(node);
-              children.push(node);
+            const batch = unpackBlocks(data);
+            if (rows.length) {
+              const table = batch[0];
+              if (table?.type !== "table") return fail();
+              table.children = rows.concat(table.children);
+              rows = [];
             }
+            blocks.append(batch);
             break;
           }
           case "pause":
@@ -127,8 +114,7 @@ export async function loadDocument(
             break;
           case "complete":
             if (rows.length) return fail();
-            freezeTree(data.root);
-            resolve(assemble(input, { ...data.root, children }, false, prose));
+            resolve(blocks.finish(data.root));
             break;
         }
       } catch (error) {

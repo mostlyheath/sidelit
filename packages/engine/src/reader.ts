@@ -1,5 +1,5 @@
 import { resolveAnchor, type Resolution, type ScorroAnchor } from "./anchors";
-import { findMatches, snapshot, validMatch, type ScorroDocument, type ScorroInput, type ScorroMatch } from "./document";
+import { findMatches, readingInput, snapshot, validMatch, type ScorroDocument, type ScorroInput, type ScorroMatch } from "./document";
 import { selectionAnchor } from "./render-anchor";
 import { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, prepareReflow, reveal, scrollToMatch, type Place, type Stage } from "./surface";
 
@@ -30,8 +30,8 @@ export interface ReaderOptions extends ReaderAppearance {
 
 export interface ScorroReader {
   readonly document: ScorroDocument | undefined;
-  /** Resolves after the final append. A new open cancels a pending one. */
-  open(input: ScorroInput, signal?: AbortSignal): Promise<ScorroDocument>;
+  /** Resolves after the final append. Pass a completed document to reuse its parse. A new open cancels a pending one. */
+  open(input: ScorroInput | ScorroDocument, signal?: AbortSignal): Promise<ScorroDocument>;
   find(query: string, limit?: number): { matches: ReaderMatch[]; truncated: boolean; tooLong?: boolean };
   selection(): ScorroAnchor | undefined;
   goTo(block: number): boolean;
@@ -93,10 +93,11 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     view.removeAttribute("aria-busy");
   }
 
-  async function open(source: ScorroInput, signal?: AbortSignal) {
+  async function open(source: ScorroInput | ScorroDocument, signal?: AbortSignal) {
     if (disposed) throw new Error("Reader has been disposed");
     if (signal?.aborted) throw canceled();
-    const input = snapshot(source);
+    const { input: raw, prepared } = readingInput(source);
+    const input = snapshot(raw);
     const { id, revision } = input;
     if ([id, revision].some(s => typeof s !== "string" || !s.trim() || s.length > 4096) || typeof input.text !== "string")
       throw new TypeError("A document needs a nonempty ID and revision, and Markdown text");
@@ -123,7 +124,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
         view.removeAttribute("aria-busy");
       }
       let unobserve: (() => void) | undefined;
-      const stop = mountPage(page, view, input, state => {
+      const stop = mountPage(page, view, prepared ?? input, state => {
         if (request !== generation) return;
         const navigable = state.stage === "ready" || state.navigable;
         if (navigable && state.doc) {

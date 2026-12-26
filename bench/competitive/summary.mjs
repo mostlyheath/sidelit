@@ -7,15 +7,27 @@ import { createHash } from "node:crypto";
 import { scorroReport } from "../scorro-report.ts";
 
 const startup = process.argv[2] === "--startup";
+const preload = process.argv[2] === "--fonts";
+const repeat = process.argv[2] === "--pair-repeat";
 const smallPair = startup || process.argv[2] === "--small-pair";
-const pair = smallPair || process.argv[2] === "--pair";
+const pair = repeat || preload || smallPair || process.argv[2] === "--pair";
 const directory = process.argv[pair ? 3 : 2] ?? fileURLToPath(new URL("./results", import.meta.url));
 const read = path => readFileSync(join(directory, path), "utf8").trim();
 const lines = path => read(path).split("\n").map(s => JSON.parse(s));
 const sizes = ["small", "medium", "large"];
 const chapters = [80, 420, 1280];
-const { samples: renderers, fixtures } = JSON.parse(read(startup ? "startup.json" :
+const { samples: renderers, fixtures, chromium, preload: loaded } = JSON.parse(read(preload ? "fonts.json" : startup ? "startup.json" :
   smallPair ? "small-pair.json" : pair ? "pair.json" : "results.json"));
+assert.equal(!!loaded, preload, "Unexpected font preload policy");
+if (repeat) {
+  const second = JSON.parse(read("pair-repeat.json"));
+  assert.deepEqual(second.fixtures, fixtures);
+  assert.equal(second.chromium, chromium);
+  assert.ok(!second.preload);
+  assert.equal(renderers.length, 72);
+  assert.equal(second.samples.length, 72);
+  renderers.push(...second.samples.map(sample => ({ ...sample, round: sample.round + 4 })));
+}
 for (const n of chapters) {
   const expected = createHash("sha256").update(scorroReport(n)).digest("hex");
   assert.equal(fixtures.find(f => f.chapters === n)?.sha256, expected);
@@ -46,10 +58,11 @@ function row(size, label, samples, keys) {
 }
 const readers = pair ? ["scorro", "markdown-it"] : ["scorro", "markdown-it", "remark", "crepe"];
 for (const apps of pair ? [false] : [false, true]) for (const initial of smallPair ? [true] : [true, false]) {
+  const fontFrame = !apps && renderers.every(r => Number.isFinite(r.fontFrame));
   console.log("\n### " + (apps ? "Applications" : "Renderer harness") + (initial ? " on first open" : " on reopen") +
-    (startup ? " including renderer setup" : "") + "\n");
-  console.log("| Report | Reader | Opens | First prose | Complete DOM | Opening gap | Scroll gap | Find | Peak MiB |");
-  console.log("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+    (startup ? " including renderer setup" : preload ? " with preloaded prose fonts" : "") + "\n");
+  console.log("| Report | Reader | Opens | First prose | Complete DOM |" + (fontFrame ? " Font-ready frame |" : "") + " Opening gap | Scroll gap | Find | Peak MiB |");
+  console.log("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |" + (fontFrame ? " ---: |" : ""));
   for (const [index,size] of sizes.entries()) {
     if (smallPair && index !== 0) continue;
     const series = apps ? applications : Object.fromEntries(readers.map(name =>
@@ -57,12 +70,13 @@ for (const apps of pair ? [false] : [false, true]) for (const initial of smallPa
     for (const [label, samples] of Object.entries(series)) {
       const selected = samples.filter(r => (!apps || r.size === size) && (r.open === 1) === initial);
       if (!apps) {
-        const sessions = smallPair ? 12 : pair || index === 0 ? 4 : label === "crepe" ? 0 : 3;
+        const sessions = smallPair ? 12 : repeat ? 8 : pair || index === 0 ? 4 : label === "crepe" ? 0 : 3;
         assert.equal(selected.length, sessions * (initial ? 1 : 2), "Incomplete renderer series");
       } else if (initial) {
         assert.ok(selected.length > 0, "Missing first open for " + label + " " + size);
       }
-      row(size, label, selected, ["first", apps ? "ready" : "complete", apps ? "gap" : "openGap", "scrollGap", "find", "peak"]);
+      row(size, label, selected, ["first", apps ? "ready" : "complete", ...(fontFrame ? ["fontFrame"] : []),
+        apps ? "gap" : "openGap", "scrollGap", "find", "peak"]);
     }
   }
 }

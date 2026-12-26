@@ -30,9 +30,8 @@ function block(source: string, offset: number, line: number, links?: ReadonlySet
   let start = first;
   for (;;) {
     marks.lastIndex = start;
-    const mark = marks.exec(source);
-    if (!mark) break;
-    const i = mark.index;
+    if (!marks.test(source)) break;
+    const i = marks.lastIndex - 1;
     // In an independent prefix with no definitions, plain bracket
     // labels are literal text. The full parser always supplies links.
     if (!links && source[i] === "[") {
@@ -71,10 +70,11 @@ function block(source: string, offset: number, line: number, links?: ReadonlySet
 export function visitProse(line: ProseLine, visit: (kind: "text" | Mark[0], from: number, to: number,
   start: number, end: number) => void) {
   let start = line.depth ? line.depth + 1 : 0;
-  for (const [kind, from, to, captionEnd] of line.marks) {
+  for (const mark of line.marks) {
+    const kind = mark[0], from = mark[1], to = mark[2];
     visit("text", start, from, start, from);
     const n = kind === "strong" ? 2 : 1;
-    visit(kind, from, to, from + n, captionEnd ?? to - n);
+    visit(kind, from, to, from + n, mark[3] ?? to - n);
     start = to;
   }
   const length = line.end - line.offset;
@@ -110,6 +110,34 @@ export function expandBlock(input: string, block: ParsedBlock): Root["children"]
   });
   if (depth) return { type: "heading", depth, children, position: range };
   return { type: "paragraph" as const, children, position: range };
+}
+
+// At the start of a file a self-contained paragraph followed by a blank
+// line cannot affect the remaining Markdown. Accept no references here.
+// Leave EOF to the regular parser, which supplies the root end position.
+export function* leadingProse(text: string, offset: number, lines: number) {
+  const links = new Set<string>();
+  const row = /([^\r\n]+)\r?\n\r?\n/y;
+  let batch: ProseLine[] = [];
+  while (offset < text.length) {
+    row.lastIndex = offset;
+    const match = row.exec(text);
+    // A BOM at a new parser boundary could disappear as initial metadata.
+    if (!match || row.lastIndex === text.length || text[row.lastIndex] === "\uFEFF") break;
+    // Keep speculative delimiter work bounded even in a single huge line.
+    if (match[1].length > 16384 && /[\[*]/.test(match[1])) break;
+    const node = block(match[1], offset, lines + 1, links);
+    if (!node) break;
+    batch.push(node);
+    offset = row.lastIndex;
+    lines += 2;
+    if (batch.length === 128) {
+      yield batch;
+      batch = [];
+    }
+  }
+  if (batch.length) yield batch;
+  return { offset, lines };
 }
 
 // Enter only at a verified top-level heading. Stop before the next heading

@@ -249,3 +249,19 @@ it("round trips interleaved prose and rich blocks beyond 16-bit offsets", () => 
   const packet = packBlocks(lines);
   expect(() => unpackBlocks({ ...packet, prose: packet.prose!.slice(0, -1) })).toThrow();
 });
+
+it.each(["\n", "\r\n"])("streams independent paragraphs without headings and keeps exact EOF with %j", newline => {
+  const lead = "\uFEFF---\ntitle: Notes\n---\n" +
+    "Café 😀 beside the **north ridge**. An *observation* from the valley.\n\n".repeat(260);
+  for (const tail of ["End.", "Last line.\n", "", "Read [a link][id].\n\n[id]: /late",
+    "Title\n---\n\n> quote", "~~~\nBody.\n\n~~~", "\uFEFFKeep this character."]) {
+    const text = (lead + tail).replaceAll("\n", newline);
+    const stream = reportBlocks(text);
+    expect(stream.next().value).toBeNull();
+    const part = stream.next();
+    if (part.done || !part.value) throw Error("Expected compact paragraphs");
+    expect(part.value).toHaveLength(128);
+    expect(part.value.every(node => node.type === "prose")).toBe(true);
+    expect(parseReport(text)).toStrictEqual(parseTree(text));
+  }
+});

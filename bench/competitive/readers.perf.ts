@@ -8,14 +8,17 @@ import { READ_LIMIT } from "../../src/fidelity";
 const cases = [80, 420, 1280];
 const names = ["scorro", "remark", "markdown-it", "crepe"];
 const startup = process.env.READER_STARTUP === "1";
+const preload = process.env.READER_FONTS === "1";
 const smallPair = startup || process.env.READER_SMALL_PAIR === "1";
-const pair = smallPair || process.env.READER_PAIR === "1";
+const pair = preload || smallPair || process.env.READER_PAIR === "1";
 const output = "test-results/reader-comparison/" + (startup ? "startup.json" :
-  smallPair ? "small-pair.json" : pair ? "pair.json" : "results.json");
+  smallPair ? "small-pair.json" : preload ? "fonts.json" : pair ? "pair.json" : "results.json");
 
 test("same Markdown through independent production renderers", async ({baseURL}) => {
   const smoke = !smallPair && process.env.READER_SMOKE === "1";
+  if (preload && (smallPair || smoke)) throw Error("Run the font comparison separately");
   const data = {
+    preload,
     started: new Date(), platform: platform(), kernel: release(), cpu: cpus()[0].model, cores: cpus().length,
     chromium: "", samples: [] as Record<string, unknown>[],
     fixtures: cases.map(n => {
@@ -42,6 +45,13 @@ test("same Markdown through independent production renderers", async ({baseURL})
           page.on("pageerror", error => errors.push(error));
           await page.goto(baseURL + "/?name=" + name + "&chapters=" + chapters + (startup ? "&startup" : ""));
           await page.waitForFunction(() => !!window.measure, null, { timeout: 10000 });
+          if (preload) await page.evaluate(async () => {
+            // Match the prose weights requested by prepareReader on both pages.
+            for (const weight of [400, 500, 600]) {
+              const faces = await document.fonts.load(weight + ' 20px "IBM Plex Serif"');
+              if (!faces.length || faces.some(face => face.status !== "loaded")) throw Error("Missing prose font");
+            }
+          });
           const cdp = await browser.newBrowserCDPSession();
           async function memory() {
             if (platform() !== "linux") return null;

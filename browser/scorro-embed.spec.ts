@@ -217,6 +217,78 @@ test("a host retaining an old paragraph does not pin the closed revision", async
   }
 });
 
+test("eager desktop batches back off after slow frames and recover without skipping layout", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, controlIdle }) => {
+    controlIdle();
+    const article = host.querySelector("article")!;
+    const batches: number[] = [];
+    const now = performance.now;
+    // Hold construction time fixed. Vary the elapsed time between appends
+    // without depending on the speed of the machine running Chromium.
+    let clock = 100;
+    performance.now = () => clock;
+    const observer = new MutationObserver(records => {
+      if (!article.classList.contains("sc-eager")) return;
+      let count = 0;
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node instanceof HTMLElement) count += node.matches(".sc-batch") ? node.childElementCount : 1;
+      }
+      batches.push(count);
+      clock += batches.length >= 3 && batches.length <= 6 ? 70 : 16;
+    });
+    observer.observe(article, { childList: true });
+    try {
+      const text = Array.from({ length: 3000 }, (_, i) => "Paragraph number " + i + ".").join("\n\n");
+      const doc = await a.open({ id: "frames", revision: "1", text });
+      await Promise.resolve();
+      const groups = [...article.querySelectorAll(".sc-batch")];
+      return { batches, total: doc.root.children.length,
+        eager: groups.length > 0 && groups.every(group => getComputedStyle(group).contentVisibility === "visible"),
+        found: window.find("Paragraph number 2999.") && getSelection()?.toString() === "Paragraph number 2999." };
+    } finally {
+      observer.disconnect();
+      performance.now = now;
+      a.close();
+    }
+  });
+  expect(result.eager).toBe(true);
+  expect(result.found).toBe(true);
+  expect(result.batches.reduce((n, count) => n + count, 0)).toBe(result.total);
+  expect(result.batches.slice(0, 8)).toEqual([160, 320, 352, 288, 224, 160, 160, 192]);
+});
+
+test("native Find keeps a distant line fixed when kerning changes the paragraph height", async ({ page }) => {
+  const harness = await embed(page);
+  const hits = await harness.evaluate(async ({ a, host, controlIdle }) => {
+    controlIdle();
+    host.style.width = "900px";
+    const view = host.querySelector(".sc-scroll")!;
+    await document.fonts.load('400 20px "IBM Plex Serif"');
+    // AV pairs make the paragraph fit one fewer line with normal kerning.
+    const text = Array.from({ length: 4800 }, (_, i) =>
+      (i % 32 ? "" : "## Section " + i + "\n\n") + "Passage " + (1000 + i) + ". " + "AV ".repeat(37).trim()
+    ).join("\n\n");
+    await a.open({ id: "kerning", revision: "1", text });
+    const hits = [];
+    for (const query of ["Passage 2776.", "Passage 4715.", "Passage 3637."]) {
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      if (!window.find(query)) throw Error("Missing native match");
+      const range = selection.getRangeAt(0);
+      const p = range.startContainer.parentElement!;
+      p.scrollIntoView({ block: "center" });
+      const start = range.getBoundingClientRect().top;
+      for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+      const box = range.getBoundingClientRect(), pane = view.getBoundingClientRect();
+      hits.push(box.top >= pane.top && box.bottom <= pane.bottom && Math.abs(box.top - start) < 2 &&
+        getComputedStyle(p).fontKerning === "normal" && selection.toString() === query);
+    }
+    return hits;
+  });
+  expect(hits).toEqual([true, true, true]);
+});
+
 test("long desktop paragraphs stay within the rendered-text budget without changing selections", async ({ page }) => {
   const harness = await embed(page);
   const result = await harness.evaluate(async ({ a, host, controlIdle }) => {
@@ -601,4 +673,43 @@ test("a preview spanning two frames announces the provisional stage once", async
     }
   });
   expect(result).toEqual({ first: 1, second: 2, stages: ["loading", "preview"], closed: "AbortError" });
+});
+
+test("readers reuse complete models without a worker and reject previews or copies before replacement", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, b, states, host }, text) => {
+    const input = { id: "log", revision: "1", text };
+    const model = await b.open(input);
+    const load = (path: string) => import(path);
+    const { previewDocument } = await load("/packages/engine/src/loader.ts") as typeof import("../packages/engine/src/loader");
+    const preview = previewDocument(input)!;
+    const { parseDocument } = await load("/packages/engine/src/core.ts") as typeof import("../packages/engine/src/core");
+    const parsed = parseDocument({ id: "other", revision: "1", text: "# Local\n\nAlready parsed." });
+    const failed = (p: Promise<unknown>) => p.then(() => "unexpected success", e => e.name);
+    const worker = window.Worker;
+    let workers = 0;
+    window.Worker = class extends worker {
+      constructor(...args: ConstructorParameters<typeof Worker>) {
+        workers++;
+        super(...args);
+      }
+    };
+    try {
+      const controller = new AbortController();
+      const pending = failed(a.open(model, controller.signal));
+      controller.abort();
+      const same = await a.open(model) === model;
+      const sync = await b.open(parsed) === parsed && b.find("Already").matches.length === 1;
+      const copy = await failed(a.open({ ...model }));
+      const partial = await failed(a.open(preview));
+      const changed = await failed(a.open({ ...input, text: "Different" }));
+      b.dispose();
+      const hit = a.find("Hawthorn").matches[0];
+      return { workers, same, sync, copy, partial, changed, canceled: await pending, stages: states.map(s => s.stage),
+        intact: a.document === model && a.reveal(hit) && !!host.querySelector("a") };
+    } finally { window.Worker = worker; }
+  }, scorroReport(80));
+  expect(result).toEqual({ workers: 0, same: true, sync: true, copy: "TypeError", partial: "TypeError", changed: "Error",
+    canceled: "AbortError", stages: ["loading", "drawing", "ready"], intact: true });
+  await expect(page.getByText(LAST_REFERENCE)).toBeInViewport();
 });

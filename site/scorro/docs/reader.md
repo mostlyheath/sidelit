@@ -26,6 +26,17 @@ This assumes an empty, sized `main`, a file input and an `output` for progress. 
 
 The reader starts at `loading`. Large files may show a `preview` before `drawing` finishes. Definitions may be unresolved and a table can still be filling in. Wait for `open()` to resolve before using headings, search or selections. A successful open reaches `ready`. On `failed`, show a fallback.
 
+## Reuse a document on main
+
+The [source build](https://github.com/mostlyheath/sidelit/tree/main/packages/engine) lets two readers share one immutable document. The downloadable 0.1.0 package still requires Markdown input on each open.
+
+```js
+const model = await reader.open(input);
+await secondReader.open(model);
+```
+
+Supply the original result of `open`, `loadDocument` or `parseDocument` from the same instance of Scorro. Each reader draws its own page and handles links independently. The second open skips parsing and the preview. Scorro rejects previews and copied or serialized models before replacing the current document. Release the model when you finish with its text.
+
 ## Cancellation and teardown
 
 ```js

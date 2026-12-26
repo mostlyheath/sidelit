@@ -36,6 +36,17 @@ const [match] = reader.find("estimate").matches;
 if (match) reader.reveal(match);
 ```
 
+## Reuse a parsed document
+
+In this checkout, `reader.open` and `mountPage` also accept a completed document. For example, two panes can share one immutable model while keeping their own DOM, navigation, link callbacks and cancellation.
+
+```ts
+const documentModel = await reader.open(input);
+await secondReader.open(documentModel);
+```
+
+Pass the original result from `open`, `loadDocument` or `parseDocument` in the same instance of the package. Previews, serialized data and copies are rejected before replacing the current document. Keep using the worker-backed `open(input)` or `loadDocument` for a large file in the browser. Synchronous `parseDocument` blocks its calling thread. Release your reference to the model when finished with its text.
+
 ## Try it outside Sidelit
 
 From the repository root with dependencies installed, create a temporary Vite consumer using pnpm 10. If you already have the archive, start with a new project and install that archive directly.

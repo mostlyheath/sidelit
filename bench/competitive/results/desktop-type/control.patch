@@ -1,0 +1,197 @@
+diff --git a/bench/competitive/page.tsx b/bench/competitive/page.tsx
+index 49455d5..83a252b 100644
+--- a/bench/competitive/page.tsx
++++ b/bench/competitive/page.tsx
+@@ -89,6 +89,7 @@ async function run(open: Open | undefined, chapters: number) {
+     observed = done;
+   }
+   const complete = last - start;
++  const fontsLoading = document.fonts.status === "loading";
+   const view = host.querySelector<HTMLElement>(".sc-scroll, .rich-editor")!;
+   const counts = {
+     sections: Array.from(host.querySelectorAll("h2")).filter(h => h.textContent?.startsWith("Observation ")).length,
+@@ -103,6 +104,8 @@ async function run(open: Open | undefined, chapters: number) {
+   }
+   await document.fonts.ready;
+   await frame();
++  // Includes the content assertions above. Keep the original DOM clock separate.
++  const fontFrame = performance.now() - start;
+   if (import.meta.env.MODE === "find-trace") performance.mark("scroll-start");
+   last = performance.now();
+   let scrollGap = 0;
+@@ -137,7 +140,7 @@ async function run(open: Open | undefined, chapters: number) {
+   if (rect.height <= 0 || rect.bottom <= 0 || rect.top >= innerHeight) throw Error("Reference not visible " + rect.top);
+   const find = performance.now() - findStart;
+   if (import.meta.env.MODE === "find-trace") performance.mark("visible");
+-  return { first, complete, openGap, scrollGap, find, counts, setupMs, dispose: () => {
++  return { first, complete, fontFrame, fontsLoading, openGap, scrollGap, find, counts, setupMs, dispose: () => {
+     selection.removeAllRanges();
+     view.scrollTop = 0;
+     dispose();
+diff --git a/packages/engine/src/document.ts b/packages/engine/src/document.ts
+index 9d17b72..5787f2a 100644
+--- a/packages/engine/src/document.ts
++++ b/packages/engine/src/document.ts
+@@ -46,6 +46,7 @@ export function plainText(node: Nodes): string {
+     default:
+       if ("value" in node) return node.value;
+       if (!("children" in node)) return "";
++      if (node.children.length === 1) return plainText(node.children[0]);
+       return node.children.map(plainText).join(childSeparator(node));
+   }
+ }
+diff --git a/packages/engine/src/prose.ts b/packages/engine/src/prose.ts
+index 2a32e4f..8865686 100644
+--- a/packages/engine/src/prose.ts
++++ b/packages/engine/src/prose.ts
+@@ -30,9 +30,8 @@ function block(source: string, offset: number, line: number, links?: ReadonlySet
+   let start = first;
+   for (;;) {
+     marks.lastIndex = start;
+-    const mark = marks.exec(source);
+-    if (!mark) break;
+-    const i = mark.index;
++    if (!marks.test(source)) break;
++    const i = marks.lastIndex - 1;
+     // In an independent prefix with no definitions, plain bracket
+     // labels are literal text. The full parser always supplies links.
+     if (!links && source[i] === "[") {
+@@ -71,10 +70,11 @@ function block(source: string, offset: number, line: number, links?: ReadonlySet
+ export function visitProse(line: ProseLine, visit: (kind: "text" | Mark[0], from: number, to: number,
+   start: number, end: number) => void) {
+   let start = line.depth ? line.depth + 1 : 0;
+-  for (const [kind, from, to, captionEnd] of line.marks) {
++  for (const mark of line.marks) {
++    const kind = mark[0], from = mark[1], to = mark[2];
+     visit("text", start, from, start, from);
+     const n = kind === "strong" ? 2 : 1;
+-    visit(kind, from, to, from + n, captionEnd ?? to - n);
++    visit(kind, from, to, from + n, mark[3] ?? to - n);
+     start = to;
+   }
+   const length = line.end - line.offset;
+diff --git a/packages/engine/src/render.ts b/packages/engine/src/render.ts
+index 988fd85..4784d1c 100644
+--- a/packages/engine/src/render.ts
++++ b/packages/engine/src/render.ts
+@@ -101,11 +101,22 @@ function linkRenderer({ container, signal, onLink }: RendererOptions) {
+       container.addEventListener("keydown", activate);
+     }
+   }
++  // The private shell never receives a destination, title, children or handlers.
++  // A host can modify any live link without affecting the next one.
++  let shell: HTMLAnchorElement | undefined;
++  let lastAllowed: string | undefined;
+   return (url: string, title?: string | null) => {
+-    if (!onLink || signal?.aborted || !permitted(url)) return element("span");
+-    const a = element("a");
+-    a.setAttribute("role", "link");
+-    a.tabIndex = 0;
++    if (!onLink || signal?.aborted) return element("span");
++    if (!lastAllowed || url !== lastAllowed) {
++      if (!permitted(url)) return element("span");
++      lastAllowed = url;
++    }
++    if (!shell) {
++      shell = element("a");
++      shell.setAttribute("role", "link");
++      shell.tabIndex = 0;
++    }
++    const a = shell.cloneNode(false) as HTMLAnchorElement;
+     if (title) a.title = title;
+     urls.set(a, url);
+     if (!container) {
+@@ -131,8 +142,12 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
+   const blocks = doc.root.children;
+   const link = linkRenderer(options);
+   const drawDiagram = diagramRenderer(options.signal);
+-  const headings = new Map(doc.headings.map(h => [h.block, h.id]));
+-  const targets = new Map(doc.headings.map(h => [h.id.toLowerCase(), h.block]));
++  const headings = new Map<number, string>();
++  const targets = new Map<string, number>();
++  for (const { block, id } of doc.headings) {
++    headings.set(block, id);
++    targets.set(id.toLowerCase(), block);
++  }
+   const definitions = new Map<string, Definition>();
+   const footnotes = new Map<string, Footnote>();
+   const references = new Set<string>();
+@@ -238,10 +253,11 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
+   function paragraph(node: Extract<Nodes, { type: "paragraph" }>) {
+     const p = element("p");
+     const compact = visitParagraph(node, doc.input.text, (kind, value, identifier, raw) => {
+-      if (kind === "text") p.appendChild(document.createTextNode(value));
++      // Let the DOM create each text node without allocating a JS wrapper.
++      if (kind === "text") p.append(value);
+       else if (kind === "linkReference") {
+         const target = definitions.get(identifier!);
+-        if (!target) return p.appendChild(document.createTextNode(raw!));
++        if (!target) return p.append(raw!);
+         const a = link(target.url, target.title);
+         a.textContent = value;
+         p.appendChild(a);
+diff --git a/packages/engine/src/worker.ts b/packages/engine/src/worker.ts
+index 3c4334f..bff7c35 100644
+--- a/packages/engine/src/worker.ts
++++ b/packages/engine/src/worker.ts
+@@ -27,8 +27,12 @@ function preview(text: string) {
+ // Let the reader finish four batches before sending the next group. The
+ // handshake also works in hidden windows, where animation frames can stop.
+ function* deliver(text: string, packed: boolean) {
+-  const flush = (children: ParsedBlock[]) =>
+-    send({ type: "blocks", ...(packed ? packBlocks(children) : { children }) });
++  function flush(blocks: ParsedBlock[]) {
++    if (!packed) return send({ type: "blocks", children: blocks });
++    const { children, prose } = packBlocks(blocks);
++    // Each packed batch owns a fresh buffer. Even a retry reparses the text.
++    self.postMessage({ type: "blocks", children, prose } satisfies ParseReply, prose && { transfer: [prose.buffer] });
++  }
+   const parts = reportBlocks(text);
+   let burst = 0;
+   let batch: ParsedBlock[] = [];
+diff --git a/packages/engine/src/surface.ts b/packages/engine/src/surface.ts
+--- a/packages/engine/src/surface.ts
++++ b/packages/engine/src/surface.ts
+@@ -587,6 +587,9 @@
+     let appendRows: (() => boolean) | undefined;
+     const deferRows = (append: () => boolean) => { appendRows = append; };
+     const deadline = performance.now() + 32;
++    // The construction timer excludes browser layout. Grow the next slice
++    // only while the previous append and its layout fit in two 60 Hz frames.
++    let budget = 320, previous = 0;
+     function paint() {
+       if (signal.aborted) return;
+       try {
+@@ -607,10 +610,19 @@
+         }
+         const first = index === 0 || !!staging;
+         const fragment = staging ?? document.createDocumentFragment();
+-        const until = performance.now() + 7;
+-        // Only the grouped offscreen batches can defer style and layout.
+-        // Keep the smaller cap for the visible opening and eager webviews.
+-        const limit = staging ? 1280 : index + (eagerGroups ? 160 : 1280);
++        const now = performance.now();
++        const until = now + 7;
++        if (eagerGroups && !first) {
++          if (previous) {
++            const elapsed = now - previous;
++            if (elapsed > 50) budget = Math.max(160, budget - 64);
++            else if (elapsed < 34) budget = Math.min(352, budget + 32);
++          }
++          previous = now;
++        }
++        const cap = first ? 160 : budget;
++        const units = 48 * 1024 * Math.min(2, cap / 160);
++        const limit = staging ? 1280 : index + (eagerGroups ? cap : 1280);
+         const start = eagerGroups ? doc.root.children[index]?.position?.start.offset : undefined;
+         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
+         let group: HTMLElement | undefined;
+@@ -647,7 +659,7 @@
+             equations += block.classList.contains("scorro-math") ? 1 : block.getElementsByClassName("scorro-math").length;
+           if (appendRows || index >= firstScreen &&
+               (index >= limit || topLevel >= 160 || equations >= 15 ||
+-                (start !== undefined && doc.root.children[index - 1].position!.end.offset! - start >= 48 * 1024) ||
++                (start !== undefined && doc.root.children[index - 1].position!.end.offset! - start >= units) ||
+                 performance.now() >= until)) break;
+         }
+         // With a preview already visible, avoid laying out a short opening

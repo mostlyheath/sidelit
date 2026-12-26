@@ -1,5 +1,11 @@
 # Meridian reading trial
 
+The [shared parser comparison](shared-parser/) covers synchronous parsing, rendering an existing document, cold opens and both native Find workloads.
+
+The [desktop typography trials](desktop-type/) compare large opens against the preceding local engine and markdown-it, including a rejected experiment that shifted search hits.
+
+The [eager desktop comparison](eager-dom/) records DOM completion, font loading, immediate and post-scroll native Find, and block geometry.
+
 The [worker and navigation comparison](navigation-model/) separates parsing, message delivery and drawing, with controls for repeated Markdown, first actions and immediate native Find.
 
 The [reader lifetime comparison](reader-lifetime/) measures 200 successive opens while retaining passages, plus native and indexed Find, first prose, frame gaps and navigation.

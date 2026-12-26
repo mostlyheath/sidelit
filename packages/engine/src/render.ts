@@ -101,11 +101,22 @@ function linkRenderer({ container, signal, onLink }: RendererOptions) {
       container.addEventListener("keydown", activate);
     }
   }
+  // The private shell never receives a destination, title, children or handlers.
+  // A host can modify any live link without affecting the next one.
+  let shell: HTMLAnchorElement | undefined;
+  let lastAllowed: string | undefined;
   return (url: string, title?: string | null) => {
-    if (!onLink || signal?.aborted || !permitted(url)) return element("span");
-    const a = element("a");
-    a.setAttribute("role", "link");
-    a.tabIndex = 0;
+    if (!onLink || signal?.aborted) return element("span");
+    if (!lastAllowed || url !== lastAllowed) {
+      if (!permitted(url)) return element("span");
+      lastAllowed = url;
+    }
+    if (!shell) {
+      shell = element("a");
+      shell.setAttribute("role", "link");
+      shell.tabIndex = 0;
+    }
+    const a = shell.cloneNode(false) as HTMLAnchorElement;
     if (title) a.title = title;
     urls.set(a, url);
     if (!container) {
@@ -131,8 +142,12 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
   const blocks = doc.root.children;
   const link = linkRenderer(options);
   const drawDiagram = diagramRenderer(options.signal);
-  const headings = new Map(doc.headings.map(h => [h.block, h.id]));
-  const targets = new Map(doc.headings.map(h => [h.id.toLowerCase(), h.block]));
+  const headings = new Map<number, string>();
+  const targets = new Map<string, number>();
+  for (const { block, id } of doc.headings) {
+    headings.set(block, id);
+    targets.set(id.toLowerCase(), block);
+  }
   const definitions = new Map<string, Definition>();
   const footnotes = new Map<string, Footnote>();
   const references = new Set<string>();
@@ -238,10 +253,11 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
   function paragraph(node: Extract<Nodes, { type: "paragraph" }>) {
     const p = element("p");
     const compact = visitParagraph(node, doc.input.text, (kind, value, identifier, raw) => {
-      if (kind === "text") p.appendChild(document.createTextNode(value));
+      // Let the DOM create each text node without allocating a JS wrapper.
+      if (kind === "text") p.append(value);
       else if (kind === "linkReference") {
         const target = definitions.get(identifier!);
-        if (!target) return p.appendChild(document.createTextNode(raw!));
+        if (!target) return p.append(raw!);
         const a = link(target.url, target.title);
         a.textContent = value;
         p.appendChild(a);

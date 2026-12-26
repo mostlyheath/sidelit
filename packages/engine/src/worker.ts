@@ -27,8 +27,12 @@ function preview(text: string) {
 // Let the reader finish four batches before sending the next group. The
 // handshake also works in hidden windows, where animation frames can stop.
 function* deliver(text: string, packed: boolean) {
-  const flush = (children: ParsedBlock[]) =>
-    send({ type: "blocks", ...(packed ? packBlocks(children) : { children }) });
+  function flush(blocks: ParsedBlock[]) {
+    if (!packed) return send({ type: "blocks", children: blocks });
+    const { children, prose } = packBlocks(blocks);
+    // Each packed batch owns a fresh buffer. Even a retry reparses the text.
+    self.postMessage({ type: "blocks", children, prose } satisfies ParseReply, prose && { transfer: [prose.buffer] });
+  }
   const parts = reportBlocks(text);
   let burst = 0;
   let batch: ParsedBlock[] = [];

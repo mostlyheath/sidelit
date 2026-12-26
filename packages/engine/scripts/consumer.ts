@@ -12,7 +12,8 @@ const input: ScorroInput = {
 const host = document.querySelector("main")!;
 prepareParser();
 const reader = createReader(host);
-const ready = reader.open(input).then(doc => {
+const ready = reader.open(input).then(async doc => {
+  if (await reader.open(doc) !== doc) throw Error("Completed document was reparsed");
   if (doc.headings[0]?.title !== "Inputs & outputs") throw Error("Character reference mismatch");
   const paragraph = doc.root.children[1];
   if (paragraph.type !== "paragraph" || !paragraph.children.some(node => node.type === "inlineMath" && node.value === "x^2")) {

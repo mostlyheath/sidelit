@@ -38,9 +38,12 @@ async function setup(name: string): Promise<Open> {
   article.className = "scorro-page";
   view.append(article);
   host.append(view);
-  if (name === "scorro") {
+  if (name === "scorro" || name === "scorro-preparsed") {
     const { mountPage } = await import("../../src/scorro/surface");
-    return (text, ready) => mountPage(article, view, { text, id: "meridian", revision: "1" }, state => {
+    // Diagnostic only. Keep the ordinary comparison inclusive of parsing.
+    const prepared = name === "scorro-preparsed" ? await (await import("@sidelit/scorro/loader")).loadDocument(
+      { text: scorroReport(chapters), id: "meridian", revision: "1" }, new AbortController().signal) : undefined;
+    return (text, ready) => mountPage(article, view, prepared ?? { text, id: "meridian", revision: "1" }, state => {
       if (state.stage === "ready") ready();
       if (state.stage === "failed") failure = Error(state.error);
     }, () => {});
@@ -89,6 +92,7 @@ async function run(open: Open | undefined, chapters: number) {
     observed = done;
   }
   const complete = last - start;
+  const fontsLoading = document.fonts.status === "loading";
   const view = host.querySelector<HTMLElement>(".sc-scroll, .rich-editor")!;
   const counts = {
     sections: Array.from(host.querySelectorAll("h2")).filter(h => h.textContent?.startsWith("Observation ")).length,
@@ -103,6 +107,8 @@ async function run(open: Open | undefined, chapters: number) {
   }
   await document.fonts.ready;
   await frame();
+  // Includes the content assertions above. Keep the original DOM clock separate.
+  const fontFrame = performance.now() - start;
   if (import.meta.env.MODE === "find-trace") performance.mark("scroll-start");
   last = performance.now();
   let scrollGap = 0;
@@ -137,7 +143,7 @@ async function run(open: Open | undefined, chapters: number) {
   if (rect.height <= 0 || rect.bottom <= 0 || rect.top >= innerHeight) throw Error("Reference not visible " + rect.top);
   const find = performance.now() - findStart;
   if (import.meta.env.MODE === "find-trace") performance.mark("visible");
-  return { first, complete, openGap, scrollGap, find, counts, setupMs, dispose: () => {
+  return { first, complete, fontFrame, fontsLoading, openGap, scrollGap, find, counts, setupMs, dispose: () => {
     selection.removeAllRanges();
     view.scrollTop = 0;
     dispose();

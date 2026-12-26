@@ -1,5 +1,5 @@
 import type { Nodes } from "mdast";
-import { assemble, isCompact, freezeTree, matchTarget, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
+import { assemble, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
 import { prosePreview } from "./prose";
 import { loadDocument, prepareParser } from "./loader";
 import { createRenderer, installMathSelection, type ScorroRenderer } from "./render";
@@ -502,10 +502,11 @@ function previewSelection(page: HTMLElement, next: DocumentFragment) {
   return () => selection.setBaseAndExtent(anchor, anchorOffset, focus, focusOffset);
 }
 
-export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInput,
+export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroInput | ScorroDocument,
   status: (state: ReadingState) => void, follow?: (href: string, label: string, block: number | undefined, origin: HTMLElement) => void,
   // A host that replaces its scroll element can keep a stable identity across opens.
   layoutOwner: object = view) {
+  const { input, prepared } = readingInput(source);
   const session = new AbortController();
   const switching = (deferUntil.get(layoutOwner) ?? 0) > performance.now();
   let quickLookup = false;
@@ -587,6 +588,9 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     let appendRows: (() => boolean) | undefined;
     const deferRows = (append: () => boolean) => { appendRows = append; };
     const deadline = performance.now() + 32;
+    // The construction timer excludes browser layout. Grow the next slice
+    // only while the previous append and its layout fit in two 60 Hz frames.
+    let budget = 320, previous = 0;
     function paint() {
       if (signal.aborted) return;
       try {
@@ -607,10 +611,20 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
         }
         const first = index === 0 || !!staging;
         const fragment = staging ?? document.createDocumentFragment();
-        const until = performance.now() + 7;
-        // Only the grouped offscreen batches can defer style and layout.
-        // Keep the smaller cap for the visible opening and eager webviews.
-        const limit = staging ? 1280 : index + (eagerGroups ? 160 : 1280);
+        const now = performance.now();
+        const until = now + 7;
+        if (eagerGroups && !first) {
+          if (previous) {
+            const elapsed = now - previous;
+            if (elapsed > 50) budget = Math.max(160, budget - 64);
+            else if (elapsed < 34) budget = Math.min(352, budget + 32);
+          }
+          previous = now;
+        }
+        const cap = first ? 160 : budget;
+        const units = 48 * 1024 * Math.min(2, cap / 160);
+        // Reused models have no preview to cover an expensive first append.
+        const limit = prepared && first && eagerGroups ? direct : staging ? 1280 : index + (eagerGroups ? cap : 1280);
         const start = eagerGroups ? doc.root.children[index]?.position?.start.offset : undefined;
         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
         let group: HTMLElement | undefined;
@@ -647,7 +661,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
             equations += block.classList.contains("scorro-math") ? 1 : block.getElementsByClassName("scorro-math").length;
           if (appendRows || index >= firstScreen &&
               (index >= limit || topLevel >= 160 || equations >= 15 ||
-                (start !== undefined && doc.root.children[index - 1].position!.end.offset! - start >= 48 * 1024) ||
+                (start !== undefined && doc.root.children[index - 1].position!.end.offset! - start >= units) ||
                 performance.now() >= until)) break;
         }
         // With a preview already visible, avoid laying out a short opening
@@ -715,9 +729,12 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
   }
   // Keep unbounded parsing in the worker. A verified short opening can
   // paint in the first frame while the worker starts on the full input.
-  const prefix = input.text.length > 32768 && input.text.length <= SCORRO_LIMIT && desktopPane(view)
+  const prefix = !prepared && input.text.length > 32768 && input.text.length <= SCORRO_LIMIT && desktopPane(view)
     ? prosePreview(input.text) : undefined;
-  if (prefix) {
+  if (prepared) {
+    // Install cancellation and the host's release callback before drawing.
+    void Promise.resolve(prepared).then(show).catch(fail);
+  } else if (prefix) {
     const source = snapshot(input);
     freezeTree(prefix);
     const preview = assemble(source, prefix, true);

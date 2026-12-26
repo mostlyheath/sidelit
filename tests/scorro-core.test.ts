@@ -1,10 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import { SCORRO_LIMIT, SCORRO_QUERY_LIMIT, parseDocument, blockText, findMatches } from "@sidelit/scorro";
 import { loadDocument, prepareParser, type ParseReply, type ParseRequest } from "@sidelit/scorro/loader";
+import { assemble, freezeTree, snapshot } from "../packages/engine/src/document";
+import { parseTree } from "../packages/engine/src/parse";
 import { unpackBlocks } from "../packages/engine/src/prose";
 
 const input = (text: string) => ({ id: "report", revision: "disk:4", text });
 const parse = (text: string) => parseDocument(input(text));
+
+// The worker and public parser now share an optimizer. Keep the worker's
+// reference independent, including full parsing after speculative retries.
+function whole(source: ReturnType<typeof input>) {
+  const root = parseTree(source.text);
+  freezeTree(root);
+  return assemble(snapshot(source), root);
+}
 
 describe("Scorro document model", () => {
   it("maps heading ranges to the original UTF-16 buffer including frontmatter and CRLF", () => {
@@ -187,7 +197,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
   };
   const scope = {
     onmessage: null as null | ((event: { data: unknown }) => void),
-    postMessage(data: ParseReply) {
+    postMessage(data: ParseReply, options?: StructuredSerializeOptions) {
       replies.push(data.type);
       if (data.type === "rows") compactRows += data.rows.filter(row => !("type" in row)).length;
       if (data.type === "blocks") {
@@ -202,7 +212,9 @@ it("replaces a marked preview with the exact whole parse, including definitions 
         if (children.length > 1) expect(span).toBeLessThan(32 * 1024);
         expect(children.length).toBeLessThanOrEqual(128);
       }
-      worker.onmessage?.({ data: structuredClone(data) });
+      const copy = structuredClone(data, options);
+      if (data.type === "blocks" && data.prose) expect(data.prose.byteLength).toBe(0);
+      worker.onmessage?.({ data: copy });
     },
   };
   vi.stubGlobal("self", scope);
@@ -219,7 +231,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     expect(first.partial).toBe(true);
     expect(first.root.children).toHaveLength(2);
     expect(findMatches(first, "Definition").truncated).toBe(true);
-    expect(full).toEqual(parseDocument(file));
+    expect(full).toEqual(whole(file));
     expect(full.headings.map(h => h.title)).toEqual(["First", "Last"]);
     expect(findMatches(full, "Definition").matches).toHaveLength(1);
     expect(worker.terminate).toHaveBeenCalledOnce();
@@ -237,7 +249,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     expect(replies.filter(type => type === "reset")).toHaveLength(1);
     expect(replies.at(-1)).toBe("complete");
     expect(preview).toHaveBeenCalledTimes(2);
-    expect(retried).toStrictEqual(parseDocument(invalid));
+    expect(retried).toStrictEqual(whole(invalid));
 
     // The shorter preview can't finish this paragraph. Retry with the
     // longer prefix and still deliver just one preview to the reader.
@@ -250,7 +262,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     batches.length = 0;
     const adjacent = input(("# Section\n\n" + "P".repeat(1550) + "\n\n").repeat(90));
     const combined = await loadDocument(adjacent, new AbortController().signal);
-    expect(combined).toStrictEqual(parseDocument(adjacent));
+    expect(combined).toStrictEqual(whole(adjacent));
     expect(batches[0]).toBeGreaterThan(2);
     expect(batches.length).toBeLessThan(9);
 
@@ -262,7 +274,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     const streamed = await loadDocument(journal, new AbortController().signal);
     expect(replies.filter(r => r === "rows")).toHaveLength(4);
     expect(compactRows).toBeGreaterThan(0);
-    expect(streamed).toStrictEqual(parseDocument(journal));
+    expect(streamed).toStrictEqual(whole(journal));
     const grid = streamed.root.children[1];
     if (grid.type !== "table") throw new Error("Missing table");
     expect(Object.isFrozen(grid.children[20].children[1].position?.end)).toBe(true);
@@ -279,7 +291,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
       const doc = await loadDocument(source, new AbortController().signal);
       expect(packedBatches).toBeGreaterThan(1);
       expect(replies.includes("reset")).toBe(tail.startsWith("~~~"));
-      expect(doc).toStrictEqual(parseDocument(source));
+      expect(doc).toStrictEqual(whole(source));
       expect(Object.isFrozen(doc.root.children[2].position?.start)).toBe(true);
     }
     // An older loader never requested the packed format.

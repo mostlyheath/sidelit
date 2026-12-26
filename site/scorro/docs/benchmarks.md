@@ -14,6 +14,20 @@ On the 2.75 MB report, Scorro’s median Browser Find time fell from **1,250 ms*
 
 The earlier renderer deferred layout for much of the report. When you searched, Chromium had to calculate styles and lay out text before it could reveal the match. Scorro now does more of that work as the report opens on desktop. The [Chromium traces](https://github.com/mostlyheath/sidelit/blob/7c40476969a47265f0ad5055fb3f81d4cefd089f/docs/performance.md#progressive-desktop-layout-and-native-find) show where the time went.
 
+## Latest source measurements
+
+In a separate 12-round trial on the same large report, Scorro showed the first paragraph in **32 ms**. Complete DOM took **1,486 ms** for Scorro and **1,359 ms** for markdown-it. Browser Find after scrolling took **160 ms** for Scorro and **214 ms** for markdown-it. The chart above retains the earlier three-size comparison.
+
+On `main`, the synchronous parser now shares the worker’s optimizations for large files. These are median times in milliseconds across six warmed Node runs. Scorro produces a document with headings and source positions. The markdown-it column measures tokenization. Neither clock includes drawing a page.
+
+| Document | Previous Scorro | Current Scorro | markdown-it tokens |
+| --- | ---: | ---: | ---: |
+| 2.75 MB report | 5,449 | 80 | 133 |
+| 2,000 paragraphs | 444 | 6.1 | 10.9 |
+| Technical guide | 131 | 66.6 | 1.9 |
+
+Simple prose benefits most. Tables, code and links in the technical guide still take more work. Scorro builds some inline nodes on demand. On the large report, parsing, searching and walking every node together took 158 ms. [See the samples and reproduction steps](https://github.com/mostlyheath/sidelit/tree/main/bench/competitive/results/shared-parser).
+
 ## What the clocks measure
 
 - **First paragraph** ends when the opening paragraph is visible. Scorro can show a preview while a worker parses the document.

@@ -27,6 +27,8 @@ for (const { id, text, target } of corpus()) {
     expect(matches).toHaveLength(1);
     const node = doc.root.children[matches[0].block];
     expect(text.slice(node.position!.start.offset, node.position!.end.offset)).toContain(target);
+    // Compare after Find so it runs against the compact representation.
+    expect(isDeepStrictEqual(doc.root, expected)).toBe(true);
   }, 30_000);
 }
 

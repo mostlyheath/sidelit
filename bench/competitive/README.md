@@ -36,6 +36,33 @@ The first benchmark writes `test-results/reader-comparison/results.json`. Set `R
 
 For the [follow-up comparison](../../docs/performance.md#scorro-and-markdown-it), run `READER_PAIR=1 pnpm bench:readers`. It writes `test-results/reader-comparison/pair.json` separately. Each report gets four rounds of Scorro and markdown-it in alternating order, with three opens per browser process. Print the medians and ranges with `pnpm exec node bench/competitive/summary.mjs --pair test-results/reader-comparison`.
 
+To compare two production builds of Scorro and markdown-it on the large report, use `--large` with [the build comparison](compare-readers.mjs). It uses the current build for markdown-it and tries all six reader orders once. Each open gets a fresh Chromium process. Both build directories must contain the renderer harness for the same input. See [the desktop typography measurements](results/desktop-type/) for the control and results.
+
+```sh
+pnpm exec node bench/competitive/compare-readers.mjs --large test-results/before-renderers test-results/reader-comparison/site > test-results/reader-comparison/large.jsonl
+pnpm exec node bench/competitive/compare-readers.mjs --large --summary test-results/reader-comparison/large.jsonl
+```
+
+For a separate diagnostic, use `--reuse` with one production build. Each of six fresh pairs opens the same large document. The ordinary run parses during the measurement. The other completes `loadDocument` before starting the clock and passes the model to `mountPage`. Both runs check the content, scrolling and native Find. The difference includes preview and scheduling effects. Never count a pre-parsed run toward the cold-open target.
+
+```sh
+pnpm exec node bench/competitive/compare-readers.mjs --reuse test-results/reader-comparison/site > test-results/reader-comparison/reuse.jsonl
+pnpm exec node bench/competitive/compare-readers.mjs --reuse --summary test-results/reader-comparison/reuse.jsonl
+```
+
+To check the large-document target, supply the [immediate native Find runs](results/desktop-type/#reproduction) after `--native`. This optional check exits with status 1 unless the candidate’s Complete DOM median beats both the prior Scorro build and markdown-it, and neither Find median exceeds the prior Scorro result. It compares sample medians on the same host. Also review individual timings, visible positions and the number of slower searches before adopting a change.
+
+```sh
+pnpm exec node bench/competitive/compare-readers.mjs --large --summary test-results/large-1.jsonl test-results/large-2.jsonl --native test-results/native-1.jsonl test-results/native-2.jsonl
+```
+
+For a separate comparison with the same prose fonts preloaded, run the following. After module setup, both pages explicitly load the regular, medium and semibold weights of IBM Plex Serif before starting the timer. This isolates line layout with those fonts available. Code and equation fonts can still load during rendering. The normal paired run retains each reader’s original font behavior.
+
+```sh
+READER_FONTS=1 pnpm bench:readers
+pnpm exec node bench/competitive/summary.mjs --fonts test-results/reader-comparison
+```
+
 The [short report follow-up](../../docs/performance.md#compact-prose-messages) uses twelve additional alternating pairs at 80 chapters, with one open per fresh browser. This checks how often the smaller timing difference holds across pairs. It keeps the same content, scroll and search assertions. Summarize these samples separately from the three-size run.
 
 ```sh
@@ -83,6 +110,8 @@ SCORRO_BROWSER_FIND=1 SCORRO_BASELINE=test-results/before pnpm exec node bench/c
 Scorro uses Sidelit's `mountPage`, worker and progressive layout. The two conventional pipelines use synchronous rendering and one HTML insertion. The benchmark strips frontmatter on both. Markdown-it uses footnotes and the VS Code math plugin. The unified pipeline uses remark-parse, GFM, remark-math, remark-rehype, rehype-katex and rehype-stringify. These are specific configurations, not limits on the libraries. The Markdown is generated locally and never supplied by a URL or file picker in this harness. Crepe mounts the real read-only `Rich` component after `sourceReason`. The two bigger reports are outside the existing Read limit and have no Crepe timings.
 
 **First prose** is elapsed time until an animation callback observes the first paragraph with visible geometry. It includes any forced layout for that check. It estimates the opportunity to read, not the time pixels reached a display. Scorro can show provisional text. Footnotes and links may still be incomplete. **Complete DOM** includes a rendering opportunity after the final append in the renderer harness. Scorro can defer offscreen layout on constrained devices, heavy inputs and rapid switches. The measurement does not require every glyph to have been painted.
+
+**Font-ready frame** records elapsed time from the same start through the existing content assertions, `document.fonts.ready` and the following animation callback, before scrolling. This includes time spent checking content and any relayout when the requested fonts replace fallback glyphs. The raw `fontsLoading` flag records whether any font in the document was loading when the DOM clock stopped. It cannot identify a specific font or prove which glyphs were painted. Older samples omit both fields.
 
 **Scroll** reports the largest gap between animation callbacks during a scripted scroll. The renderer harness requests 48 steps of 180 CSS pixels and checks displacement. Background scheduling and software rendering affect the result. **Find** in the renderer harness uses Chromium's text search, centers the matching paragraph and checks the selected range after two frames. This can force layout in deferred regions. Application Find uses the actual reader controls where available.
 

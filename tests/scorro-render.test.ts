@@ -95,6 +95,31 @@ describe("Scorro semantic rendering", () => {
     expect(onLink).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps repeated destinations independent across host edits, unsafe links and cancellation", () => {
+    const text = '[A](notes.md "First")\n\n[B](notes.md) [C](javascript:bad) [D](notes.md "Last")';
+    const doc = parseDocument({ id: "report", revision: "1", text });
+    const onLink = vi.fn(), controller = new AbortController();
+    const renderer = createRenderer(doc, { onLink, signal: controller.signal });
+    const original = renderer.renderBlock(0).querySelector("a")!;
+    original.title = "Changed";
+    original.tabIndex = -1;
+    original.setAttribute("role", "button");
+    original.textContent = "Edited";
+    const next = renderer.renderBlock(1);
+    expect(next.textContent).toBe("B C D");
+    const links = [...next.querySelectorAll("a")];
+    expect(links.map(a => [a.textContent, a.title, a.getAttribute("role"), a.tabIndex])).toEqual([
+      ["B", "", "link", 0], ["D", "Last", "link", 0],
+    ]);
+    expect(next.querySelector("[href]")).toBeNull();
+    links[1].click();
+    expect(onLink).toHaveBeenCalledWith("notes.md", links[1]);
+    controller.abort();
+    links[0].click();
+    expect(onLink).toHaveBeenCalledTimes(1);
+    expect(renderer.renderBlock(1).querySelector("a")).toBeNull();
+  });
+
   it("keeps nested readers independent, replaces old listeners and revokes aborted links", () => {
     const outer = document.createElement("article"), inner = document.createElement("article");
     document.body.append(outer);

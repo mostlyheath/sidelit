@@ -1,4 +1,4 @@
-import { expandBlock, visitProse, type ProseLine } from "./prose";
+import { expandBlock, visitProse, type ParsedBlock, type ProseLine } from "./prose";
 import type { Nodes, Paragraph, Root } from "mdast";
 
 /** The bound for this experimental read path, in UTF-16 code units. */
@@ -46,6 +46,7 @@ export function plainText(node: Nodes): string {
     default:
       if ("value" in node) return node.value;
       if (!("children" in node)) return "";
+      if (node.children.length === 1) return plainText(node.children[0]);
       return node.children.map(plainText).join(childSeparator(node));
   }
 }
@@ -58,7 +59,7 @@ export function childSeparator(node: Nodes): string {
 
 const lines = new WeakMap<Paragraph, ProseLine>();
 
-// The loader owns these decoded marks. Keep them private and materialize
+// The parser owns these decoded marks. Keep them private and materialize
 // exact frozen mdast children only for consumers that walk the inline tree.
 export function compactParagraph(input: string, line: ProseLine): Paragraph {
   const { offset, end, line: number } = line;
@@ -158,6 +159,16 @@ export function indexRichBlocks(doc: ScorroDocument, visit: (node: Root["childre
   }
 }
 
+// Only original, fully verified models from this engine can bypass parsing.
+// A structured clone loses the frozen tree and the private compact ranges.
+const completeDocuments = new WeakSet<ScorroDocument>();
+
+export function readingInput(source: ScorroInput | ScorroDocument) {
+  if ("text" in source) return { input: source };
+  if (!completeDocuments.has(source)) throw new TypeError("Expected a complete document from this Scorro instance");
+  return { input: source.input, prepared: source };
+}
+
 export function assemble(input: ScorroInput, root: Root, partial = false, prose?: readonly number[]): ScorroDocument {
   // GitHub-style slugs, reserving generated suffixes as well as literal ones.
   const taken = new Map<string, number>();
@@ -177,7 +188,43 @@ export function assemble(input: ScorroInput, root: Root, partial = false, prose?
   Object.freeze(root);
   const doc = Object.freeze({ input, root, headings: Object.freeze(headings), partial });
   if (prose?.length) proseRuns.set(doc, prose);
+  if (!partial) completeDocuments.add(doc);
   return doc;
+}
+
+// Both parsers can receive speculative sections before late definitions
+// have been verified. Keep their nodes and search ranges private until commit.
+export function collectBlocks(input: ScorroInput) {
+  const children: Root["children"] = [];
+  const prose: number[] = [];
+  return {
+    reset() {
+      children.length = prose.length = 0;
+    },
+    append(batch: ParsedBlock[]) {
+      // A word in one batch needn't trigger flattening later chapters.
+      const first = children.length;
+      for (const block of batch) {
+        if (block.type === "prose") {
+          if (children.length > first && prose.at(-1) === children.length) prose[prose.length - 1]++;
+          else prose.push(children.length, children.length + 1);
+          if (!block.depth) {
+            children.push(compactParagraph(input.text, block));
+            continue;
+          }
+        }
+        const node = expandBlock(input.text, block);
+        freezeTree(node);
+        children.push(node);
+      }
+    },
+    finish(root: Root) {
+      // The stream's root has no children. Freezing the assembled tree
+      // recursively would eagerly materialize every compact paragraph.
+      freezeTree(root);
+      return assemble(input, { ...root, children }, false, prose);
+    },
+  };
 }
 
 export interface ScorroMatch {
