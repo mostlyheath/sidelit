@@ -1,0 +1,59 @@
+i agree. i want to beat markdown it without giving back the search performance we work so hard to achieve. i completely agree with that. so, what do we need to do?
+
+---
+
+i completely agree. i like your thought process. feel free to tackle this with sub-agents as needed. you can do whatever you need to do, but let's get this done. i like the ambition here.
+
+---
+
+yep. remaining gap with no loss to Find
+
+---
+
+are there any third-party or external dependencies that we have in scorro that we can just rewrite in a faster language or rewrite it so that it's faster?
+
+---
+
+i mean, you know what i'm after here. i am after scoro being the best markdown renderer and parser out there so that folks can build fast and reliable applications with scoro. so i think whatever we have to do to get that done, let's do it.
+
+---
+
+ok let's push what we have and update docs as needed. then let's go into the rust/wasm parser
+
+---
+
+ok yeah let's keep digging
+
+---
+
+brother you have to remember to clean up your fucking rex windows. holy shit. write that into you top level AGENTS.md please holy shit
+
+---
+
+> The global cleanup rule is active. Rex shows 51 running `h4-*` shells on `slarti` with no attached client. I can’t verify that this thread created them. Should I close those 51 sessions? I’ll preserve `sidelit-hooks-release` and anything that changes or gets attached.
+
+Close the 51 sessions
+
+---
+
+continue working on the rust/wasm prototype
+
+---
+
+okay keep pushing
+
+---
+
+okay keep pushing
+
+---
+
+okay, hell yeah, nice work. so what can we do? are we going to keep digging into this? what's next?
+
+---
+
+i also want skoro to win decisively. so, yeah, keep digging, keep pushing.
+
+---
+
+push what we have and then let's keep digging on this. i think we're really close.
