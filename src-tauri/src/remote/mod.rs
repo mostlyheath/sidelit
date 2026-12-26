@@ -1292,21 +1292,38 @@ impl Reach for ThroughRex {
                 reason: "Rex reached this Mac instead of that machine.".into(),
             }));
         }
-        let session = rex.session(machine).map_err(retry)?;
-        let mut asked = rex.ask(machine, &session).map_err(retry)?;
+        let (session, created) = rex.session(machine).map_err(retry)?;
+        let result = Self::connect_session(&rex, machine, &session, created, previous);
+        if created && result.is_err() {
+            rex.remove_empty_session(machine, &session);
+        }
+        result
+    }
+}
+
+impl ThroughRex {
+    fn connect_session(
+        rex: &Rex,
+        machine: &str,
+        session: &str,
+        created: bool,
+        mut previous: Option<Endpoint>,
+    ) -> std::result::Result<Endpoint, Failure> {
+        let retry = Failure::Retry;
+        let mut asked = rex.ask(machine, session).map_err(retry)?;
         if asked == Asked::NotRunning {
-            rex.tidy(machine, &session);
-            let pane = rex.start_host(machine, &session).map_err(retry)?;
+            rex.tidy(machine, session);
+            let pane = rex.start_host(machine, session).map_err(retry)?;
             for _ in 0..10 {
                 thread::sleep(Duration::from_millis(500));
-                asked = rex.ask(machine, &session).map_err(retry)?;
+                asked = rex.ask(machine, session).map_err(retry)?;
                 if asked != Asked::NotRunning {
                     break;
                 }
             }
             // A host in the background has left its pane by now; one from before `--detach` runs in it.
             if let Some(pane) = pane {
-                rex.close_if_ended(machine, &session, &pane);
+                rex.close_if_ended(machine, session, &pane);
             }
         }
         let listening = match asked {
@@ -1315,19 +1332,29 @@ impl Reach for ThroughRex {
             Asked::TooOld => return Err(Failure::Stop(State::TooOld { version: None })),
             Asked::NotRunning => return Err(retry("The Sidelit host did not start.".into())),
         };
-        // Keep the forward while the host is the same one.
-        if let Some(mut previous) = previous {
-            if previous.remote == listening.port
-                && previous.forward.as_mut().is_some_and(|f| f.alive())
+        // Keep the old forward until its replacement has a block in this session.
+        // Otherwise cleanup could remove the empty session between the two.
+        let mut owned = created;
+        if let Some(mut endpoint) = previous.take() {
+            if !created
+                && endpoint.remote == listening.port
+                && endpoint.forward.as_mut().is_some_and(|f| f.alive())
             {
-                previous.token = listening.token;
-                return Ok(previous);
+                endpoint.token = listening.token;
+                return Ok(endpoint);
             }
+            owned |= endpoint
+                .forward
+                .as_ref()
+                .and_then(|f| f.owned_session.as_deref())
+                == Some(session);
+            previous = Some(endpoint);
         }
-        rex.tidy(machine, &session);
+        rex.tidy(machine, session);
         let forward = rex
-            .forward(machine, &session, listening.port)
+            .forward(machine, session, owned, listening.port)
             .map_err(retry)?;
+        drop(previous);
         Ok(Endpoint {
             local: link::Local::Port(forward.port),
             remote: listening.port,

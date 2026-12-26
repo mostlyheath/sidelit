@@ -10,6 +10,7 @@ use std::{
     env,
     io::{BufReader, Read},
     net::SocketAddr,
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::mpsc,
@@ -35,10 +36,65 @@ const QUERY: &str = r#"PATH="$PATH:$HOME/.local/bin"; exec sidelit-host listenin
 // The host runs in the background, so its pane's program ends at once and the pane is closed. Only a
 // host from before `--detach`, which refuses the flag with exit 2, runs in the pane, as it always did.
 const START: &str = r#"PATH="$PATH:$HOME/.local/bin"; sidelit-host serve --detach --listen 127.0.0.1:0; s=$?; [ "$s" -eq 2 ] || exit "$s"; exec sidelit-host serve --listen 127.0.0.1:0"#;
-// Runs `rex forward new` and stops it with SIGTERM, after which it removes its own forward, when
-// the app closes this script's standard input: when the machine is disconnected, and also when the
-// app exits or crashes, since the pipe closes with it. It exits when the forward does.
-const FORWARD: &str = r#"exec 3<&0 0</dev/null; "$@" & p=$!; echo "$p"; { read -r _ <&3; kill -TERM "$p" 2>/dev/null; } & r=$!; wait "$p"; s=$?; kill "$r" 2>/dev/null; exit "$s""#;
+// Run through Rex's own Lua API so the same checks work after the app has exited.
+// A session view omits detached blocks (including tunnels), so check both lists.
+// Only a session created by this connection is eligible for removal.
+const CLEANUP: &str = r#"
+local s = {session_id = rex.args.sid}
+local view = rex.call("session.view", s)
+if view.session_id ~= s.session_id or view.label ~= "sidelit-link"
+    or type(view.revision) ~= "number" or next(view.windows or {}) then return end
+local blocks = rex.call("session.list_blocks", s).blocks
+if next(blocks) == nil then
+    if rex.args.created == true then
+        local last = rex.call("session.view", s)
+        if last.session_id == s.session_id and last.label == view.label
+            and last.revision == view.revision and not next(last.windows or {}) then
+            rex.call("session.destroy", s)
+        end
+    end
+elseif rex.args.target and #blocks == 1 then
+    local b = blocks[1]
+    if b.placement == "detached" and b.flavor == "com.superlogical.tunnel.dial"
+        and b.label == "fwd -L 127.0.0.1:" .. rex.args.target and not b.owner then
+        return b.block_id
+    end
+end
+"#;
+
+// The pipe closes on disconnect, quit or crash. Wait for Rex to remove its own
+// forward before checking the session. Only Rex can distinguish away from orphaned.
+const FORWARD: &str = r#"
+session=$1 target=$2 created=$3 cleanup=$4
+shift 4
+exec 3<&0 0</dev/null
+"$@" -v forward new -s "$session" -L "$target" &
+p=$!
+{ read -r _ <&3; kill -TERM "$p" 2>/dev/null; } &
+r=$!
+wait "$p"
+status=$?
+kill "$r" 2>/dev/null
+exec 3<&- >/dev/null 2>&1
+check_session() {
+    "$@" do -s "$session" -e "$cleanup" "sid=$session" "created=$created" "target=$target" --json
+}
+block=$(check_session "$@") || exit "$status"
+case "$block" in
+    '"block:'*)
+        "$@" forward close -s "$session" --orphaned
+        if [ "$(check_session "$@")" = "$block" ]; then
+            # A killed forward can stay away during Rex's reconnect grace period.
+            # Recheck once, and only ask Rex about the same unowned tunnel.
+            (
+                sleep 75
+                [ "$(check_session "$@")" = "$block" ] || exit
+                "$@" forward close -s "$session" --orphaned && check_session "$@"
+            ) &
+        fi ;;
+esac
+exit "$status"
+"#;
 
 /// A label Rex listed that is also safe as one argument: no option, address, path, or space.
 pub fn label_ok(label: &str) -> bool {
@@ -315,8 +371,8 @@ impl Rex {
             .ok_or_else(|| "Rex's answer could not be read.".into())
     }
 
-    /// The app's session on a machine, made if there is none: only one labeled exactly SESSION.
-    pub fn session(&self, machine: &str) -> Result<String, String> {
+    /// The exact SESSION label, returning the ID and whether this call created it.
+    pub fn session(&self, machine: &str) -> Result<(String, bool), String> {
         let listed = self.json(Some(machine), &["ls", "--json"])?;
         let mut found: Vec<&str> = listed
             .get("sessions")
@@ -330,7 +386,7 @@ impl Rex {
             .collect();
         found.sort_unstable();
         if let Some(id) = found.first() {
-            return Ok(id.to_string());
+            return Ok((id.to_string(), false));
         }
         // A pane that exits at once: the session stays, empty, for the host's pane.
         let made = self.json(
@@ -340,8 +396,26 @@ impl Rex {
         made.get("session_id")
             .and_then(Value::as_str)
             .filter(|id| id_ok(id, "session"))
-            .map(str::to_string)
+            .map(|id| (id.to_string(), true))
             .ok_or_else(|| "Rex could not make Sidelit's session.".into())
+    }
+
+    /// A failed setup has no forward supervisor to clean up the new session.
+    pub fn remove_empty_session(&self, machine: &str, session: &str) {
+        let _ = self.run(
+            Some(machine),
+            &[
+                "do",
+                "-s",
+                session,
+                "-e",
+                CLEANUP,
+                &format!("sid={session}"),
+                "created=true",
+                "--json",
+            ],
+            CALL,
+        );
     }
 
     /// Asks the machine, in a pane of its own that is then closed, which host its `sidelit`
@@ -493,7 +567,13 @@ impl Rex {
     }
 
     /// Forwards a free loopback port on this Mac to the host's port on the machine.
-    pub fn forward(&self, machine: &str, session: &str, port: u16) -> Result<Forward, String> {
+    pub fn forward(
+        &self,
+        machine: &str,
+        session: &str,
+        created: bool,
+        port: u16,
+    ) -> Result<Forward, String> {
         let before: HashSet<String> = self
             .forward_blocks(machine, session)
             .unwrap_or_default()
@@ -503,38 +583,36 @@ impl Rex {
         let target = format!("0:localhost:{port}");
         let mut command = Command::new("/bin/sh");
         command
-            .args(["-c", FORWARD, "sh"])
+            .process_group(0)
+            .args([
+                "-c",
+                FORWARD,
+                "sh",
+                session,
+                &target,
+                if created { "true" } else { "false" },
+                CLEANUP,
+            ])
             .arg(&self.program)
-            .args(self.command(Some(machine)).get_args())
-            .args(["-v", "forward", "new", "-s", session, "-L", &target]);
+            .args(self.command(Some(machine)).get_args());
         for name in ["REX_SERVER", "REX_SESSION", "REX_BLOCK", "REX_CLIENT"] {
             command.env_remove(name);
         }
         let mut child = command
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|_| "Rex could not be started.".to_string())?;
         let stdin = child.stdin.take();
         let (found, ports) = mpsc::channel();
-        if let Some(stdout) = child.stdout.take() {
-            let found = found.clone();
-            // Only the script's first line is its child's PID; Rex itself prints nothing there.
-            thread::spawn(move || {
-                drain(stdout, |line| {
-                    let _ = found.send(Seen::Pid(line));
-                    false
-                })
-            });
-        }
         if let Some(stderr) = child.stderr.take() {
-            thread::spawn(move || drain(stderr, |line| found.send(Seen::Log(line)).is_ok()));
+            thread::spawn(move || drain(stderr, |line| found.send(line).is_ok()));
         }
         let mut forward = Forward {
             child: Some(child),
             stdin,
-            pid: None,
+            owned_session: created.then(|| session.to_owned()),
             port: 0,
             errors: None,
             direct: false,
@@ -544,17 +622,17 @@ impl Rex {
         let mut listed = Instant::now();
         while Instant::now() < deadline {
             match ports.recv_timeout(Duration::from_millis(100)) {
-                Ok(Seen::Pid(line)) => {
-                    forward.pid = line.trim().parse().ok().filter(|&pid: &i32| pid > 1)
-                }
-                Ok(Seen::Log(line)) => {
+                Ok(line) => {
                     if let Some(local) = logged_port(&line) {
                         forward.port = local;
-                        forward.await_pid(&ports);
                         return Ok(forward);
                     }
                 }
-                Err(_) => {}
+                // A closed log stream still allows discovery via forward ls.
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    thread::sleep(Duration::from_millis(100))
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
             if !forward.alive() {
                 return Err("Rex could not forward the Sidelit host's port.".into());
@@ -579,18 +657,12 @@ impl Rex {
                 });
                 if let Some(local) = new {
                     forward.port = local;
-                    forward.await_pid(&ports);
                     return Ok(forward);
                 }
             }
         }
         Err("Rex did not say which port it forwarded.".into())
     }
-}
-
-enum Seen {
-    Pid(String),
-    Log(String),
 }
 
 /// Reads lines, each bounded, and hands each to `seen` until it declines; then reads on and drops
@@ -691,11 +763,11 @@ pub fn listening(captured: &[u8]) -> Option<Listening> {
     })
 }
 
-/// The `rex forward new` child. Dropping it stops the forward, which removes itself.
+/// The supervised Rex forward or direct SSH child. Dropping it starts shutdown.
 pub struct Forward {
     child: Option<Child>,
     stdin: Option<ChildStdin>,
-    pid: Option<i32>,
+    pub(super) owned_session: Option<String>,
     pub port: u16,
     /// An `ssh -W` child's bounded standard error, read only to choose a sentence (`ssh.rs`).
     errors: Option<mpsc::Receiver<Vec<u8>>>,
@@ -709,7 +781,7 @@ impl Forward {
         Forward {
             child: Some(child),
             stdin: None,
-            pid: None,
+            owned_session: None,
             port: 0,
             errors,
             direct: true,
@@ -731,16 +803,6 @@ impl Forward {
                 .and_then(|e| e.recv_timeout(Duration::from_secs(2)).ok())
                 .unwrap_or_default(),
         )
-    }
-
-    /// The PID, the script's first line, is printed before Rex starts, so it is due by now.
-    fn await_pid(&mut self, seen: &mpsc::Receiver<Seen>) {
-        let deadline = Instant::now() + Duration::from_secs(1);
-        while self.pid.is_none() && Instant::now() < deadline {
-            if let Ok(Seen::Pid(line)) = seen.recv_timeout(Duration::from_millis(50)) {
-                self.pid = line.trim().parse().ok().filter(|&pid: &i32| pid > 1);
-            }
-        }
     }
 
     pub fn alive(&mut self) -> bool {
@@ -765,20 +827,17 @@ impl Drop for Forward {
             });
             return;
         }
-        let pid = self.pid;
         thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let deadline = Instant::now() + CALL * 3;
             while Instant::now() < deadline {
                 if !matches!(child.try_wait(), Ok(None)) {
                     return;
                 }
                 thread::sleep(Duration::from_millis(50));
             }
-            // Rex did not stop: end it, and the script. Its forward may stay listed as away.
-            if let Some(pid) = pid {
-                unsafe { libc::kill(pid, libc::SIGKILL) };
-            }
-            let _ = child.kill();
+            // The original forward may already have exited during cleanup. Never
+            // signal a saved PID that could have been reused by another program.
+            unsafe { libc::killpg(child.id() as i32, libc::SIGKILL) };
             let _ = child.wait();
         });
     }

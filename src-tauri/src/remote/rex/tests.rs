@@ -120,7 +120,10 @@ fn the_listening_line_is_held_to_its_shape() {
 fn the_session_is_found_or_made_and_only_rex_ids_are_used() {
     let rex = StandIn::new();
     assert_eq!(SESSION, "sidelit-link");
-    assert_eq!(rex.rex().session("arthur").unwrap(), "session:made-1");
+    assert_eq!(
+        rex.rex().session("arthur").unwrap(),
+        ("session:made-1".into(), true)
+    );
     assert!(rex
         .calls()
         .contains("arthur|new sidelit-link --window sidelit-link --json -- true"));
@@ -128,12 +131,18 @@ fn the_session_is_found_or_made_and_only_rex_ids_are_used() {
         "ls.json",
         r#"{"sessions":[{"session_id":"session:b-2","label":"sidelit-link"},{"session_id":"session:a-1","label":"sidelit-link"},{"session_id":"session:z","label":"other"}]}"#,
     );
-    assert_eq!(rex.rex().session("arthur").unwrap(), "session:a-1");
+    assert_eq!(
+        rex.rex().session("arthur").unwrap(),
+        ("session:a-1".into(), false)
+    );
     rex.set(
         "ls.json",
         r#"{"sessions":[{"session_id":"--all","label":"sidelit-link"}]}"#,
     );
-    assert_eq!(rex.rex().session("arthur").unwrap(), "session:made-1");
+    assert_eq!(
+        rex.rex().session("arthur").unwrap(),
+        ("session:made-1".into(), true)
+    );
 }
 
 #[test]
@@ -144,7 +153,8 @@ fn a_session_named_sidelit_from_before_is_neither_used_nor_changed() {
         "ls.json",
         r#"{"sessions":[{"session_id":"session:old-1","label":"Sidelit"},{"session_id":"session:case-2","label":"Sidelit-Link"},{"session_id":"session:near-3","label":"sidelit-link "}]}"#,
     );
-    let session = rex.rex().session("arthur").unwrap();
+    let (session, created) = rex.rex().session("arthur").unwrap();
+    assert!(created);
     assert_eq!(session, "session:made-1");
     rex.rex().tidy("arthur", &session);
     let calls = rex.calls();
@@ -250,7 +260,10 @@ fn tidying_closes_only_ended_panes_of_its_own_and_orphaned_forwards() {
 fn a_forward_learns_its_port_and_is_stopped_cleanly() {
     let rex = StandIn::new();
     rex.set("forward.port", "45678");
-    let mut forward = rex.rex().forward("arthur", "session:s-1", 40213).unwrap();
+    let mut forward = rex
+        .rex()
+        .forward("arthur", "session:s-1", true, 40213)
+        .unwrap();
     assert_eq!(forward.port, 45678);
     assert!(forward.alive());
     assert!(rex
@@ -273,6 +286,34 @@ fn a_forward_learns_its_port_and_is_stopped_cleanly() {
 }
 
 #[test]
+fn shutdown_rechecks_the_session_after_closing_only_orphaned_forwards() {
+    for created in [true, false] {
+        let rex = StandIn::new();
+        rex.set("forward.port", "45678");
+        rex.set("orphan", "");
+        let mut forward = rex
+            .rex()
+            .forward("arthur", "session:s-1", created, 40213)
+            .unwrap();
+        // Closing just the pipe also exercises quit without a Rust destructor.
+        drop(forward.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while forward.alive() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!forward.alive());
+        let calls = rex.calls();
+        let (before, after) = calls
+            .split_once("arthur|forward close -s session:s-1 --orphaned\n")
+            .unwrap();
+        let args = format!("sid=session:s-1 created={created} target=0:localhost:40213 --json");
+        assert!(before.contains(&args) && after.contains(&args));
+        assert!(rex.dir.path().join("stopped").exists());
+        assert!(rex.dir.path().join("closed").exists());
+    }
+}
+
+#[test]
 fn a_forward_that_never_says_its_port_is_given_up() {
     let rex = StandIn::new();
     // An address that is not loopback is not believed.
@@ -282,7 +323,10 @@ fn a_forward_that_never_says_its_port_is_given_up() {
         r#"{"forwards":[{"block_id":"block:f","direction":"local","connect":"localhost:40213","listen":"0.0.0.0:5000"}]}"#,
     );
     let started = Instant::now();
-    assert!(rex.rex().forward("arthur", "session:s-1", 40213).is_err());
+    assert!(rex
+        .rex()
+        .forward("arthur", "session:s-1", true, 40213)
+        .is_err());
     assert!(started.elapsed() < FORWARD_WAIT + Duration::from_secs(5));
 }
 
@@ -477,4 +521,73 @@ fn the_remembered_folder_is_read_only_from_a_private_file_of_ones_own() {
     )
     .unwrap();
     assert_eq!(read(), None);
+}
+
+/// Exercise Rex's Lua API, including blocks that do not appear in any window.
+/// Uses a private server and no configured machine, host, or agent.
+#[test]
+#[ignore = "requires the rex command on PATH"]
+fn real_rex_only_removes_an_empty_session_it_created() {
+    struct Server(Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    // Rex rejects a non-private XDG_RUNTIME_DIR and falls back to the user's.
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let machine = format!("unix://{}", dir.path().join("rex.sock").display());
+    let rex = Rex::at("rex".into());
+    let _server = Server(
+        rex.command(None)
+            .args(["server", "run", "--listen", &machine])
+            .env("HOME", dir.path())
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .env("XDG_STATE_HOME", dir.path())
+            .env("XDG_CONFIG_HOME", dir.path())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while rex.instance(Some(&machine)).is_err() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(50));
+    }
+    let (id, created) = rex.session(&machine).unwrap();
+    assert!(created);
+    let sessions = || rex.json(Some(&machine), &["ls", "--json"]).unwrap()["sessions"].clone();
+    let disconnect = |mut forward: Forward| {
+        drop(forward.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while forward.alive() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(20));
+        }
+    };
+
+    let owner = rex.forward(&machine, &id, true, 40213).unwrap();
+    let other = rex.forward(&machine, &id, false, 40214).unwrap();
+    disconnect(owner);
+    assert_eq!(rex.forward_blocks(&machine, &id).unwrap().len(), 1);
+    disconnect(other);
+    assert_eq!(sessions()[0]["session_id"], id);
+
+    let owner = rex.forward(&machine, &id, true, 40213).unwrap();
+    assert_eq!(
+        rex.run(Some(&machine), &["session", "rename", &id, "project"], CALL)
+            .unwrap()
+            .code,
+        Some(0)
+    );
+    disconnect(owner);
+    assert_eq!(sessions()[0]["label"], "project");
+
+    let (fresh, created) = rex.session(&machine).unwrap();
+    disconnect(rex.forward(&machine, &fresh, created, 40213).unwrap());
+    assert_eq!(sessions().as_array().unwrap().len(), 1);
+    assert_eq!(sessions()[0]["session_id"], id);
 }

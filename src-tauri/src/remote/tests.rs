@@ -628,11 +628,21 @@ fn through_a_stand_in_rex_missing_hosts_and_wrong_servers_stop_the_link() {
         *s == State::NotInstalled
     });
 
+    assert!(rex
+        .calls()
+        .contains("sid=session:made-1 created=true --json"));
+
+    rex.set(
+        "ls.json",
+        r#"{"sessions":[{"session_id":"session:borrowed","label":"sidelit-link"}]}"#,
+    );
     rex.set("ask.code", "2");
     remote.0.connect("arthur").unwrap();
     window.reaches("arthur", Duration::from_secs(10), |s| {
         *s == State::TooOld { version: None }
     });
+
+    assert!(!rex.calls().contains("do -s session:borrowed"));
 
     // Rex fell back to this Mac's own server: nothing is started there.
     rex.set("remote.json", "{\"instance_id\":\"here\"}");
@@ -662,7 +672,7 @@ fn through_a_stand_in_rex_missing_hosts_and_wrong_servers_stop_the_link() {
 ///
 /// SIDELIT_REMOTE_MACHINE=label SIDELIT_REMOTE_DOCUMENT=/abs/path.md cargo test real_rex -- --ignored --nocapture
 ///
-/// It refuses to run if the machine already has a session named sidelit-link, and kills the one it made.
+/// Refuse a pre-existing sidelit-link and verify the app cleans up its own session.
 #[test]
 #[ignore]
 fn real_rex_reaches_a_real_machine() {
@@ -720,18 +730,17 @@ fn real_rex_reaches_a_real_machine() {
         fs::write(&document, &opened.snapshot.text).unwrap();
     }));
     remote.0.disconnect(&machine);
-    std::thread::sleep(Duration::from_secs(2));
-    let left = rex
-        .json(Some(&machine), &["forward", "ls", "-A", "--json"])
-        .unwrap();
-    println!("forwards left after disconnecting: {left}");
-    for session in sessions(&rex) {
-        let killed = rex.run(Some(&machine), &["kill", &session], Duration::from_secs(15));
-        println!("killed {session}: {:?}", killed.map(|o| o.code));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !sessions(&rex).is_empty() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(250));
     }
     if let Err(panic) = result {
         std::panic::resume_unwind(panic);
     }
+    assert!(
+        sessions(&rex).is_empty(),
+        "Rex session left after disconnect"
+    );
 }
 
 impl Window {

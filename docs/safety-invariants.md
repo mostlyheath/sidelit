@@ -208,6 +208,8 @@ Pi's `sidelit_review` tool and the Claude Code hook's input and output have none
 
 ## 20. Rex panes
 
+Only a `sidelit-link` session created for this connection is eligible for automatic removal. Check its original ID, exact label, unchanged revision, empty windows and empty block list, including detached blocks. Preserve borrowed and renamed sessions and any running host. Rex decides which forwards are orphaned. Never force-close a forward that may reconnect. See `real_rex_only_removes_an_empty_session_it_created` and `shutdown_rechecks_the_session_after_closing_only_orphaned_forwards`.
+
 Sidelit types into a terminal only to send a request the person chose to Claude Code or Codex in a Rex pane (`panes.rs`); never into Pi, never during setup, never a Notes batch.
 
 Just before typing, Rust checks the pane again: a program that both reports itself as Claude Code or Codex and is named `claude` or `codex`, the same process and folder as its listing, one send at a time, that folder holding the document, its own program status idle or done with nothing blocked (no status, or one it does not know, is not ready), bracketed paste on, and an empty input box read from the screen.

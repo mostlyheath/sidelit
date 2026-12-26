@@ -360,7 +360,10 @@ case "$1 $2" in
         echo '{"block_ids":["block:host-1"]}' ;;
     esac ;;
   "capture -s") reply capture.txt '' ;;
-  "block close"|"forward close") ;;
+  "do -s")
+    if [ -f "$dir/orphan" ]; then echo '"block:orphan"'; fi ;;
+  "forward close") if [ -f "$dir/orphan" ]; then mv "$dir/orphan" "$dir/closed"; fi ;;
+  "block close") ;;
   "block ls") reply blocks.json '{"blocks":[]}' ;;
   "block call") reply "process.$6.json" '{"child":null}' ;;
   "forward ls") reply forwards.json '{"forwards":[]}' ;;

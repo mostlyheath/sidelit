@@ -1,5 +1,13 @@
 # Verification
 
+## Rex session cleanup (2026-12-26)
+
+On headless Linux, a private Rex server passed `real_rex_only_removes_an_empty_session_it_created`. A separate trial kept a live terminal, a renamed session, a borrowed session and another active tunnel. Killing just the forwarding process left an away tunnel. Rex marked it orphaned after about a minute, and the wrapper's retry removed it and the empty session.
+
+`real_rex_reaches_a_real_machine` passed with two isolated Rex servers on the same Linux machine and a temporary Sidelit host. The desktop link opened a Markdown file and received a change through the forward. Disconnect left no sessions or forwards on the test server. All 19 standalone client tests passed, including the host isolation, reconnect and watch cases.
+
+Type checking, 1,405 frontend tests and 82 Chromium remote and settings tests passed. Desktop Rust formatting, locked check, 417 tests and four manifest tests passed. The final remote rerun passed 97 tests. The packaged Mac app and a live Mac-to-Linux connection were not tested.
+
 ## Scorro local open and native Find follow-up (2026-12-23)
 
 - The [physical Mac results](bench/engines/mac-pressure.md) compare incremental builds with `f9790f5`. The [ownership probe](bench/engines/collection.mjs) separately observed Linux WebKit with and without Heap notifications. The graph probe still found all five live targets and saw all five disappear during a post-Close snapshot.
