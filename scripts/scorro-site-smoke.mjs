@@ -17,6 +17,13 @@ try {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: "test-results/scorro-docs-" + width + ".png" });
     assert.equal(await page.locator("h1").innerText(), "Scorro");
+    const font = selector => page.locator(selector).first().evaluate(el =>
+      getComputedStyle(el).fontFamily.split(",")[0].replaceAll('"', ""));
+    assert.equal(await font("h1"), "National Park");
+    assert.equal(await font(".brand"), "National Park");
+    assert.equal(await font("main p"), "IBM Plex Sans");
+    assert.equal(await font("main h2"), "IBM Plex Sans");
+    assert.equal(await page.evaluate(() => [...document.fonts].every(face => face.status === "loaded")), true);
     await page.keyboard.press("/");
     const search = page.getByRole("searchbox");
     await search.fill("resolveAnchors");
@@ -27,13 +34,39 @@ try {
     assert.equal(await page.locator("#theme").getAttribute("aria-pressed"), "true");
     if (width < 800) await page.locator("#menu").click();
     await page.locator('#sidebar a[href="/quickstart/"]').click();
+    assert.equal(await font("main h1"), "IBM Plex Sans");
+    assert.equal(await font("pre code"), "IBM Plex Sans");
     await page.locator(".code button").first().click();
     await page.locator(".code button").filter({ hasText: /Copied|Selected/ }).first().waitFor();
     const links = await page.locator("#sidebar a").evaluateAll(nodes => nodes.map(a => a.href));
+    const reader = page.frameLocator("#playground");
     for (const link of links) {
       await page.goto(link);
+      assert.equal(await page.locator('#sidebar [aria-current="page"]').evaluate(a => a.href), link);
+      assert.equal(await font(".brand"), "National Park");
+      assert.equal(await font("main p"), "IBM Plex Sans");
+      assert.equal(await page.locator("#theme").getAttribute("aria-pressed"), "true");
       if (link.endsWith("/playground/")) {
-        await page.locator(".scorro-page").getByText("Two waves, one recording", { exact: true }).first().waitFor();
+        await reader.locator('[data-paper="deep"] article h1').filter({ hasText: "Two waves, one recording" }).waitFor({timeout: 9000});
+        const readerColor = () => reader.locator(".scorro-reader").evaluate(el => getComputedStyle(el).backgroundColor);
+        const docsColor = () => page.locator("html").evaluate(el => getComputedStyle(el).backgroundColor);
+        assert.equal(await readerColor(), await docsColor());
+        await page.screenshot({ path: "test-results/scorro-playground-" + width + ".png" });
+        await reader.locator('input[type=file]').setInputFiles({
+          name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("# Local notes"),
+        });
+        await reader.locator("article h1").filter({ hasText: "Local notes" }).waitFor();
+        await page.locator("#theme").click();
+        await reader.locator('[data-paper="paper"] article h1').filter({ hasText: "Local notes" }).waitFor();
+        assert.equal(await readerColor(), await docsColor());
+        if (await page.locator("#expand").isVisible()) {
+          await page.locator("#expand").click();
+          await page.getByText("Exit full screen", { exact: true }).click();
+          await reader.locator("article h1").filter({ hasText: "Local notes" }).waitFor();
+        }
+        await page.locator("#theme").click();
+        await page.goto(link + "?sample=experts");
+        await reader.locator("article h1").filter({ hasText: "Why tokens travel" }).waitFor();
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, link);
       const missing = await page.evaluate(() => [...document.links].filter(a =>
@@ -60,10 +93,42 @@ try {
       assert((await page.locator("#snippet").textContent()).includes("@sidelit/scorro"));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
-    for (const size of [80,420,1280]) {
-      await page.locator('[data-size="' + size + '"]').click();
-      assert.equal(await page.locator("#metrics strong").count(), 6);
-      assert(!(await page.locator("#metrics").textContent()).includes("NaN"));
+    await page.goto(new URL("/examples/#bench", url).href);
+    await page.waitForURL("**/benchmarks/");
+    await page.locator("#metrics strong").first().waitFor();
+    await page.screenshot({ path: "test-results/scorro-benchmarks-" + width + ".png" });
+    const selected = group => page.locator("#" + group + ' [aria-pressed="true"]');
+    assert.equal(await selected("builds").getAttribute("data-build"), "main");
+    assert.equal(await selected("sizes").getAttribute("data-size"), "1280");
+    const format = n => Math.round(n).toLocaleString("en-US");
+    let fixtures;
+    for (const [build, version] of [["main", "7c40476"], ["release", "0.1.0"]]) {
+      const report = await page.evaluate(async path => (await fetch(path)).json(),
+        "/downloads/scorro-" + version + ".json");
+      assert.equal(report.samples.length, 72);
+      fixtures ??= report.fixtures;
+      assert.deepEqual(report.fixtures, fixtures);
+      if (build === "release") await page.locator('[data-build="release"]').click();
+      assert.equal(await selected("builds").getAttribute("data-build"), build);
+      assert((await page.locator("#metrics .run").innerText()).includes(version));
+      for (const size of [1280, 420, 80]) {
+        if (await selected("sizes").getAttribute("data-size") !== String(size)) {
+          await page.locator('[data-size="' + size + '"]').click();
+        }
+        const medians = [], ranges = [];
+        for (const metric of ["first", "complete", "find"]) {
+          for (const name of ["scorro", "markdown-it"]) {
+            const values = report.samples.filter(s => s.name === name && s.chapters === size && s.open === 1)
+              .map(s => s[metric]).sort((a, b) => a - b);
+            assert.equal(values.length, 4);
+            medians.push(format((values[1] + values[2]) / 2) + " ms");
+            ranges.push(format(values[0]) + "–" + format(values[3]) + " ms");
+          }
+        }
+        assert.deepEqual(await page.locator("#metrics strong").allTextContents(), medians);
+        assert.deepEqual(await page.locator("#metrics small").allTextContents(), ranges);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      }
     }
     assert.deepEqual(errors, []);
     await page.close();

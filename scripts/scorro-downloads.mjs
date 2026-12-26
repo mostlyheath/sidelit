@@ -41,7 +41,9 @@ if (release) {
     files.push(name + "/package.json", name + "/index.html", name + "/main." + (name === "react" ? "jsx" : "js"));
   }
   execFileSync("zip", ["-X", "-q", dir + "/scorro-examples-" + version + ".zip", ...files], { cwd: "examples/scorro" });
-  await copyFile("bench/competitive/results/scorro-" + version + ".json", dir + "/scorro-" + version + ".json");
+  for (const file of ["scorro-" + version + ".json", "scorro-7c40476.json"]) {
+    await copyFile("bench/competitive/results/" + file, resolve(dir, file));
+  }
 }
 const sums = [];
 for (const file of (await readdir(dir)).sort()) {

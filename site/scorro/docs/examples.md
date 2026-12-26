@@ -1,0 +1,21 @@
+Move a highlighted sentence between revisions, then try the same reader in a browser, React component or server script.
+
+## Follow a passage
+
+Insert a paragraph above the highlight. Scorro checks the original quote and its context to find the same passage. Delete the quote to see how the reader handles a missing match.
+
+```widget
+passage
+```
+
+Read about [passage anchors](/anchors/) to handle changes that need review.
+
+## Run an example
+
+Choose a project to see its install command and entry point. The browser examples use Vite. The server example runs without a DOM.
+
+```widget
+examples
+```
+
+[Download all four projects](/downloads/scorro-examples-0.1.0.zip) · [Setup instructions](/quickstart/) · [Checksums](/downloads/SHA256SUMS.txt)

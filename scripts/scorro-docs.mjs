@@ -1,5 +1,6 @@
 // Build public documentation from an explicit list. Keep private trial notes out of the site.
-import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, copyFile, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { widgets } from "../site/scorro/widgets.mjs";
 import MarkdownIt from "markdown-it";
 import { build } from "vite";
 
@@ -7,17 +8,19 @@ const out = "test-results/scorro-site";
 const src = "site/scorro";
 const origin = "https://scorro.mostlyheath.com";
 const repo = "https://github.com/mostlyheath/sidelit";
-await mkdir(out + "/examples", { recursive: true });
-await rename(out + "/index.html", out + "/examples/index.html");
+const manifest = JSON.parse(await readFile(out + "/widgets.json", "utf8"));
+await unlink(out + "/widgets.json");
+const entries = { examples: manifest["main.ts"], benchmarks: manifest["benchmarks.ts"] };
+if (!entries.examples || !entries.benchmarks) throw Error("Missing resource bundles");
 await build({ configFile: "vite.scorro.config.ts", build: {
-  outDir: "../" + out + "/playground", license: { fileName: "third-party.md" },
+  outDir: "../" + out + "/playground/reader", license: { fileName: "third-party.md" },
 } });
-for (const file of ["mark.svg", "coast.svg", "docs.css", "docs.js"]) await copyFile(src + "/" + file, out + "/" + file);
-for (const [name, path] of Object.entries({
-  sans: "@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal",
-  serif: "@fontsource/ibm-plex-serif/files/ibm-plex-serif-latin-500-normal",
-  mono: "@fontsource-variable/inconsolata/files/inconsolata-latin-wght-normal",
-})) await copyFile("packages/engine/node_modules/" + path + ".woff2", out + "/" + name + ".woff2");
+for (const file of ["mark.svg", "docs.css", "docs.js", "site.css"]) await copyFile(src + "/" + file, out + "/" + file);
+for (const name of ["ibm-plex-sans", "national-park"]) {
+  const dir = "node_modules/@fontsource-variable/" + name;
+  await copyFile(dir + "/files/" + name + "-latin-wght-normal.woff2", out + "/" + name + ".woff2");
+  await appendFile(out + "/third-party.md", "\n## " + name + "\n\n" + await readFile(dir + "/LICENSE", "utf8"));
+}
 
 const sections = {
   "Getting started": [
@@ -40,6 +43,11 @@ const sections = {
     ["pdf-api", "PDF API", "M5 3h14v18H5zM9 9l-2 3 2 3m6-6 2 3-2 3"],
     ["troubleshooting", "Troubleshooting", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.1"],
   ],
+  "Resources": [
+    ["examples", "Examples", "M3 4h18v16H3zM3 9h18M8 9v11"],
+    ["benchmarks", "Benchmarks", "M4 3v18h17M9 16v-4m5 4V6m5 10V9"],
+    ["playground", "Playground", "M6 3v18l15-9z"],
+  ],
 };
 const pages = Object.entries(sections).flatMap(([group, entries]) =>
   entries.map(([id, title, path]) => ({ group, id, title, path, url: id === "home" ? "/" : "/" + id + "/" })));
@@ -52,6 +60,11 @@ const escape = md.utils.escapeHtml;
 const index = [];
 md.renderer.rules.fence = (tokens, i) => {
   const { info, content } = tokens[i];
+  if (info === "widget") {
+    const key = content.trim();
+    if (!Object.hasOwn(widgets, key)) throw Error("Unknown widget " + key);
+    return widgets[key];
+  }
   return `<div class="code"><div><span>${escape(info)}</span><button aria-label="Copy code">${icon("M8 8h12v13H8zM4 16V3h11")}<span>Copy</span></button></div>
     <pre tabindex="0"><code>${escape(content.trimEnd())}</code></pre></div>`;
 };
@@ -75,37 +88,42 @@ for (const [i, page] of pages.entries()) {
       if (token.tag === "h2") sections.push(`<a href="#${key}">${escape(heading)}</a>`);
       result = { title, url: url + "#" + key, heading, text: "" };
       index.push(result);
-    } else if (token.content) result.text += token.content + " ";
+    } else if (token.content && token.info !== "widget") result.text += token.content + " ";
   }
   const body = md.renderer.render(tokens, md.options, {});
   const sidebar = pages.map((p, j) =>
     (p.group === pages[j-1]?.group ? "" : `<h2>${p.group}</h2>`) +
     `<a href="${p.url}" ${id === p.id ? 'aria-current="page"' : ""}>${icon(p.path)}${escape(p.title)}</a>`).join("");
-  const pager = (p, label) => p ? `<a href="${p.url}"><small>${label}</small>${escape(p.title)} ${arrow}</a>` : "";
-  const hero = `<div class="hero"><span>Documentation</span><h1>Scorro</h1></div>`;
-  const actions = `<div class="actions"><a href="/quickstart/">Quickstart ${arrow}</a><a href="/playground/">Open playground ${external}</a></div>`;
+  const pager = (p, label) => p ? `<a rel="${label === "Next" ? "next" : "prev"}" href="${p.url}"><small>${label}</small>${escape(p.title)} ${arrow}</a>` : "";
+  const wordmark = `<h1 class="wordmark">Scorro</h1>`;
+  const actions = `<div class="actions"><a href="/quickstart/">Quickstart ${arrow}</a><a href="/playground/">Open playground</a></div>`;
+  const entry = entries[id];
+  const assets = entry ? [
+    ...(entry.css ?? []).map(file => `<link rel="stylesheet" href="/${file}">`),
+    `<script type="module" src="/${entry.file}"></script>`,
+  ].join("") : "";
   const html = `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)} · Scorro documentation</title>
 <meta name="description" content="${escape(source.split("\n")[0].replaceAll("`",""))}">
 <link rel="canonical" href="${origin + url}"><link rel="icon" href="/mark.svg">
-<link rel="stylesheet" href="/docs.css"><script defer src="/docs.js"></script></head>
+<link rel="stylesheet" href="/docs.css"><script defer src="/docs.js"></script>
+${assets}${group === "Resources" ? '<link rel="stylesheet" href="/site.css">' : ""}</head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
 <header><div>
 <button id="menu" aria-label="Menu" aria-expanded="false" aria-controls="sidebar">${icon("M3 6h18M3 12h18M3 18h18")}</button>
-<a class="brand" href="/"><img src="/mark.svg" alt="" width="32" height="32">Scorro <small>v0.1.0</small></a>
+<a class="brand" href="/">Scorro <small>v0.1.0</small></a>
 <button id="search" aria-label="Search docs">${search}<span>Search docs</span><kbd>/</kbd></button>
-<a class="desktop" href="/playground/">Playground ${external}</a>
+<a class="desktop" href="/playground/">Playground</a>
 <a href="${repo}/tree/main/packages/engine" aria-label="GitHub">${icon("M8 21v-3c-4 1-4-2-6-2m14 5v-4q0-1-1-2c4-.5 6-2.5 6-6a6 6 0 0 0-2-4V2l-4 2a12 12 0 0 0-6 0L5 2v3a6 6 0 0 0-2 4q0 5 6 6-1 1-1 3")}</a>
 <button id="theme" aria-label="Dark mode" aria-pressed="false">${icon("M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z")}</button>
 </div></header>
 <div class="layout">
-<nav id="sidebar" aria-label="Documentation">${sidebar}
-<h2>Resources</h2><a href="/examples/">Examples ${external}</a><a href="/examples/#bench">Benchmarks ${external}</a><a href="/playground/">Playground ${external}</a></nav>
+<nav id="sidebar" aria-label="Documentation">${sidebar}</nav>
 <main id="content">
-${id === "home" ? hero + body.replace("</p>", "</p>" + actions) : `<div class="group">${group}</div><h1>${escape(title)}</h1>${body}`}
+${id === "home" ? wordmark + body.replace("</p>", "</p>" + actions) : `<div class="group">${group}</div><h1>${escape(title)}</h1>${body}`}
 <nav class="pager" aria-label="More documentation">${pager(pages[i-1],"Previous")}${pager(pages[i+1],"Next")}</nav>
 <footer><a href="${repo}">Sidelit</a> · <a href="${repo}/blob/main/packages/engine/LICENSE">MIT license</a> · <a href="/third-party.md">Notices</a></footer>
 </main>
@@ -118,7 +136,7 @@ ${id === "home" ? hero + body.replace("</p>", "</p>" + actions) : `<div class="g
 }
 await writeFile(out + "/search.json", JSON.stringify(index));
 await writeFile(out + "/404.html", '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Page not found · Scorro</title><link rel="stylesheet" href="/docs.css"><main style="margin:auto;padding:10vw"><h1>Page not found</h1><a href="/">Return to Scorro documentation →</a></main></html>');
-const urls = [...pages.map(p => p.url), "/examples/", "/playground/"];
+const urls = pages.map(p => p.url);
 await writeFile(out + "/sitemap.xml", '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
   urls.map(url => "<url><loc>" + origin + url + "</loc></url>").join("") + "</urlset>");
 await writeFile(out + "/robots.txt", "Sitemap: " + origin + "/sitemap.xml\n");

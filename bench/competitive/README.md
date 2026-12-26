@@ -115,9 +115,23 @@ Open the resulting `trace/*.json.gz` files in Chromium DevTools Performance. Eac
 
 Use the untraced pair command for headline numbers. Keep the [original samples](results/browser-find) separate from [the desktop layout trials](results/native-layout).
 
+## Scorro main at 7c40476
+
+[Raw samples](results/scorro-7c40476.json) · [Interactive comparison](https://scorro.mostlyheath.com/benchmarks/)
+
+On December 26, 2026 we ran the paired renderer commands below with the engine and harness from [7c40476](https://github.com/mostlyheath/sidelit/tree/7c40476969a47265f0ad5055fb3f81d4cefd089f). The Chromium version, Linux kernel, CPU model, core count and three fixture hashes match the 0.1.0 run. Each cell gives **Scorro / markdown-it** first-open medians in milliseconds across four fresh browsers per renderer.
+
+| Report | First visible paragraph | Complete DOM | Browser Find |
+| --- | ---: | ---: | ---: |
+| 171,569 bytes | 19 / 148 | 231 / 165 | 33 / 37 |
+| 900,799 bytes | 29 / 446 | 596 / 453 | 53 / 75 |
+| 2,747,713 bytes | 32 / 1,324 | 1,645 / 1,337 | 173 / 196 |
+
+On the large report Scorro’s first-open Browser Find ranged from 148 to 180 ms. The complete DOM took 1,620 to 1,846 ms. The [desktop layout traces](../../docs/performance.md#progressive-desktop-layout-and-native-find) explain why doing layout earlier can reduce search time. The two Scorro builds ran on different days, so compare each with its own markdown-it measurements.
+
 ## Scorro 0.1.0
 
-[Raw samples](results/scorro-0.1.0.json) · [Interactive comparison](https://scorro.mostlyheath.com/examples/#bench)
+[Raw samples](results/scorro-0.1.0.json) · [Interactive comparison](https://scorro.mostlyheath.com/benchmarks/)
 
 Measured on Linux in Chromium 159.0.8154.6 with eight logical CPUs (AMD EPYC-Milan). Figures below are medians in milliseconds for the first open in four fresh browsers per renderer and size. Each cell gives **Scorro / markdown-it**. The raw file also includes two reopens per process, the range of timings, content counts, machine details and fixture hashes.
 

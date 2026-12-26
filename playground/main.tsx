@@ -3,7 +3,9 @@ import { createRoot } from "react-dom/client";
 import { SCORRO_LIMIT } from "@sidelit/scorro";
 import { prepareParser } from "@sidelit/scorro/loader";
 import PdfTrial, { usePdfPreparation } from "../src/PdfTrial";
-import { Reader } from "../src/scorro/Reader";
+import { ConfiguredReader } from "../src/scorro/Reader";
+import { useReadingPreferences, type ReadingPreferences } from "../src/scorro/Appearance";
+import { windowStore } from "../src/storage";
 import { Icon } from "../src/scorro/Icon";
 import waves from "../samples/Aliasing.md?raw";
 import plot from "../samples/assets/aliasing.svg?raw";
@@ -25,7 +27,44 @@ function follow(href: string) {
   else window.alert("Choose the file directly to read it. Only web links can open here.");
 }
 
+// Embedded readers follow the docs palette until the reader chooses a style.
+// Never write preferences or replace the document in response to a site theme change.
+function usePlaygroundPreferences(): ReadingPreferences {
+  const [prefs, apply, ...rest] = useReadingPreferences();
+  const frame = window.frameElement;
+  const [followSite, setFollowSite] = useState(() => {
+    if (!frame?.hasAttribute("data-theme")) return false;
+    try { return !windowStore.getItem("scorroAppearance"); } catch { return true; }
+  });
+  const [dark, setDark] = useState(() => frame?.getAttribute("data-theme") === "deep");
+  useEffect(() => {
+    if (!followSite || !frame) return;
+    const root = document.documentElement;
+    const palette = ["page", "copy", "muted", "accent", "line", "light"];
+    const sync = () => {
+      setDark(frame.getAttribute("data-theme") === "deep");
+      const style = getComputedStyle(frame);
+      for (const key of palette) root.style.setProperty("--docs-" + key, style.getPropertyValue("--" + key));
+      root.classList.add("pg-embedded");
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(frame, { attributes: true, attributeFilter: ["data-theme"] });
+    sync();
+    return () => {
+      observer.disconnect();
+      root.classList.remove("pg-embedded");
+      for (const key of palette) root.style.removeProperty("--docs-" + key);
+    };
+  }, [followSite, frame]);
+  if (!followSite) return [prefs, apply, ...rest];
+  return [{ ...prefs, serif: false, theme: dark ? "deep" : "paper" }, next => {
+    setFollowSite(false);
+    apply(next);
+  }, ...rest];
+}
+
 function Playground() {
+  const preferences = usePlaygroundPreferences();
   const [doc, setDoc] = useState(() => samples.find(s => s.id === new URLSearchParams(location.search).get("sample")) ?? samples[0]);
   const [message, setMessage] = useState("");
   const [pdf, setPdf] = useState<File>();
@@ -96,7 +135,7 @@ function Playground() {
         if (e.target.files?.length) void open(e.target.files);
         e.target.value = "";
       }} />
-    <Reader occupied={occupied} input={{ id: doc.id, revision: "1", text: doc.text }} title={doc.title} onLink={follow}
+    <ConfiguredReader preferences={preferences} occupied={occupied} input={{ id: doc.id, revision: "1", text: doc.text }} title={doc.title} onLink={follow}
       bundledFigure={doc === samples[0] ? figure : undefined}
       tools={<>
         <button className="pg-brand" aria-label="About Scorro and sample documents" aria-haspopup="dialog"

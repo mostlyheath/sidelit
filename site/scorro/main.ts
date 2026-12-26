@@ -1,15 +1,14 @@
+import { choose } from "./choose";
 import "@sidelit/scorro/page.css";
-import "./site.css";
 import { createAnchor, findMatches, resolveAnchor, type ScorroAnchor } from "@sidelit/scorro";
 import { createReader, matchRange } from "@sidelit/scorro/reader";
-import samples from "../../bench/competitive/results/scorro-0.1.0.json";
 import vanilla from "../../examples/scorro/vanilla/main.js?raw";
 import react from "../../examples/scorro/react/main.jsx?raw";
 import node from "../../examples/scorro/node/main.mjs?raw";
 import pdf from "../../examples/scorro/pdf/main.js?raw";
 
 const el = (id: string) => document.getElementById(id)!;
-const demo = createReader(el("paper"), { fontSize: 17, lineHeight: 1.55, label: "Live passage example" });
+const demo = createReader(el("paper"), { font: "sans", fontSize: 17, lineHeight: 1.55, label: "Live passage example" });
 const quote = "We caught the same wave twice.";
 const before = "The receiver woke every eighth of a second. Four numbers kept coming back.";
 const insertion = "I checked the clock. It was still keeping perfect time.";
@@ -47,17 +46,6 @@ function show(version: number) {
 actions.forEach((b, i) => b.onclick = () => show([2, 3, 1][i]));
 show(1);
 
-function choose(id: string, attr: string, update: (key: string) => void) {
-  const buttons = el(id).querySelectorAll("button");
-  for (const button of buttons) {
-    const select = () => {
-      buttons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
-      update(button.dataset[attr]!);
-    };
-    button.onclick = select;
-    if (button.getAttribute("aria-pressed") === "true") select();
-  }
-}
 choose("examples", "example", name => {
   const isPdf = name === "pdf";
   el("snippet").textContent = ({ vanilla, react, node, pdf })[name as "vanilla" | "react" | "node" | "pdf"].trim();
@@ -67,7 +55,9 @@ choose("examples", "example", name => {
     name === "node" ? "Run as an ES module in Node. The saved passage moves to the next paragraph." :
     name === "react" ? "Use an empty <main> in a React project. The reader stays mounted when the revision changes." :
     'Start with an empty <main style="height:100dvh"></main>. Use a new revision whenever the text changes.';
-  (el("api") as HTMLAnchorElement).href = isPdf ? "/pdf/" : "/api/";
+  const api = el("api") as HTMLAnchorElement;
+  api.href = isPdf ? "/pdf-api/" : "/api/";
+  api.textContent = isPdf ? "PDF API" : "Markdown API";
   el("copy").textContent = "Copy";
 });
 el("copy").onclick = async () => {
@@ -82,31 +72,3 @@ el("copy").onclick = async () => {
     el("copy").textContent = "Selected";
   }
 };
-
-choose("sizes", "size", chapters => {
-  const rows = samples.samples.filter(s => s.chapters === Number(chapters) && s.open === 1);
-  const chart = el("metrics");
-  chart.replaceChildren();
-  for (const [metric, label] of [["first", "First paragraph"], ["complete", "Complete DOM"], ["find", "Browser Find"]] as const) {
-    const panel = document.createElement("div");
-    const title = document.createElement("h3");
-    title.textContent = label;
-    panel.append(title);
-    const names = ["Scorro", "markdown-it"];
-    const times = names.map(name => {
-      const values = rows.filter(s => s.name === name.toLowerCase()).map(s => s[metric]).sort((a,b) => a-b);
-      return Math.round((values[1] + values[2]) / 2);
-    });
-    times.forEach((ms, i) => {
-      const row = document.createElement("div");
-      const value = document.createElement("strong");
-      value.textContent = ms.toLocaleString("en-US") + " ms";
-      row.append(names[i], value);
-      const line = document.createElement("div");
-      line.className = "line";
-      line.style.width = 100 * ms / Math.max(...times) + "%";
-      panel.append(row, line);
-    });
-    chart.append(panel);
-  }
-});

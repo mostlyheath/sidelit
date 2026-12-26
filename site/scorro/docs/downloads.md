@@ -20,7 +20,7 @@ pnpm add https://scorro.mostlyheath.com/downloads/sidelit-scorro-pdf-0.1.0.tgz
 
 [Download the examples ZIP](/downloads/scorro-examples-0.1.0.zip) for Vanilla JS, React, Node and PDF. Follow the [quickstart](/quickstart/) to run them. The example manifests use the new download host. If you have an older copy, reinstall from the URLs above and update your lockfile.
 
-[Compare browser timings](/examples/#bench) or [download the raw samples](/downloads/scorro-0.1.0.json). The benchmark measures first text, complete DOM and browser Find on generated reports with modules already loaded. Repeat the test with representative documents before choosing an engine.
+[Compare browser timings](/benchmarks/) or download the raw samples for [main at 7c40476](/downloads/scorro-7c40476.json) and [release 0.1.0](/downloads/scorro-0.1.0.json). The benchmark measures first text, complete DOM and browser Find on generated reports with modules already loaded. Repeat the test with representative documents before choosing an engine.
 
 ## Check your download
 
@@ -34,4 +34,4 @@ On macOS, run `shasum -a 256` followed by the filename and compare the output wi
 
 ## Redistribution
 
-Keep the MIT license and applicable third-party notices from each package. For Markdown these include IBM Plex, Inconsolata, KaTeX, Pele and the bundled parser worker. For PDF keep the PDF.js Apache 2.0 license and worker notices. Review the [build notices](/third-party.md) and the [playground dependencies](/playground/third-party.md).
+Keep the MIT license and applicable third-party notices from each package. For Markdown these include IBM Plex, Inconsolata, KaTeX, Pele and the bundled parser worker. For PDF keep the PDF.js Apache 2.0 license and worker notices. Review the [build notices](/third-party.md) and the [playground dependencies](/playground/reader/third-party.md).

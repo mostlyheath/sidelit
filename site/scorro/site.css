@@ -1,82 +1,55 @@
-:root {
-  --ink:#242720;
-  --teal:#125951;
-  --line:#d9dace;
-  --muted:#585f55;
-  --paper:#faf9f3;
-  font: 17px/1.55 "IBM Plex Sans Variable", sans-serif;
-  background: var(--paper);
-  color:var(--ink);
+/* Interactive resources use the same palette and typography as the guides. */
+.buttons, .bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.bar { justify-content:space-between; padding:12px 18px; color:var(--muted); font-size:14px; border-bottom:1px solid var(--line) }
+.buttons button, #copy, #expand {
+  padding:8px 13px; font:500 15px/1.4 var(--sans); color:var(--ink);
+  background:var(--page); border:1px solid var(--line); border-radius:6px;
 }
-* { box-sizing:border-box }
-body { width:min(1140px,90%); margin:auto }
-a { color:var(--teal); text-underline-offset:5px; text-decoration-thickness:1px }
-nav, header, footer, .links, .brand, .bar, .buttons { display:flex; align-items:center; gap:1.45rem; flex-wrap:wrap }
-header, .bar { justify-content:space-between }
-header, footer { padding:24px 0; font-size:.92rem }
-footer a:first-child { margin-right:auto }
-header a { color:inherit; text-decoration:none }
-a:hover { text-decoration:underline }
-.brand { font:600 29px/1 "IBM Plex Serif",serif; letter-spacing:-.055em; gap:10px }
-section, footer { border-top:1px solid var(--line) }
-section { padding:clamp(50px,7vw,100px) 0 }
-#intro { display:grid; grid-template-columns: 1fr 1.02fr; align-items:center; gap:5%; padding-block:clamp(55px,9vw,130px) }
-h1,h2 { font-family:"IBM Plex Serif",serif; font-weight:500; line-height:1.08; letter-spacing:-.055em; margin:20px 0 24px }
-h1 { font-size:clamp(42px, 4.92vw, 66px) }
-h1 em { font-weight:400; color:var(--teal) }
-h2 { font-size:clamp(34px,4vw,50px) }
-.kicker, .bar, #outcome, code, pre { font-family:"Inconsolata Variable", monospace }
-.kicker { text-transform:uppercase; letter-spacing:.1em; color:var(--teal); font-size:.86rem; font-weight:600 }
-section > p { max-width:70ch; color:var(--muted) }
-.lead { font:400 clamp(18px,1.5vw,21px)/1.55 "IBM Plex Sans Variable",sans-serif; max-width:40ch; color:#494e46 }
-.links { margin-top:30px; font-size:16px; font-weight:500 }
-.primary { padding:12px 19px; background:var(--teal); border-radius:7px; color:white; text-decoration:none }
-.primary span { padding-left:.65em }
-.primary:hover { background:#073e3b; text-decoration:none }
-.demo { background:#fffefb; border:1px solid #d6d6c9; border-radius:11px; box-shadow:0 3px #f1f0e5,0 4px #d6d6c9,0 18px 44px #263f3210; min-width:0; overflow:hidden }
-.bar { padding:13px 23px; font-size:15px; color:var(--muted); border-bottom:1px solid var(--line) }
-#paper { min-height:265px }
-#paper .sc-embed { background:transparent; height:auto }
-#paper .scorro-page { padding:30px 0 6px }
-#paper h1 { font-size:1.64em; font-weight:500; margin:0 0 14px }
-#paper p { margin:0 0 14px }
-mark { color:inherit; background:#ffde87; box-shadow:0 0 0 2px #ffde87; border-radius:1px }
-#outcome { background:#eff4ed; color:var(--teal); font-size:15px; margin:0; padding:11px 22px; line-height:1.4 }
-.buttons { gap:8px; margin:32px 0 18px }
-.demo .buttons { margin:0; padding:18px 22px }
-button { font:500 15px/1.35 "IBM Plex Sans Variable",sans-serif; cursor:pointer; background:none; border:1px solid #cacfc4; border-radius:6px; padding:10px 14px; color:inherit }
-button[aria-pressed=true],button:hover:enabled,.demo button:first-child:enabled { background:var(--teal); border-color:var(--teal); color:white }
-button:disabled { cursor:default; opacity:.52 }
-.demo button { font-size:14px; padding:9px 12px }
-.demo button:last-child { margin-left:auto; border-color:transparent }
-:focus-visible { outline:3px solid #c36725; outline-offset:3px }
-.terminal { color:#fffaf0; background:#202923; border-radius:10px; font-size:16px }
-.terminal .bar { border-color:#505952; color:#bee5d5; flex-wrap:nowrap; font-size:16px }
-#install-line { overflow-wrap:anywhere }
-#copy { padding:6px 14px; border-color:#6c8b7d }
-pre { padding:22px; margin:0; line-height:1.45; max-height:24em; overflow:auto; tab-size:2 }
-#metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:6%; margin:32px 0 }
-#metrics h3 { font:500 23px/1.3 "IBM Plex Serif", serif; letter-spacing:-.025em }
-#metrics strong { float:right; font-weight:500; font-variant-numeric:tabular-nums }
-#metrics .line { height:8px; background:var(--teal); margin:7px 0 18px; border-radius:2px }
-#metrics .line:last-child { background:#c17544 }
-.fine, #hint { font-size:16px }
-@media(max-width:980px) {
-  #intro { grid-template-columns:1fr; gap:42px }
-  body { max-width:700px }
-  #metrics { grid-template-columns:1fr; gap:0 }
-  .lead { max-width:52ch }
+.buttons button[aria-pressed=true], .demo .buttons button:first-child:enabled {
+  background:var(--accent); color:var(--page); border-color:transparent;
 }
-@media(max-width:580px) {
-  header,footer,nav,.links { gap:15px; font-size:14px }
-  .brand { font-size:24px; gap:6px }
-  .brand img { width:28px; height:28px }
-  .demo .buttons, .bar, #outcome { padding:14px }
+.buttons button:hover:enabled, #expand:hover { border-color:var(--accent) }
+.buttons button:disabled { opacity:.5; cursor:default }
+.demo, #metrics, .reader-frame { border-radius:10px; border:1px solid var(--line); overflow:hidden }
+.demo .buttons { padding:16px 18px }
+#paper .sc-embed {
+  background:var(--page); color:var(--copy); height:auto;
+  --sc-prose:var(--sans); --sc-ink:var(--ink); --sc-paper:var(--page);
+}
+#paper .scorro-page { padding:24px 0 12px; font-family:var(--sans) }
+#paper h1 { font-size:26px; font-weight:600; margin:0 0 14px }
+#paper mark { background:#ffde87; color:#182e2b; border-radius:2px }
+#outcome { background:var(--wash); color:var(--accent); padding:12px 18px; font-size:15px }
+.terminal { color:#e0f2e8; background:#142e2b; border-radius:9px; font-size:16px }
+.terminal .bar { color:#bed8d0; border-color:#ffffff24; flex-wrap:nowrap }
+#install-line, #copy { background:transparent; color:inherit; border-color:#ffffff50; font-size:15px }
+#install-line { border:none; padding:0; min-width:0 }
+#copy:hover { color:white }
+.terminal pre { max-height:24em }
+#hint { margin-bottom:8px }
+.benchmark-options { display:grid; gap:12px }
+.benchmark-options span { width:110px; font-size:15px; font-weight:500 }
+#metrics { padding:0 20px 20px }
+#metrics .run { padding-block:14px; color:var(--muted); border-bottom:1px solid var(--line); font-size:15px }
+#metrics .timing { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; font-variant-numeric:tabular-nums }
+#metrics small { margin-left:auto; font-size:14px; color:var(--muted) }
+#metrics strong { min-width:72px; text-align:right }
+#metrics h3 { margin:20px 0 12px }
+#metrics .line { height:8px; background:var(--accent); margin:4px 0 10px; border-radius:2px }
+#metrics .line:last-child { background:#c87b42; margin-bottom:0 }
+#metrics>div+div { border-top:1px solid var(--line); margin-top:22px }
+.reader-frame { background:var(--page); display:flex; flex-direction:column; height:clamp(480px,65dvh,850px) }
+#playground { flex:1; border:0; width:100%; min-height:0 }
+#expand { align-self:end; margin:6px; font-size:14px; padding:5px 12px }
+#expand[hidden] { display:none }
+@media(max-width:540px) {
+  .benchmark-options span { width:100% }
+  #metrics { padding:0 12px 12px }
+  #metrics .timing { column-gap:6px; font-size:15px }
+  #metrics small { font-size:13px }
+  #metrics strong { min-width:auto }
   .buttons { gap:6px }
-  .buttons button { font-size:14px; padding:9px }
-  .demo button:last-child { margin-left:0 }
-  #intro { padding-block:45px }
-  .terminal .bar { align-items:start; gap:10px }
-  .terminal, .terminal .bar { font-size:14px }
-  pre { padding:14px }
+  .buttons button, #copy { font-size:14px; padding:8px 10px }
+  .demo .buttons,.bar { padding:12px }
+  .reader-frame { margin-inline:-18px; border-radius:0; border-inline:0 }
 }

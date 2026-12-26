@@ -1,16 +1,32 @@
 const $ = selector => document.querySelector(selector);
 const theme = $("#theme");
+const playground = $("#playground");
 function setTheme(dark) {
   document.documentElement.classList.toggle("dark", dark);
   theme.setAttribute("aria-pressed", String(dark));
+  if (playground) playground.dataset.theme = dark ? "deep" : "paper";
 }
-try { setTheme((localStorage.scorroTheme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark"); } catch {}
+let dark = matchMedia("(prefers-color-scheme: dark)").matches;
+try { if (localStorage.scorroTheme) dark = localStorage.scorroTheme === "dark"; } catch {}
+setTheme(dark);
 theme.onclick = () => {
   setTheme(theme.getAttribute("aria-pressed") !== "true");
   try { localStorage.scorroTheme = document.documentElement.classList.contains("dark") ? "dark" : "light"; } catch {}
 };
 const menu = $("#menu");
-menu.onclick = () => menu.setAttribute("aria-expanded", String($("#sidebar").classList.toggle("open")));
+const sidebar = $("#sidebar");
+function revealActivePage() {
+  const current = sidebar.querySelector('[aria-current="page"]');
+  if (current.offsetTop + current.offsetHeight > sidebar.clientHeight) {
+    sidebar.scrollTop = current.offsetTop - sidebar.clientHeight / 2;
+  }
+}
+revealActivePage();
+menu.onclick = () => {
+  const open = sidebar.classList.toggle("open");
+  menu.setAttribute("aria-expanded", String(open));
+  if (open) revealActivePage();
+};
 const dialog = $("dialog");
 const input = $("input");
 const results = $("#results");
@@ -88,3 +104,26 @@ function track() {
 }
 window.addEventListener("scroll", track, { passive: true });
 track();
+
+// Keep links to the original combined examples page working.
+if (location.pathname === "/examples/") {
+  const followLegacyLink = () => {
+    if (location.hash === "#bench") location.replace("/benchmarks/");
+    if (location.hash === "#install") location.replace("#run-an-example");
+  };
+  followLegacyLink();
+  window.addEventListener("hashchange", followLegacyLink);
+}
+if (playground) {
+  const experts = new URLSearchParams(location.search).get("sample") === "experts";
+  playground.src = "/playground/reader/" + (experts ? "?sample=experts" : "");
+  if (document.fullscreenEnabled) {
+    const expand = $("#expand");
+    expand.hidden = false;
+    expand.onclick = () => document.fullscreenElement
+      ? document.exitFullscreen() : playground.parentElement.requestFullscreen();
+    document.addEventListener("fullscreenchange", () => {
+      expand.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
+    });
+  }
+}

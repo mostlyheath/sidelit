@@ -1,0 +1,30 @@
+Compare Scorro and markdown-it on three Markdown reports. The December 26 snapshot of `main` includes faster browser search. The downloadable 0.1.0 release still uses the earlier renderer.
+
+## Browser timings
+
+Choose a build and report size. **Bold numbers** show the median of four first opens. The range shows the fastest and slowest observations. Shorter bars are faster within each pair.
+
+```widget
+timings
+```
+
+## What changed
+
+On the 2.75 MB report, Scorro’s median Browser Find time fell from **1,250 ms** in 0.1.0 to **173 ms** on [`7c40476`](https://github.com/mostlyheath/sidelit/commit/7c40476969a47265f0ad5055fb3f81d4cefd089f). The first paragraph appeared in 32 ms on that build, but the complete DOM took 1,645 ms, up from 713 ms.
+
+The earlier renderer deferred layout for much of the report. When you searched, Chromium had to calculate styles and lay out text before it could reveal the match. Scorro now does more of that work as the report opens on desktop. The [Chromium traces](https://github.com/mostlyheath/sidelit/blob/7c40476969a47265f0ad5055fb3f81d4cefd089f/docs/performance.md#progressive-desktop-layout-and-native-find) show where the time went.
+
+## What the clocks measure
+
+- **First paragraph** ends when the opening paragraph is visible. Scorro can show a preview while a worker parses the document.
+- **Complete DOM** ends one frame after the last content is added. Offscreen layout and painting can continue.
+- **Browser Find** starts after a scripted scroll and return to the top. Chromium’s `window.find` searches for a reference near the end. The timer includes centering the selection and waiting two frames to verify it’s visible. Scorro’s [indexed search](/navigation/#find-and-reveal) uses a separate API.
+
+## Reproduce the comparison
+
+Each run alternated Scorro and markdown-it 14.3.4 in fresh Chromium 159 processes on Linux with eight logical CPUs and a 1280 × 860 viewport. Modules and input were already loaded. The raw files include two additional opens per process, excluded from the chart.
+
+The reports have matching SHA-256 hashes across runs. Their regular sections and repeated formulas favor Scorro. The builds ran on separate days, so machine load can affect the comparison. Test with your own documents before drawing conclusions.
+
+- **December 26, 2026** · [Main samples](/downloads/scorro-7c40476.json) · [Run the paired benchmark](https://github.com/mostlyheath/sidelit/tree/7c40476969a47265f0ad5055fb3f81d4cefd089f/bench/competitive#reproduce)
+- **December 21, 2026** · [0.1.0 samples](/downloads/scorro-0.1.0.json) · [Reproduce the release run](https://github.com/mostlyheath/sidelit/tree/7c40476969a47265f0ad5055fb3f81d4cefd089f/bench/competitive#scorro-010)

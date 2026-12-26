@@ -44,3 +44,15 @@
   .sc-top:has(.pg-brand) { gap: 0; padding-inline: 3px; }
   .sc-top:has(.pg-brand) button { min-width: min(38px, 9.7cqw); padding-inline: 2px; }
 }
+
+.pg-embedded .scorro-reader[data-paper] {
+  --sc-paper: var(--docs-page);
+  --sc-panel: var(--docs-page);
+  --sc-ink: var(--docs-copy);
+  --sc-mute: var(--docs-muted);
+  --sc-link: var(--docs-accent);
+  --sc-line: var(--docs-line);
+  --sc-soft: var(--docs-light);
+  --sc-code: var(--sc-sans);
+}
+.pg-embedded .sc-top :is(.pg-brand, .sc-aa) { font-family: var(--sc-sans); }

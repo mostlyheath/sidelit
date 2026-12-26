@@ -57,7 +57,9 @@ pnpm exec node scripts/scorro-site-smoke.mjs
 
 ## Deploy the documentation to Cloudflare
 
-[Scorro documentation](https://scorro.mostlyheath.com/) is a static Cloudflare Worker. Edit the Markdown pages in `site/scorro/docs/` and their navigation in `scripts/scorro-docs.mjs`. The build also serves the [interactive examples](https://scorro.mostlyheath.com/examples/), [playground](https://scorro.mostlyheath.com/playground/) and [downloads](https://scorro.mostlyheath.com/downloads/).
+[Scorro documentation](https://scorro.mostlyheath.com/) is a static Cloudflare Worker. Edit the Markdown pages in `site/scorro/docs/` and their navigation in `scripts/scorro-docs.mjs`. The [examples](https://scorro.mostlyheath.com/examples/), [benchmarks](https://scorro.mostlyheath.com/benchmarks/) and [playground](https://scorro.mostlyheath.com/playground/) use the same page template. Their Markdown embeds the named controls from `site/scorro/widgets.mjs` with a `widget` code fence.
+
+For a new benchmark snapshot, run the [paired comparison](../bench/competitive/README.md#reproduce) and save the complete `pair.json` in `bench/competitive/results/` with the measured commit in its filename. Keep the release samples intact. Update the chart, build selector, download list, docs and smoke test together. The smoke test checks the chart against both downloadable datasets.
 
 Use the release build for deployment. The ordinary build tests the current checkout, which may have unreleased code under the same package version. The release build restores both original 0.1.0 tarballs from the pinned Git commit in `scripts/scorro-downloads.mjs` and verifies their checksums. Keep the archived `archive/scorro-pages` branch reachable. In a shallow checkout, fetch that branch first. The examples ZIP is built from the current manifests so it uses the new domain.
 
