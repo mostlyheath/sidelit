@@ -41,7 +41,7 @@
   },
   "version": "0.1.0",
   "description": "Browser PDF rendering with bounded canvases, selectable text and worker preparation, powered by PDF.js.",
-  "homepage": "https://mostlyheath.github.io/sidelit/scorro/",
+  "homepage": "https://scorro.mostlyheath.com/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mostlyheath/sidelit.git",

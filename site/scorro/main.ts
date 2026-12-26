@@ -61,13 +61,13 @@ function choose(id: string, attr: string, update: (key: string) => void) {
 choose("examples", "example", name => {
   const isPdf = name === "pdf";
   el("snippet").textContent = ({ vanilla, react, node, pdf })[name as "vanilla" | "react" | "node" | "pdf"].trim();
-  el("install-line").textContent = "pnpm add https://mostlyheath.github.io/sidelit/scorro/downloads/sidelit-scorro" +
+  el("install-line").textContent = "pnpm add https://scorro.mostlyheath.com/downloads/sidelit-scorro" +
     (isPdf ? "-pdf" : "") + "-0.1.0.tgz";
   el("hint").textContent = isPdf ? "Use a file input and an empty <main>. You own the controls. Scorro PDF supplies the canvas and selectable text through PDF.js." :
     name === "node" ? "Run as an ES module in Node. The saved passage moves to the next paragraph." :
     name === "react" ? "Use an empty <main> in a React project. The reader stays mounted when the revision changes." :
     'Start with an empty <main style="height:100dvh"></main>. Use a new revision whenever the text changes.';
-  (el("api") as HTMLAnchorElement).href = "https://github.com/mostlyheath/sidelit/tree/main/packages/" + (isPdf ? "pdf" : "engine");
+  (el("api") as HTMLAnchorElement).href = isPdf ? "/pdf/" : "/api/";
   el("copy").textContent = "Copy";
 });
 el("copy").onclick = async () => {

@@ -1,0 +1,24 @@
+Scorro is a reading engine for Markdown and PDF. Embed a reader in your app, show the first paragraphs while a long document loads, and find a highlighted passage again after an edit.
+
+## Choose a starting point
+
+- **[Read Markdown in the browser](/quickstart/)** — Mount a reader with a few lines of JavaScript. Try headings, math and a local link.
+- **[Keep a highlight across edits](/anchors/)** — Save a selection, reopen a revision and check whether the quote moved.
+- **[Display a PDF](/pdf/)** — Give someone a local file picker and a page with selectable text.
+- **[Parse on the server](/node/)** — Extract an outline or locate a passage without a browser.
+
+## How Scorro works
+
+For Markdown, you supply the source text, a document ID and a revision. Scorro parses the text in a worker and draws blocks as they become available. Once the document is ready you can search it, follow a heading or capture a selection.
+
+A note can survive a layout change because Scorro records the selected words and where they came from in the source. [Try inserting a paragraph](/examples/) above a highlight. Then remove the quote and watch what happens to the note.
+
+The PDF package uses PDF.js to draw pages from an authorized file. You can use either package independently. Passage anchors work with Markdown.
+
+## What your app owns
+
+Your app picks files, decides which links to follow and stores reading positions and notes. Scorro runs locally. It needs no account or document service. The [playground](/playground/) lets you try the reader with a sample or your own file. Save any work you need elsewhere before leaving the playground.
+
+## Versions and license
+
+These docs cover the experimental [0.1.0 downloads](/downloads/). Both TypeScript packages are MIT licensed and ship as ES modules. The [source repository](https://github.com/mostlyheath/sidelit) also contains Sidelit, the desktop app that uses Scorro, and may include newer features.

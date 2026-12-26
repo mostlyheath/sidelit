@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Embed a fast Markdown reader, find passages across revisions and render original PDFs. MIT-licensed JavaScript engines from Sidelit.">
   <meta name="referrer" content="no-referrer">
-  <title>Scorro · A reading engine for changing documents</title>
+  <title>Scorro · Examples and benchmarks</title>
   <link rel="icon" type="image/svg+xml" href="./mark.svg">
 </head>
 <body>
 <header>
-  <a href="./" class="brand"><img src="./mark.svg" alt="" width="34" height="34">Scorro</a>
-  <nav><a href="#bench">Benchmarks</a><a href="#install">Install</a><a href="https://github.com/mostlyheath/sidelit/tree/main/packages/engine">GitHub ↗</a></nav>
+  <a href="/" class="brand"><img src="./mark.svg" alt="" width="34" height="34">Scorro</a>
+  <nav><a href="/">Documentation</a><a href="#bench">Benchmarks</a><a href="#install">Install</a><a href="https://github.com/mostlyheath/sidelit/tree/main/packages/engine">GitHub ↗</a></nav>
 </header>
 <main>
   <section id="intro">
@@ -19,7 +19,7 @@
       <div class="kicker">Open source &nbsp; / &nbsp; v0.1.0</div>
       <h1>The text changes.<br><em>Keep your place.</em></h1>
       <p class="lead">Scorro is a Markdown reading engine that shows the first paragraphs while the rest loads. It can find the sentence you highlighted, even after the author moves it.</p>
-      <div class="links"><a class="primary" href="../">Open playground <span>↗</span></a><a href="#install">Get the engine ↓</a></div>
+      <div class="links"><a class="primary" href="/playground/">Open playground <span>↗</span></a><a href="#install">Get the engine ↓</a></div>
     </div>
     <div class="demo">
       <div class="bar"><span>field-notes.md</span><span id="revision">Revision 1</span></div>
@@ -43,7 +43,7 @@
       <pre tabindex="0"><code id="snippet"></code></pre>
     </div>
     <p id="hint"></p>
-    <div class="links"><a href="./downloads/scorro-examples-0.1.0.zip">Download examples ↓</a><a id="api" href="https://github.com/mostlyheath/sidelit/tree/main/packages/engine">API guide ↗</a><a href="./downloads/SHA256SUMS.txt">Checksums</a></div>
+    <div class="links"><a href="/downloads/scorro-examples-0.1.0.zip">Download examples ↓</a><a id="api" href="https://github.com/mostlyheath/sidelit/tree/main/packages/engine">API guide ↗</a><a href="/downloads/SHA256SUMS.txt">Checksums</a></div>
   </section>
   <section id="bench">
     <div class="kicker">02 &nbsp; / &nbsp; Performance</div>
@@ -56,10 +56,10 @@
     </div>
     <div id="metrics" aria-live="polite"></div>
     <p class="fine">Median of four first opens per renderer, with modules loaded, on Linux in Chromium 159. Each pair of bars has its own scale. Shorter is faster. Repeated formulas and regular sections favor Scorro. Browser Find took longer on the two larger reports. These timings exclude app launch and network loading.</p>
-    <div class="links"><a href="https://github.com/mostlyheath/sidelit/tree/main/bench/competitive#scorro-010">Reproduce the run ↗</a><a href="./downloads/scorro-0.1.0.json" download>Raw samples ↓</a></div>
+    <div class="links"><a href="https://github.com/mostlyheath/sidelit/tree/main/bench/competitive#scorro-010">Reproduce the run ↗</a><a href="/downloads/scorro-0.1.0.json" download>Raw samples ↓</a></div>
   </section>
 </main>
-<footer><a href="https://github.com/mostlyheath/sidelit">Built for Sidelit ↗</a><a href="https://github.com/mostlyheath/sidelit/blob/main/packages/engine/LICENSE">MIT license</a><a href="./third-party.md">Third-party notices</a></footer>
+<footer><a href="https://github.com/mostlyheath/sidelit">Built for Sidelit ↗</a><a href="https://github.com/mostlyheath/sidelit/blob/main/packages/engine/LICENSE">MIT license</a><a href="/third-party.md">Third-party notices</a></footer>
 <script type="module" src="./main.ts"></script>
 </body>
 </html>

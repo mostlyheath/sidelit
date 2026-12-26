@@ -7,10 +7,10 @@ The API is experimental. The local package includes ESM, TypeScript declarations
 ## Install in a Vite project
 
 ```sh
-pnpm add https://mostlyheath.github.io/sidelit/scorro/downloads/sidelit-scorro-0.1.0.tgz
+pnpm add https://scorro.mostlyheath.com/downloads/sidelit-scorro-0.1.0.tgz
 ```
 
-[Interactive demo](https://mostlyheath.github.io/sidelit/scorro/) · [Vanilla JS, React and server examples](https://github.com/mostlyheath/sidelit/tree/main/examples/scorro) · [Separate PDF package](https://github.com/mostlyheath/sidelit/tree/main/packages/pdf)
+[Documentation](https://scorro.mostlyheath.com/) · [Interactive demo](https://scorro.mostlyheath.com/examples/) · [Vanilla JS, React and server examples](https://github.com/mostlyheath/sidelit/tree/main/examples/scorro) · [Separate PDF package](https://github.com/mostlyheath/sidelit/tree/main/packages/pdf)
 
 ## Embed a reader
 

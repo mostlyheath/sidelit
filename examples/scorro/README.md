@@ -1,6 +1,6 @@
 # Run Scorro outside Sidelit
 
-[Download all four examples](https://mostlyheath.github.io/sidelit/scorro/downloads/scorro-examples-0.1.0.zip) and extract them outside the Sidelit workspace. Each directory is a standalone project. Use Node 24 or newer and pnpm 10. In the directory you want to try, run:
+[Download all four examples](https://scorro.mostlyheath.com/downloads/scorro-examples-0.1.0.zip) and extract them outside the Sidelit workspace. Each directory is a standalone project. Use Node 24 or newer and pnpm 10. In the directory you want to try, run:
 
 ```sh
 pnpm install

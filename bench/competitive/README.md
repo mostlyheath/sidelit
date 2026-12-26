@@ -117,7 +117,7 @@ Use the untraced pair command for headline numbers. Keep the [original samples](
 
 ## Scorro 0.1.0
 
-[Raw samples](results/scorro-0.1.0.json) · [Interactive comparison](https://mostlyheath.github.io/sidelit/scorro/#bench)
+[Raw samples](results/scorro-0.1.0.json) · [Interactive comparison](https://scorro.mostlyheath.com/examples/#bench)
 
 Measured on Linux in Chromium 159.0.8154.6 with eight logical CPUs (AMD EPYC-Milan). Figures below are medians in milliseconds for the first open in four fresh browsers per renderer and size. Each cell gives **Scorro / markdown-it**. The raw file also includes two reopens per process, the range of timings, content counts, machine details and fixture hashes.
 

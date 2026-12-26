@@ -5,7 +5,7 @@ A browser PDF engine extracted from [Sidelit](https://github.com/mostlyheath/sid
 ## Install in a Vite project
 
 ```sh
-pnpm add https://mostlyheath.github.io/sidelit/scorro/downloads/sidelit-scorro-pdf-0.1.0.tgz
+pnpm add https://scorro.mostlyheath.com/downloads/sidelit-scorro-pdf-0.1.0.tgz
 ```
 
 ```js

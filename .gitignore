@@ -25,3 +25,4 @@ sidelit-the-fold-icons.zip
 .compat/
 
 /extensions/*/generated/
+/site/.cloudflare/

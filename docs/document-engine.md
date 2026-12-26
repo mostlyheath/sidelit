@@ -1,6 +1,6 @@
 # Scorro
 
-**Experimental API · [Scorro 0.1.0](https://mostlyheath.github.io/sidelit/scorro/)**
+**Experimental API · [Scorro 0.1.0](https://scorro.mostlyheath.com/)**
 
 [Product](../PRODUCT.md) · [Reader design](../DESIGN.md) · [Roadmap](../ROADMAP.md) · [Existing architecture](architecture.md)
 

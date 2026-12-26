@@ -14,6 +14,34 @@ try {
     page.on("pageerror", e => errors.push(String(e)));
     page.on("response", r => { if (r.status() >= 400) errors.push(r.url()); });
     await page.goto(url);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: "test-results/scorro-docs-" + width + ".png" });
+    assert.equal(await page.locator("h1").innerText(), "Scorro");
+    await page.keyboard.press("/");
+    const search = page.getByRole("searchbox");
+    await search.fill("resolveAnchors");
+    await page.locator("#results a").first().waitFor();
+    await search.press("Enter");
+    await page.waitForURL(/#(anchor-functions|review-many-notes)$/);
+    await page.locator("#theme").click();
+    assert.equal(await page.locator("#theme").getAttribute("aria-pressed"), "true");
+    if (width < 800) await page.locator("#menu").click();
+    await page.locator('#sidebar a[href="/quickstart/"]').click();
+    await page.locator(".code button").first().click();
+    await page.locator(".code button").filter({ hasText: /Copied|Selected/ }).first().waitFor();
+    const links = await page.locator("#sidebar a").evaluateAll(nodes => nodes.map(a => a.href));
+    for (const link of links) {
+      await page.goto(link);
+      if (link.endsWith("/playground/")) {
+        await page.locator(".scorro-page").getByText("Two waves, one recording", { exact: true }).first().waitFor();
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, link);
+      const missing = await page.evaluate(() => [...document.links].filter(a =>
+        a.pathname === location.pathname && a.hash && !document.getElementById(a.hash.slice(1))
+      ).map(a => a.href));
+      assert.deepEqual(missing, []);
+    }
+    await page.goto(new URL("/examples/", url).href);
     const mark = page.locator("#paper mark");
     await mark.waitFor({ timeout: 12000 });
     await page.evaluate(() => document.fonts.ready);

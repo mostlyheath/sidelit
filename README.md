@@ -2,13 +2,13 @@
 
 **A Mac reader for technical Markdown and PDFs.** Follow a footnote back to the exact sentence you left. Keep a question in the margin, then connect it to the paragraph that answers it. Come back tomorrow and pick up where you stopped.
 
-[**Download for Mac**](https://github.com/mostlyheath/sidelit/releases/latest) · [**Try the reader in your browser**](https://mostlyheath.github.io/sidelit/) · [Getting started](docs/getting-started.md)
+[**Download for Mac**](https://github.com/mostlyheath/sidelit/releases/latest) · [**Try the reader in your browser**](https://scorro.mostlyheath.com/playground/) · [Getting started](docs/getting-started.md)
 
 Sidelit runs on Apple Silicon Macs with macOS 15 or later. Open a file wherever you keep it, including in an Obsidian vault. You can read, annotate and edit offline without an account or an AI provider.
 
 ![Sidelit Reading View showing two waves that agree at every sample, with a private question beside the claim.](docs/images/reading-view.png)
 
-*Sidelit’s desktop interface with the [two-wave sample](samples/Aliasing.md) and a simulated filesystem. The [browser playground](https://mostlyheath.github.io/sidelit/) opens the same example. Try expanding the plot, then follow the second ¹ and come back.*
+*Sidelit’s desktop interface with the [two-wave sample](samples/Aliasing.md) and a simulated filesystem. The [browser playground](https://scorro.mostlyheath.com/playground/) opens the same example. Try expanding the plot, then follow the second ¹ and come back.*
 
 ## Read a paper
 
@@ -71,7 +71,7 @@ Choose **Tools → Set Up Agents…** to install the [agent skill](skills/sideli
 
 ## Build with Scorro
 
-[Scorro](https://mostlyheath.github.io/sidelit/scorro/) is the open-source engine behind Sidelit’s Reading View. Embed the Markdown reader in your own app, render the beginning of a long report while the parser worker finishes, and map a selection back to its source. The experimental TypeScript API works independently of Sidelit and React. PDF support ships separately. Both packages are available as versioned downloads.
+[Scorro](https://scorro.mostlyheath.com/) is the open-source engine behind Sidelit’s Reading View. Embed the Markdown reader in your own app, render the beginning of a long report while the parser worker finishes, and map a selection back to its source. The experimental TypeScript API works independently of Sidelit and React. PDF support ships separately. Both packages are available as versioned downloads.
 
 [Markdown package](packages/engine) · [PDF package](packages/pdf) · [Vanilla JS, React and server examples](examples/scorro) · [Reproduce the benchmarks](bench/competitive)
 

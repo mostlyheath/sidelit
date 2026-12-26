@@ -1,6 +1,6 @@
 # Verify the Scorro package
 
-Scorro and Scorro PDF have experimental APIs. [Download the packages](https://mostlyheath.github.io/sidelit/scorro/#install) or build from source. These commands build and test a local archive. They publish nothing and do not change the desktop app or its update channel.
+Scorro and Scorro PDF have experimental APIs. [Download the packages](https://scorro.mostlyheath.com/downloads/) or build from source. The local checks build and test fresh archives. The website deployment and registry publication are separate operations. Neither changes the desktop app or its update channel.
 
 ## Test a fresh archive
 
@@ -55,10 +55,26 @@ pnpm exec node scripts/scorro-examples-smoke.mjs
 pnpm exec node scripts/scorro-site-smoke.mjs
 ```
 
-The site lives in `site/scorro`. Its production build goes in `test-results/scorro-site`. Publish this directory at `scorro/` on the existing Pages branch. Preserve the playground at the root and all existing versioned downloads. The examples smoke check uses the local archives by default. After Pages deploys, run both live checks to exercise the published URLs.
+## Deploy the documentation to Cloudflare
+
+[Scorro documentation](https://scorro.mostlyheath.com/) is a static Cloudflare Worker. Edit the Markdown pages in `site/scorro/docs/` and their navigation in `scripts/scorro-docs.mjs`. The build also serves the [interactive examples](https://scorro.mostlyheath.com/examples/), [playground](https://scorro.mostlyheath.com/playground/) and [downloads](https://scorro.mostlyheath.com/downloads/).
+
+Use the release build for deployment. The ordinary build tests the current checkout, which may have unreleased code under the same package version. The release build restores both original 0.1.0 tarballs from the pinned Git commit in `scripts/scorro-downloads.mjs` and verifies their checksums. Keep the archived `archive/scorro-pages` branch reachable. In a shallow checkout, fetch that branch first. The examples ZIP is built from the current manifests so it uses the new domain.
+
+With the Cloudflare CLI (`cf`) authenticated to the account for mostlyheath.com, run these commands from the repository root.
 
 ```sh
-pnpm exec node scripts/scorro-site-smoke.mjs https://mostlyheath.github.io/sidelit/scorro/
+pnpm scorro:release-site
+pnpm exec node scripts/scorro-site-smoke.mjs
+pnpm exec node scripts/scorro-examples-smoke.mjs
+(cd site && cf deploy ../test-results/scorro-site --dry-run)
+```
+
+Review the staged files in `test-results/scorro-site`. The following deployment publishes that directory to the domain in `site/cloudflare.config.ts`. Run both live checks afterward.
+
+```sh
+(cd site && cf deploy ../test-results/scorro-site)
+pnpm exec node scripts/scorro-site-smoke.mjs https://scorro.mostlyheath.com/
 pnpm exec node scripts/scorro-examples-smoke.mjs --live
 ```
 

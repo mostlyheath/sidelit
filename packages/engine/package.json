@@ -62,7 +62,7 @@
     "unified": "^11.0.5"
   },
   "description": "Progressive Markdown rendering, search and passage anchors across revisions. Works with or without a browser.",
-  "homepage": "https://mostlyheath.github.io/sidelit/scorro/",
+  "homepage": "https://scorro.mostlyheath.com/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mostlyheath/sidelit.git",

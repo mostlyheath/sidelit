@@ -3,7 +3,8 @@ import { defineConfig } from "vite";
 export default defineConfig({
   root: "site/scorro",
   publicDir: false,
-  base: "./",
+  base: "/",
+  appType: "mpa",
   cacheDir: "../../node_modules/.vite-scorro-site",
   resolve: { conditions: ["worker", "module", "browser", "development|production"] },
   worker: { format: "es" },
