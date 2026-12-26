@@ -1,0 +1,21 @@
+i agree. i want to beat markdown it without giving back the search performance we work so hard to achieve. i completely agree with that. so, what do we need to do?
+
+---
+
+i completely agree. i like your thought process. feel free to tackle this with sub-agents as needed. you can do whatever you need to do, but let's get this done. i like the ambition here.
+
+---
+
+yep. remaining gap with no loss to Find
+
+---
+
+are there any third-party or external dependencies that we have in scorro that we can just rewrite in a faster language or rewrite it so that it's faster?
+
+---
+
+i mean, you know what i'm after here. i am after scoro being the best markdown renderer and parser out there so that folks can build fast and reliable applications with scoro. so i think whatever we have to do to get that done, let's do it.
+
+---
+
+ok let's push what we have and update docs as needed. then let's go into the rust/wasm parser
