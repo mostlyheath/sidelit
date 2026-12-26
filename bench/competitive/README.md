@@ -19,6 +19,10 @@ The [Meridian generator](../scorro-report.ts) repeats short technical sections w
 
 Each renderer must show the opening paragraph onscreen, create the expected section headings, links, tables and equations, advance the scroll position and find “Hawthorn observatory archive, leaf 938” near the end. A failed assertion stops the run. This is a coverage check. Rendering can differ in other respects. Applications have separate checks because their DOM structures differ.
 
+### Technical manual
+
+The [Wasm trial](../wasm-parser/README.md#technical-manual-and-worker-transfer) adds a separate `--manual` comparison for 1,280 short sections with code, lists, links, tables and Unicode text. It uses the same clocks and renderer rotation as `--large`. Use `SCORRO_MANUAL=1` with the playground reopen driver for its immediate Find check. The summary rejects mixed inputs. The regular Meridian report and the published comparison stay unchanged.
+
 ## Reproduce
 
 Use the repository's pinned pnpm and Node 24 or newer on Linux. No desktop application or external Markdown is loaded by the renderer benchmark. Build tools and benchmark dependencies stay outside the shipping app.
@@ -127,6 +131,8 @@ The [follow-up measurements](../../docs/performance.md#native-browser-find-after
 
 Use the [same reproduction steps](#reproduce) for new runs. To check the fixture hashes and print medians and ranges from the recorded renderer run, use `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/browser-find`.
 
+The [paragraph preparation trials](results/paragraph-staging/) tested overlapping DOM construction with worker parsing. When combining several native Find runs, the summary shows each run alongside the pooled median. It warns if every run was slower despite a passing pooled result. The original performance thresholds still use the unrounded, pooled medians.
+
 ### Tracing native Find
 
 Build the diagnostic mode separately from the timed comparison. Vite drops the timing marks and the optional pause in the normal build. The [driver](trace-find.mjs) runs one fresh process per size and renderer and one more for Scorro with five seconds between scrolling and Find. It keeps the content, selection and visibility checks. No browser search API is wrapped.
@@ -138,6 +144,9 @@ pnpm exec node bench/competitive/trace-find.mjs > test-results/reader-comparison
 
 Open the resulting `trace/*.json.gz` files in Chromium DevTools Performance. Each JSON line groups renderer main-thread spans by the mark that starts the phase. Each pair gives milliseconds and event count. Nested spans of the same name count once toward time. Different categories overlap. Shaping is part of layout. Idle tasks can include style and layout.
 
+- `open-start` runs to the first authoritative append. It can include a preview, worker startup, parsing, transfer and the first render. A synchronous renderer can finish the whole document here.
+- `drawing`, when present, covers subsequent appends through readiness. `ready` runs to Complete DOM. `complete` includes the content checks and the wait for fonts and the next frame. `FunctionCall` measures main-thread callbacks and can overlap browser work. Spans crossing a mark contribute only their time inside each phase.
+- `HandlePostMessage` measures main-thread message handlers. `workerMessages` measures the parser worker's handlers, including work between pauses. `messageOverlapMs` is wall time when handlers on both threads were in progress. This estimates overlap without wrapping the worker or reading the input. It includes scheduling delays and excludes worker startup.
 - `scroll-start` covers the scripted scroll and return. `scroll-end` covers any additional wait.
 - `find-start` covers the synchronous native call. Subtracting style and layout gives an upper bound on text search that includes selection, automatic reveal and any scheduling delays.
 - `find-return` covers selection verification and centering. `center-end` includes two animation frames and the final geometry check. Paint spans exclude time waiting for frames and GPU presentation.

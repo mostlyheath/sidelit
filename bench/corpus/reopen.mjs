@@ -6,10 +6,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { LAST_REFERENCE } from "../scorro-report.ts";
+import { LAST_REFERENCE, scorroManual } from "../scorro-report.ts";
 import { findReport, longParagraphs } from "./find-report.mjs";
 
-const reports = [false, true].map(revised => Buffer.from(findReport(1280, revised)));
+const fixture = process.env.SCORRO_MANUAL === "1" ? "manual" : undefined;
+if (fixture) assert.ok(!longParagraphs);
+const report = fixture ? scorroManual : findReport;
+const reports = [false, true].map(revised => Buffer.from(report(1280, revised)));
 const mib = bytes => Math.round(bytes / 1048576);
 // Playwright's in-memory file transport allocates in the renderer. Keep
 // that historical benchmark and measure ordinary file paths separately.
@@ -102,14 +105,16 @@ async function session(url, build, mode, round) {
         await page.keyboard.press("Escape");
         await page.waitForTimeout(800);
       }
-      opens.push({ ready, after: await sample(), idleGap, nativeMs: elapsed, visibleMs, stage });
+      const trial = fixture && await page.evaluate(() => globalThis.__scorroTrial);
+      if (fixture && mode === "native" && build === "after" && process.env.VITE_WASM_PACK === "1") assert.ok(trial?.packedNodes);
+      opens.push({ trial, ready, after: await sample(), idleGap, nativeMs: elapsed, visibleMs, stage });
     }
     await open("end", Buffer.from("# End\n\nFinished."));
     await page.waitForTimeout(250);
     const closed = await sample();
     await cdp.send("HeapProfiler.collectGarbage");
     const collected = await sample();
-    console.log(JSON.stringify({ round, build, mode, disk: disk || undefined, chromium: browser.version(), longParagraphs: longParagraphs || undefined,
+    console.log(JSON.stringify({ round, build, mode, fixture, disk: disk || undefined, chromium: browser.version(), longParagraphs: longParagraphs || undefined,
       initial, opens, closed, collected }));
     // Allow browser and framework bookkeeping. A retained report has over 75,000 nodes.
     assert(collected.nodes < initial.nodes + 1000, "Unexpected retained DOM after replacing report");

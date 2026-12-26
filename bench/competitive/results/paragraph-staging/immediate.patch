@@ -1,0 +1,217 @@
+diff --git a/packages/engine/src/document.ts b/packages/engine/src/document.ts
+index 333382a..c5c6969 100644
+--- a/packages/engine/src/document.ts
++++ b/packages/engine/src/document.ts
+@@ -201,7 +201,7 @@ export function collectBlocks(input: ScorroInput) {
+     reset() {
+       children.length = prose.length = 0;
+     },
+-    append(batch: ParsedBlock[]) {
++    append(batch: ParsedBlock[], prepare?: (node: Paragraph, index: number) => void) {
+       // A word in one batch needn't trigger flattening later chapters.
+       const first = children.length;
+       for (const block of batch) {
+@@ -209,7 +209,9 @@ export function collectBlocks(input: ScorroInput) {
+           if (children.length > first && prose.at(-1) === children.length) prose[prose.length - 1]++;
+           else prose.push(children.length, children.length + 1);
+           if (!block.depth) {
+-            children.push(compactParagraph(input.text, block));
++            const node = compactParagraph(input.text, block);
++            prepare?.(node, children.length);
++            children.push(node);
+             continue;
+           }
+         }
+diff --git a/packages/engine/src/loader.ts b/packages/engine/src/loader.ts
+index 25d82f4..10fa305 100644
+--- a/packages/engine/src/loader.ts
++++ b/packages/engine/src/loader.ts
+@@ -1,3 +1,4 @@
++import { stages } from "./staging";
+ import { expandRow, type ParsedRow } from "./table";
+ import { prosePreview, unpackBlocks, type ParsedBlock } from "./prose";
+ import type { Root, TableRow } from "mdast";
+@@ -68,6 +69,8 @@ export async function loadDocument(
+   const input = snapshot(source);
+   const worker = takeWorker();
+   const blocks = collectBlocks(input);
++  const stage = stages.get(signal);
++  stages.delete(signal);
+   let rows: TableRow[] = [];
+   let cancel: () => void;
+   return new Promise<ScorroDocument>((resolve, reject) => {
+@@ -89,6 +92,7 @@ export async function loadDocument(
+             break;
+           case "reset":
+             blocks.reset();
++            stage?.reset();
+             rows.length = 0;
+             break;
+           case "rows":
+@@ -106,7 +110,7 @@ export async function loadDocument(
+               table.children = rows.concat(table.children);
+               rows = [];
+             }
+-            blocks.append(batch);
++            blocks.append(batch, stage?.append);
+             break;
+           }
+           case "pause":
+diff --git a/packages/engine/src/render.ts b/packages/engine/src/render.ts
+index 4784d1c..174cedd 100644
+--- a/packages/engine/src/render.ts
++++ b/packages/engine/src/render.ts
+@@ -1,4 +1,5 @@
+ import type { Definition, Nodes, Parents, Table } from "mdast";
++import { stages } from "./staging";
+ import { indexRichBlocks, visitParagraph, type ScorroDocument } from "./document";
+ import { diagramRenderer, mathRenderer } from "./render-graphics";
+ import { registerBlock } from "./render-anchor";
+@@ -105,7 +106,7 @@ function linkRenderer({ container, signal, onLink }: RendererOptions) {
+   // A host can modify any live link without affecting the next one.
+   let shell: HTMLAnchorElement | undefined;
+   let lastAllowed: string | undefined;
+-  return (url: string, title?: string | null) => {
++  return (url: string, title?: string | null, staged?: HTMLAnchorElement) => {
+     if (!onLink || signal?.aborted) return element("span");
+     if (!lastAllowed || url !== lastAllowed) {
+       if (!permitted(url)) return element("span");
+@@ -116,7 +117,7 @@ function linkRenderer({ container, signal, onLink }: RendererOptions) {
+       shell.setAttribute("role", "link");
+       shell.tabIndex = 0;
+     }
+-    const a = shell.cloneNode(false) as HTMLAnchorElement;
++    const a = staged ?? shell.cloneNode(false) as HTMLAnchorElement;
+     if (title) a.title = title;
+     urls.set(a, url);
+     if (!container) {
+@@ -141,6 +142,8 @@ interface Footnote {
+ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {}): ScorroRenderer {
+   const blocks = doc.root.children;
+   const link = linkRenderer(options);
++  const stage = options.signal && stages.get(options.signal);
++  if (stage) stages.delete(options.signal!);
+   const drawDiagram = diagramRenderer(options.signal);
+   const headings = new Map<number, string>();
+   const targets = new Map<string, number>();
+@@ -363,6 +366,15 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
+     renderBlock(index, deferRows) {
+       const block = blocks[index];
+       if (!block) throw new RangeError("No block at this position");
++      const staged = stage && block.type === "paragraph" ? stage.take(block) : undefined;
++      if (staged) {
++        const ref = staged.reference;
++        const target = ref && definitions.get(ref.id);
++        if (!ref || (target && link(target.url, target.title, ref.anchor) === ref.anchor)) {
++          registerBlock(staged.paragraph, doc, index);
++          return staged.paragraph;
++        }
++      }
+       const drawn = block.type === "table" ? table(block, deferRows) : draw(block);
+       const el = drawn instanceof Text ? element("p", undefined, drawn.data) : drawn;
+       el.setAttribute("data-block", String(index));
+diff --git a/packages/engine/src/surface.ts b/packages/engine/src/surface.ts
+index f09e59d..bc6f1c1 100644
+--- a/packages/engine/src/surface.ts
++++ b/packages/engine/src/surface.ts
+@@ -1,5 +1,6 @@
+ import type { Nodes } from "mdast";
+ import { assemble, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
++import { ParagraphStage, stages } from "./staging";
+ import { prosePreview } from "./prose";
+ import { loadDocument, prepareParser } from "./loader";
+ import { createRenderer, installMathSelection, type ScorroRenderer } from "./render";
+@@ -509,6 +510,9 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+   const { input, prepared } = readingInput(source);
+   const session = new AbortController();
+   const switching = (deferUntil.get(layoutOwner) ?? 0) > performance.now();
++  const stage = !prepared && !switching && input.text.length > 512 * 1024 && input.text.length <= SCORRO_LIMIT &&
++    desktopLayout(view) ? new ParagraphStage(input.text) : undefined;
++  if (stage) stages.set(session.signal, stage);
+   let quickLookup = false;
+   const removeSelection = installMathSelection(page);
+   let drawing: AbortController | undefined;
+@@ -521,6 +525,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+   const fail = () => {
+     if (session.signal.aborted) return;
+     cancelPaint();
++    stage?.reset();
+     page.replaceChildren();
+     grouped.delete(page);
+     arrivals.delete(page);
+@@ -557,6 +562,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+       ? watchWrapping(page, view, signal) : undefined;
+     const idle = desktop ? idleLayout(page, doc, signal, eagerGroups) : undefined;
+     const eagerMath = !deferred && doc.input.text.includes("$");
++    if (stage && !doc.partial) stages.set(signal, stage);
+     const renderer = createRenderer(doc, {
+       container: page,
+       signal,
+@@ -745,6 +751,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+     if (session.signal.aborted) return;
+     if (quickLookup) deferUntil.set(layoutOwner, performance.now() + lookupWindow);
+     session.abort();
++    stage?.reset();
+     cancelPaint();
+     page.classList.remove("sc-long", "sc-eager", "sc-seeking", "sc-inherit-selection");
+     removeSelection();
+diff --git a/packages/engine/src/staging.ts b/packages/engine/src/staging.ts
+new file mode 100644
+index 0000000..5f3f526
+--- /dev/null
++++ b/packages/engine/src/staging.ts
+@@ -0,0 +1,54 @@
++import type { Paragraph } from "mdast";
++import { visitParagraph } from "./document";
++
++interface Staged {
++  paragraph: HTMLParagraphElement;
++  reference?: { anchor: HTMLAnchorElement; id: string };
++}
++
++// Only the reader that requested the parse can consume these nodes. Keep
++// them detached until definitions have been verified across the entire file.
++export const stages = new WeakMap<AbortSignal, ParagraphStage>();
++
++export class ParagraphStage {
++  private nodes = new WeakMap<Paragraph, Staged>();
++
++  constructor(private text: string) {}
++
++  reset() {
++    this.nodes = new WeakMap();
++  }
++
++  append = (node: Paragraph, index: number) => {
++    if (index >= 16384) return;
++    const paragraph = document.createElement("p");
++    paragraph.setAttribute("data-block", String(index));
++    let reference: Staged["reference"];
++    let skip = false;
++    visitParagraph(node, this.text, (kind, value, id) => {
++      if (skip) return;
++      if (kind === "text") return paragraph.append(value);
++      if (kind === "linkReference") {
++        // Common prose has at most one reference. Draw complex lines normally.
++        if (reference || !id) { skip = true; return; }
++        const anchor = document.createElement("a");
++        anchor.setAttribute("role", "link");
++        anchor.tabIndex = 0;
++        anchor.textContent = value;
++        paragraph.appendChild(anchor);
++        reference = { anchor, id };
++      } else {
++        const mark = document.createElement(kind === "strong" ? "strong" : "em");
++        mark.textContent = value;
++        paragraph.appendChild(mark);
++      }
++    });
++    if (!skip) this.nodes.set(node, { paragraph, reference });
++  };
++
++  take(node: Paragraph) {
++    const item = this.nodes.get(node);
++    if (item) this.nodes.delete(node);
++    return item;
++  }
++}

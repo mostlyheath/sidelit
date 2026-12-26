@@ -1,0 +1,326 @@
+diff --git a/packages/engine/src/document.ts b/packages/engine/src/document.ts
+index 333382a..45c7968 100644
+--- a/packages/engine/src/document.ts
++++ b/packages/engine/src/document.ts
+@@ -197,9 +197,23 @@ export function assemble(input: ScorroInput, root: Root, partial = false, prose?
+ export function collectBlocks(input: ScorroInput) {
+   const children: Root["children"] = [];
+   const prose: number[] = [];
++  let next = 0;
+   return {
+     reset() {
+-      children.length = prose.length = 0;
++      children.length = prose.length = next = 0;
++    },
++    // Only the current burst can overlap parsing. Skip complex paragraphs
++    // and leave the rest to the regular renderer if the time slice expires.
++    prepare(visit: (node: Paragraph, index: number) => void) {
++      const until = performance.now() + 3;
++      for (let i = next; i < children.length && i < 16384; i++) {
++        if ((i - next) % 16 === 0 && performance.now() >= until) break;
++        const node = children[i];
++        if (node.type !== "paragraph") continue;
++        const line = lines.get(node);
++        if (line && line.marks.length <= 4 && line.end - line.offset <= 8192) visit(node, i);
++      }
++      next = children.length;
+     },
+     append(batch: ParsedBlock[]) {
+       // A word in one batch needn't trigger flattening later chapters.
+diff --git a/packages/engine/src/loader.ts b/packages/engine/src/loader.ts
+index 25d82f4..bb674d8 100644
+--- a/packages/engine/src/loader.ts
++++ b/packages/engine/src/loader.ts
+@@ -1,3 +1,4 @@
++import { takeStage } from "./staging";
+ import { expandRow, type ParsedRow } from "./table";
+ import { prosePreview, unpackBlocks, type ParsedBlock } from "./prose";
+ import type { Root, TableRow } from "mdast";
+@@ -68,6 +69,7 @@ export async function loadDocument(
+   const input = snapshot(source);
+   const worker = takeWorker();
+   const blocks = collectBlocks(input);
++  const stage = takeStage(signal);
+   let rows: TableRow[] = [];
+   let cancel: () => void;
+   return new Promise<ScorroDocument>((resolve, reject) => {
+@@ -89,6 +91,7 @@ export async function loadDocument(
+             break;
+           case "reset":
+             blocks.reset();
++            stage?.reset();
+             rows.length = 0;
+             break;
+           case "rows":
+@@ -111,6 +114,8 @@ export async function loadDocument(
+           }
+           case "pause":
+             worker.postMessage({ type: "resume" } satisfies ParseRequest);
++            // Send the resume first so preparation never stalls the worker.
++            if (stage) blocks.prepare(stage.append);
+             break;
+           case "complete":
+             if (rows.length) return fail();
+diff --git a/packages/engine/src/render.ts b/packages/engine/src/render.ts
+index 4784d1c..8b6f8c7 100644
+--- a/packages/engine/src/render.ts
++++ b/packages/engine/src/render.ts
+@@ -1,4 +1,5 @@
+ import type { Definition, Nodes, Parents, Table } from "mdast";
++import { takeStage } from "./staging";
+ import { indexRichBlocks, visitParagraph, type ScorroDocument } from "./document";
+ import { diagramRenderer, mathRenderer } from "./render-graphics";
+ import { registerBlock } from "./render-anchor";
+@@ -105,7 +106,7 @@ function linkRenderer({ container, signal, onLink }: RendererOptions) {
+   // A host can modify any live link without affecting the next one.
+   let shell: HTMLAnchorElement | undefined;
+   let lastAllowed: string | undefined;
+-  return (url: string, title?: string | null) => {
++  return (url: string, title?: string | null, staged?: HTMLAnchorElement) => {
+     if (!onLink || signal?.aborted) return element("span");
+     if (!lastAllowed || url !== lastAllowed) {
+       if (!permitted(url)) return element("span");
+@@ -116,7 +117,7 @@ function linkRenderer({ container, signal, onLink }: RendererOptions) {
+       shell.setAttribute("role", "link");
+       shell.tabIndex = 0;
+     }
+-    const a = shell.cloneNode(false) as HTMLAnchorElement;
++    const a = staged ?? shell.cloneNode(false) as HTMLAnchorElement;
+     if (title) a.title = title;
+     urls.set(a, url);
+     if (!container) {
+@@ -141,6 +142,7 @@ interface Footnote {
+ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {}): ScorroRenderer {
+   const blocks = doc.root.children;
+   const link = linkRenderer(options);
++  const stage = takeStage(options.signal);
+   const drawDiagram = diagramRenderer(options.signal);
+   const headings = new Map<number, string>();
+   const targets = new Map<string, number>();
+@@ -363,6 +365,15 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
+     renderBlock(index, deferRows) {
+       const block = blocks[index];
+       if (!block) throw new RangeError("No block at this position");
++      const staged = stage && block.type === "paragraph" ? stage.take(block) : undefined;
++      if (staged) {
++        const ref = staged.reference;
++        const target = ref && definitions.get(ref.id);
++        if (!ref || (target && link(target.url, target.title, ref.anchor) === ref.anchor)) {
++          registerBlock(staged.paragraph, doc, index);
++          return staged.paragraph;
++        }
++      }
+       const drawn = block.type === "table" ? table(block, deferRows) : draw(block);
+       const el = drawn instanceof Text ? element("p", undefined, drawn.data) : drawn;
+       el.setAttribute("data-block", String(index));
+diff --git a/packages/engine/src/surface.ts b/packages/engine/src/surface.ts
+index f09e59d..bc52940 100644
+--- a/packages/engine/src/surface.ts
++++ b/packages/engine/src/surface.ts
+@@ -1,5 +1,6 @@
+ import type { Nodes } from "mdast";
+ import { assemble, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
++import { ParagraphStage } from "./staging";
+ import { prosePreview } from "./prose";
+ import { loadDocument, prepareParser } from "./loader";
+ import { createRenderer, installMathSelection, type ScorroRenderer } from "./render";
+@@ -509,6 +510,9 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+   const { input, prepared } = readingInput(source);
+   const session = new AbortController();
+   const switching = (deferUntil.get(layoutOwner) ?? 0) > performance.now();
++  const stage = !prepared && !switching && input.text.length > 512 * 1024 && input.text.length <= SCORRO_LIMIT &&
++    desktopLayout(view) ? new ParagraphStage(input.text) : undefined;
++  stage?.attach(session.signal);
+   let quickLookup = false;
+   const removeSelection = installMathSelection(page);
+   let drawing: AbortController | undefined;
+@@ -521,6 +525,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+   const fail = () => {
+     if (session.signal.aborted) return;
+     cancelPaint();
++    stage?.reset();
+     page.replaceChildren();
+     grouped.delete(page);
+     arrivals.delete(page);
+@@ -557,6 +562,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+       ? watchWrapping(page, view, signal) : undefined;
+     const idle = desktop ? idleLayout(page, doc, signal, eagerGroups) : undefined;
+     const eagerMath = !deferred && doc.input.text.includes("$");
++    if (!doc.partial) stage?.attach(signal);
+     const renderer = createRenderer(doc, {
+       container: page,
+       signal,
+@@ -745,6 +751,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+     if (session.signal.aborted) return;
+     if (quickLookup) deferUntil.set(layoutOwner, performance.now() + lookupWindow);
+     session.abort();
++    stage?.reset();
+     cancelPaint();
+     page.classList.remove("sc-long", "sc-eager", "sc-seeking", "sc-inherit-selection");
+     removeSelection();
+diff --git a/packages/engine/src/staging.ts b/packages/engine/src/staging.ts
+new file mode 100644
+index 0000000..f51602d
+--- /dev/null
++++ b/packages/engine/src/staging.ts
+@@ -0,0 +1,64 @@
++import type { Paragraph } from "mdast";
++import { visitParagraph } from "./document";
++
++interface Staged {
++  paragraph: HTMLParagraphElement;
++  reference?: { anchor: HTMLAnchorElement; id: string };
++}
++
++// Only the reader that requested the parse can consume these nodes. Keep
++// them detached until definitions have been verified across the entire file.
++const stages = new WeakMap<AbortSignal, ParagraphStage>();
++
++export function takeStage(signal?: AbortSignal) {
++  if (!signal) return;
++  const stage = stages.get(signal);
++  stages.delete(signal);
++  return stage;
++}
++
++export class ParagraphStage {
++  private nodes = new WeakMap<Paragraph, Staged>();
++
++  constructor(private text: string) {}
++
++  attach(signal: AbortSignal) {
++    stages.set(signal, this);
++  }
++
++  reset() {
++    this.nodes = new WeakMap();
++  }
++
++  append = (node: Paragraph, index: number) => {
++    const paragraph = document.createElement("p");
++    paragraph.setAttribute("data-block", String(index));
++    let reference: Staged["reference"];
++    let skip = false;
++    visitParagraph(node, this.text, (kind, value, id) => {
++      if (skip) return;
++      if (kind === "text") return paragraph.append(value);
++      if (kind === "linkReference") {
++        // Common prose has at most one reference. Draw complex lines normally.
++        if (reference || !id) { skip = true; return; }
++        const anchor = document.createElement("a");
++        anchor.setAttribute("role", "link");
++        anchor.tabIndex = 0;
++        anchor.textContent = value;
++        paragraph.appendChild(anchor);
++        reference = { anchor, id };
++      } else {
++        const mark = document.createElement(kind === "strong" ? "strong" : "em");
++        mark.textContent = value;
++        paragraph.appendChild(mark);
++      }
++    });
++    if (!skip) this.nodes.set(node, { paragraph, reference });
++  };
++
++  take(node: Paragraph) {
++    const item = this.nodes.get(node);
++    if (item) this.nodes.delete(node);
++    return item;
++  }
++}
+diff --git a/tests/scorro-staging.test.ts b/tests/scorro-staging.test.ts
+new file mode 100644
+index 0000000..3b0ee7a
+--- /dev/null
++++ b/tests/scorro-staging.test.ts
+@@ -0,0 +1,90 @@
++// @vitest-environment happy-dom
++import { afterEach, expect, it, vi } from "vitest";
++import { parseDocument } from "@sidelit/scorro";
++import { createRenderer } from "@sidelit/scorro/render";
++import { loadDocument, type ParseReply, type ParseRequest } from "@sidelit/scorro/loader";
++import { ParagraphStage, takeStage } from "../packages/engine/src/staging";
++import { proseRun } from "../packages/engine/src/prose";
++
++afterEach(() => vi.unstubAllGlobals());
++
++function begin(destination = "/guide") {
++  const text = "## Test\n\nRead **this** [note][id] today.\n\n## End\n\n[id]: " + destination + ' "More"';
++  const input = { id: "article", revision: "2", text };
++  const expected = parseDocument(input);
++  const run = proseRun(text, 0, 0, new Set(["ID"]), 16384)!;
++  const stage = new ParagraphStage(text);
++  const prepare = vi.spyOn(stage, "append");
++  const worker = {
++    onmessage: null as null | ((event: { data: ParseReply }) => void),
++    postMessage: vi.fn((_data: ParseRequest) => {}),
++    terminate: vi.fn(),
++  };
++  vi.stubGlobal("Worker", class { constructor() { return worker; } });
++  const send = (data: ParseReply) => worker.onmessage?.({ data });
++  const controller = new AbortController();
++  stage.attach(controller.signal);
++  const loading = loadDocument(input, controller.signal);
++  expect(takeStage(controller.signal)).toBeUndefined();
++  send({ type: "blocks", children: run.children });
++  expect(prepare).not.toHaveBeenCalled();
++  send({ type: "pause" });
++  expect(prepare).toHaveBeenCalledOnce();
++  expect(worker.postMessage.mock.invocationCallOrder[1]).toBeLessThan(prepare.mock.invocationCallOrder[0]);
++  const node = prepare.mock.calls[0][0];
++  const complete = () => send({ type: "complete", root: { ...expected.root, children: [] } });
++  const finish = async () => {
++    send({ type: "blocks", children: expected.root.children.slice(2) });
++    complete();
++    const doc = await loading;
++    const draw = new AbortController();
++    stage.attach(draw.signal);
++    return { doc, signal: draw.signal };
++  };
++  return { stage, worker, controller, loading, node, expected, finish, complete, send };
++}
++
++it("binds a detached paragraph once to the verified definition and the drawing's signal", async () => {
++  const { stage, expected, finish, node } = begin();
++  const take = vi.spyOn(stage, "take");
++  const { doc, signal } = await finish();
++  const onLink = vi.fn();
++  const renderer = createRenderer(doc, { signal, onLink });
++  expect(doc.root.children[1]).toBe(node);
++  const p = renderer.renderBlock(1);
++  expect(take.mock.results[0].value.paragraph).toBe(p);
++  expect(p.outerHTML).toBe(createRenderer(expected, { onLink }).renderBlock(1).outerHTML);
++  const anchor = p.querySelector("a")!;
++  expect(anchor.hasAttribute("href")).toBe(false);
++  anchor.click();
++  expect(onLink).toHaveBeenCalledWith("/guide", anchor);
++  expect(renderer.renderBlock(1)).not.toBe(p);
++  expect(takeStage(signal)).toBeUndefined();
++});
++
++it("uses the ordinary inert rendering for a disallowed destination", async () => {
++  const { expected, finish } = begin("javascript:noop");
++  const { doc, signal } = await finish();
++  const onLink = vi.fn();
++  const p = createRenderer(doc, { signal, onLink }).renderBlock(1);
++  expect(p.outerHTML).toBe(createRenderer(expected, { onLink }).renderBlock(1).outerHTML);
++  expect(p.querySelector("a")).toBeNull();
++  expect(onLink).not.toHaveBeenCalled();
++});
++
++it("discards staged nodes when a late definition invalidates a parse", async () => {
++  const { stage, node, send, expected, complete, loading } = begin();
++  send({ type: "reset" });
++  expect(stage.take(node)).toBeUndefined();
++  send({ type: "blocks", children: expected.root.children });
++  complete();
++  expect(await loading).toEqual(expected);
++});
++
++it("ignores a late completion after cancellation", async () => {
++  const { controller, complete, loading, worker } = begin();
++  controller.abort();
++  complete();
++  await expect(loading).rejects.toMatchObject({ name: "AbortError" });
++  expect(worker.terminate).toHaveBeenCalledOnce();
++});

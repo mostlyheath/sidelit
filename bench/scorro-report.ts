@@ -39,3 +39,23 @@ export function scorroReport(chapters = 420, revised = false): string {
     "[^ledger]: The paper ledger and the photographic plates were stored separately.",
   ].join("\n\n") + "\n";
 }
+
+// Include inline formatting, Unicode, code, lists and a table in every section.
+export function stationSections(chapters: number): string {
+  return Array.from({ length: chapters }, (_, i) => [
+    "## Station " + i, "The **reading** for 東京 😀 is `" + i + "`. See [the map](map.md).",
+    "- Check `station-" + i + "`.\n- Confirm *status*.",
+    "```js\nconst station = " + i + ";\n```",
+    "| Station | Result |\n| --- | --- |\n| " + i + " | `ready` |",
+  ].join("\n\n")).join("\n\n");
+}
+
+export function scorroManual(chapters = 1280, revised = false): string {
+  return [
+    "# Station manual",
+    "Check each station " + (revised ? "after" : "before") + " calibration.",
+    stationSections(chapters),
+    "## Sources",
+    LAST_REFERENCE,
+  ].join("\n\n") + "\n";
+}

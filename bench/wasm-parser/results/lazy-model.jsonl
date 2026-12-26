@@ -1,0 +1,14 @@
+{"files":144,"accepted":127,"fragments":730,"acceptedFragments":691,"technical":24,"acceptedTechnical":21,"pairs":2028,"acceptedPairs":1571,"wasmBytes":249665,"gzipBytes":96633,"node":"v26.13.0"}
+{"round":0,"warmup":true,"wasm":2.823,"js":28.599}
+{"round":1,"warmup":false,"js":27.714,"wasm":1.966}
+{"round":2,"warmup":false,"wasm":2.659,"js":26.784}
+{"round":3,"warmup":false,"js":28.107,"wasm":1.935}
+{"round":4,"warmup":false,"wasm":2.3,"js":26.092}
+{"round":5,"warmup":false,"js":30.211,"wasm":2.203}
+{"round":6,"warmup":false,"wasm":2.713,"js":22.677}
+{"round":7,"warmup":false,"js":28.507,"wasm":2.044}
+{"round":8,"warmup":false,"wasm":2.823,"js":22.945}
+{"round":9,"warmup":false,"js":21.706,"wasm":1.962}
+{"round":10,"warmup":false,"wasm":1.686,"js":27.179}
+{"round":11,"warmup":false,"js":34.28,"wasm":2.152}
+{"round":12,"warmup":false,"wasm":1.948,"js":26.112}

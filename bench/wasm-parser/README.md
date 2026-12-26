@@ -1,0 +1,322 @@
+# Rust and WebAssembly parser trial
+
+This experiment tests whether Scorro can open technical Markdown faster while retaining its existing document model, source ranges and search behavior. It runs in two disposable Vite builds and leaves the engine package, public site, app, CSP and release process unchanged.
+
+## Reproduce
+
+Run from the repository root with the workspace dependencies and Playwright Chromium installed. The crate has its own lockfile. The browser harness uses the current TypeScript sources and the Node checks import the freshly built engine.
+
+```sh
+rustup target add wasm32-unknown-unknown
+crate=bench/wasm-parser/Cargo.toml
+cargo fmt --manifest-path "$crate" --check
+cargo test --locked --manifest-path "$crate"
+cargo clippy --locked --manifest-path "$crate" --all-targets -- -D warnings
+cargo build --locked --manifest-path "$crate" --release --target wasm32-unknown-unknown
+pnpm --dir packages/engine build
+mkdir -p test-results/wasm
+pnpm exec node bench/wasm-parser/spec.mjs > test-results/wasm/spec.jsonl
+pnpm exec node bench/wasm-parser/check.mjs > test-results/wasm/model.jsonl
+pnpm exec node bench/wasm-parser/run.mjs --corpus > test-results/wasm/corpus.jsonl
+pnpm exec node bench/wasm-parser/run.mjs 6 > test-results/wasm/browser.jsonl
+pnpm exec node bench/wasm-parser/run.mjs --workers > test-results/wasm/workers.jsonl
+pnpm exec node bench/wasm-parser/run.mjs --prepared > test-results/wasm/prepared.jsonl
+pnpm exec node bench/wasm-parser/summary.mjs test-results/wasm/model.jsonl test-results/wasm/browser.jsonl test-results/wasm/workers.jsonl test-results/wasm/prepared.jsonl
+```
+
+Run the timings serially on an idle host. The optional first argument to `run.mjs` sets the number of pairs per workload. The blocked request is a single functional check. Run `--prepared` with the default settings. It builds both Wasm configurations for a direct comparison.
+
+Run the [competitive suite](../competitive/README.md) on Linux. Set `VITE_WASM_BROAD=1` on the build and corpus commands to try the original eligibility rule with the current grammar. The summary exits with status 1 if any performance target misses.
+
+```sh
+d=test-results/wasm
+pnpm exec node bench/wasm-parser/build.mjs
+for run in first repeat
+do
+  pnpm exec node bench/competitive/compare-readers.mjs --large "$d/competitive-base" "$d/competitive-trial" > "$d/large-$run.jsonl"
+  pnpm exec node bench/corpus/reopen.mjs "$d/playground-trial" "$d/playground-base" native > "$d/native-$run.jsonl"
+done
+pnpm exec node bench/competitive/compare-readers.mjs --large --summary "$d/large-first.jsonl" "$d/large-repeat.jsonl" --native "$d/native-first.jsonl" "$d/native-repeat.jsonl"
+```
+
+## How it works
+
+- [Rust](src/lib.rs) reads UTF-8 through pulldown-cmark 0.13.0 with tables, strikethrough and math enabled. It emits four 32-bit words per node in preorder. They identify the kind, UTF-16 start, exclusive end and word index after the subtree. A sparse index accounts for multi-byte characters and surrogate pairs. Input and output buffers belong to the worker's Wasm instance.
+- [The adapter](model.mjs) reconstructs mdast nodes from the original string. It restores paragraph wrappers for tight lists and adjusts table cell boundaries. Scorro continues to own freezing, outline construction, Find, source mapping, anchors, link handling and rendering.
+- [The bridge](bridge.mjs) loads the Wasm module and the adapter concurrently during the ordinary preview. The default worker can serve both prose and technical Markdown. It considers documents of 16,384 to 4,194,304 UTF-16 units. It samples up to 8,192 units at the beginning, middle and end. Those samples must average at least one backtick or pipe per 1,024 units and contain no carriage returns, tabs or NUL. Rust checks each region independently. A failed request, missing streaming API or 250 ms startup timeout leaves JavaScript active. This heuristic can miss eligible work or load the module unnecessarily.
+- [The plugin](plugin.mjs) tries Wasm inside Scorro’s existing section parser. This preserves the compact prose path and verified heading boundaries, including the retry when a fence consumes a heading. The adapter returns independent position objects so rebasing a parent never shifts a child twice. With Wasm available the parser looks for verified headings after at most 4,096 units of ordinary text. It may still read much farther to find a safe boundary. The bridge passes regions over 65,536 units and likely HTML, references, definitions and inline math directly to JavaScript. Other declined regions retry locally. A failed download or trap leaves JavaScript available. As in the control, invalid document-wide definition hints can still force a complete retry.
+- Rust now covers ordered and unordered lists, blockquotes, soft wraps, thematic breaks, strikethrough, simple images, aligned tables with outer pipes and a narrow form of single-line display math. Only Scorro renders the resulting tree. The experiment never evaluates HTML or loads document images.
+- [The harness](run.mjs) injects the bridge at build time into the actual parser worker, keeping the same batching and cancellation code. The compact buffer crosses the Wasm boundary. The default worker sends rich blocks to the main thread by structured clone. The prepared and delivery comparisons enable Wasm on both sides. Other comparisons use the stock JavaScript parser as the control.
+
+This is a partial parser. The tests compare each accepted file with the independent whole-file parser. There is no runtime proof that arbitrary input has identical CommonMark and GFM semantics. Keep the trial isolated from user documents. Shipping would require additional adversarial and cross-browser testing, limits on resource use during tokenization, package licensing notices and a loading strategy compatible with host security policies.
+
+## Technical manual and worker transfer
+
+The [station manual](../scorro-report.ts) exercises a workload that actually reaches Rust. Each of 1,280 sections includes Japanese text, an emoji, inline marks, a link, a two-item list, fenced code and a small table. The regular Meridian report still uses the JavaScript worker. Keep their scores separate.
+
+The [reader comparison](../competitive/compare-readers.mjs) checks the opening paragraph, section, link, table, list item and code block counts, scrolling and the exact final selection. Each candidate runs against stock Scorro and markdown-it in all six renderer orders. The [reopen driver](../corpus/reopen.mjs) measures immediate native Find over eight opens per build, alternating two revisions. Each trial records its parser counters after the timed work. The benchmark uses local assets on a shared Linux host running Chromium 159.
+
+### Two independent options
+
+- `VITE_WASM_PACK=1` transfers [resolved nodes](delivery.mjs) after a region succeeds in Rust. Nine unsigned integers per node encode the kind, child count, field mask and both UTF-16 source points. A separate array carries the exact decoded values. Unrecognized shapes and batches outside 64–16,384 nodes or deeper than 64 levels keep ordinary structured cloning. Compact prose and large table rows retain their existing transfers. The loader reconstructs nodes before the normal freeze and indexing steps.
+- `VITE_WASM_OPENING=1` lets [the preview](opening.ts) use the section parser's reference-free leading prose when the usual 1,024-unit preview encounters technical blocks. It needs two complete blocks including a paragraph. This can show less text initially. The preview stays provisional and the full worker parse replaces it.
+
+The [corpus check](results/packed-corpus.jsonl) compared the full worker result, including positions, for 24 repository documents and 11 generated cases. All matched. The manual used 66 Rust regions and transferred 46,072 nodes in packed mode. Separate checks covered blocked and stalled downloads, cancellation and reopening. A browser smoke run also compared headings, indexed matches and anchors on eleven inputs.
+
+[Six alternating pairs](results/packed-workers.jsonl) isolated the transfer using identical cold Wasm parsers. The 7,206-block manual dropped from 305.10 to 215.80 ms, winning five pairs. The smaller manual won four pairs. Packing won only nine of 24 pairs on the four repository guides. The development guide increased from 121.20 to 147.45 ms and compatibility from 113.45 to 140.30 ms. Keep the transfer opt-in.
+
+### Browser results
+
+Medians in milliseconds. Each group has its own controls because machine load varied. The stock comparison measures the entire prototype. Only the worker pairs above isolate the transfer. The two Find columns use the final reference, with the immediate check in the playground.
+
+| Run | Renderer | First prose | Complete DOM | Font-ready frame | Post-scroll Find | Immediate Find |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [Cloned](results/cloned.jsonl) | Stock | 98.3 | 1748.9 | 1765.2 | 89.3 | 82 |
+| | markdown-it | 752.2 | 828.4 | 1410.4 | 108.4 | — |
+| | [Trial](results/cloned-native.jsonl) | 100.4 | 1034.9 | 1050.8 | 98.0 | 94.5 |
+| [Packed](results/manual.jsonl) | Stock | 81.5 | 1662.2 | 1680.2 | 79.7 | 81.5 |
+| | markdown-it | 782.5 | 787.5 | 1203.1 | 111.3 | — |
+| | [Trial](results/manual-native.jsonl) | 105.7 | 818.3 | 834.5 | 93.4 | 85 |
+| [Packed with short preview](results/opening.jsonl) | Stock | 100.1 | 1691.6 | 1708.2 | 92.6 | 93 |
+| | markdown-it | 789.4 | 804.2 | 1228.6 | 109.2 | — |
+| | [Trial](results/opening-native.jsonl) | 18.1 | 1005.0 | 1024.8 | 100.2 | 96 |
+
+Each variant beat stock in all six Complete DOM rounds. The original Wasm worker lost all six to markdown-it. Each packed variant beat markdown-it once. Immediate Find and post-scroll Find were slower than stock for all three variants. The short preview won first prose in all six rounds. Chromium was still loading fonts at markdown-it’s Complete DOM milestone in every packed comparison. The separate font-ready frame includes content assertions and retains its own clock.
+
+In separate diagnostic traces the first authoritative append took [992.1 ms for stock](results/manual-base-trace.jsonl) and [183.4 ms with both options](results/opening-trace.jsonl). Drawing after that append took 724.6 and 728.9 ms respectively. The latter included 387.1 ms of layout, 123.3 ms updating the layout tree and 149.3 ms in function calls. Trace events can overlap. Only the first stock sample is included. Trace timings are diagnostic and excluded from the comparison.
+
+### Reproduce the manual
+
+After the Rust and engine builds above, run the following from the repository root. Run each comparison separately. The summary exits nonzero when Complete DOM trails either control or either Find median regresses versus stock.
+
+```sh
+d=test-results/wasm
+pnpm exec node --test bench/wasm-parser/delivery.test.mjs
+pnpm exec vitest run tests/scorro-wasm-opening.test.ts
+pnpm exec node bench/wasm-parser/run.mjs --delivery > "$d/packed-workers.jsonl"
+VITE_WASM_PACK=1 pnpm exec node bench/wasm-parser/run.mjs --corpus > "$d/packed-corpus.jsonl"
+VITE_WASM_PACK=1 VITE_WASM_OPENING=1 pnpm exec node bench/wasm-parser/run.mjs 1 > "$d/opening-smoke.jsonl"
+
+# Set both to 0 for cloned, only PACK to 1 for packed, both to 1 for the short preview.
+export VITE_WASM_PACK=1 VITE_WASM_OPENING=1
+pnpm exec node bench/wasm-parser/build.mjs
+pnpm exec node bench/competitive/compare-readers.mjs --manual "$d/competitive-base" "$d/competitive-trial" > "$d/manual.jsonl"
+SCORRO_MANUAL=1 pnpm exec node bench/corpus/reopen.mjs "$d/playground-trial" "$d/playground-base" native > "$d/manual-native.jsonl"
+pnpm exec node bench/competitive/compare-readers.mjs --manual --summary "$d/manual.jsonl" --native "$d/manual-native.jsonl"
+```
+
+For separate diagnostic traces with the same options, run `pnpm exec node bench/wasm-parser/build.mjs --trace` and `pnpm exec node bench/competitive/trace-find.mjs --manual test-results/wasm/competitive-trace-trial`. Substitute `competitive-trace-base` for the stock control.
+
+## Reusing the prepared worker
+
+The default worker checks eligibility when it receives the document. It starts the two optional requests together and gives them a shared 250 ms deadline. An import can finish after the timeout, but only the winning result can install a parser. The existing worker terminates on completion or cancellation. No parser or document state crosses revisions.
+
+The adapter now uses `TextEncoder.encodeInto` with a reusable Wasm buffer of up to three bytes per UTF-16 unit. Rust reads only the written bytes. A single scan over each plain text event checks punctuation, escapes and possible autolinks. The binary is 249,665 bytes, or 96,633 bytes gzipped. This version reserves more space up front for ASCII to avoid creating and copying a separate encoded array.
+
+The [worker corpus](results/lazy-corpus.jsonl) matched the whole-file JavaScript parser on all 24 large repository documents and nine generated cases. It checked both assets were skipped on the large prose report. The worker fell back to JavaScript on blocked and stalled adapter imports. It also recovered after cancellation and used the prepared worker for the next technical document. The [direct comparisons](results/lazy-model.jsonl) and [upstream fixtures](results/lazy-spec.jsonl) retained the previous acceptance counts with matching trees and positions.
+
+### Loading and rendering results
+
+The competitive worker grew from 155,159 to 156,449 bytes. The playground worker grew from 155,159 to 156,471 bytes. Both load a 4,215-byte adapter on demand, eliminating the second copy of the JavaScript parser in the split build. Sizes exclude compression and the separate Wasm binary.
+
+Each row reports median milliseconds over six alternating Chromium 159 pairs. The [cold comparison](results/lazy-workers.jsonl) measures stock JavaScript and the new trial from worker creation to a complete searchable model. The [prepared comparison](results/lazy-prepared.jsonl) gives each build a fresh worker and waits for its message handler before starting the clock. It compares the split design and the new design with the same Rust binary. Both include document transfer, any optional requests, parsing and assembly.
+
+| Document | Cold JS | Cold trial | Prepared split | Prepared reused | Reuse wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Host protocol | 112.30 | 92.65 | 134.20 | 68.55 | 5/6 |
+| Development | 141.90 | 113.75 | 133.85 | 75.50 | 6/6 |
+| Performance | 279.50 | 124.15 | 139.90 | 95.75 | 6/6 |
+| Compatibility | 206.05 | 132.35 | 135.25 | 90.70 | 5/6 |
+| Meridian, 1,280 chapters | 146.00 | 185.35 | 146.90 | 116.00 | 4/6 |
+
+Reusing the worker finished sooner in 22 of 24 prepared technical opens. Both builds reused their worker on Meridian and fetched neither optional asset. Meridian took longer in five of six cold pairs. The large swings on this JavaScript workload warrant caution about host variability and worker startup overhead.
+
+[Browser measurements](results/lazy-browser.jsonl) start from text with preloaded fonts. They include the preview, rendering and two animation callbacks. In six pairs the performance guide painted in 359.00 ms versus 498.85 ms for stock Scorro and the manual in 351.35 versus 444.75 ms. Both won every pair. The protocol guide took 251.45 versus 240.10 ms. The manual's first content arrived later at 82.50 versus 59.25 ms. Its native Find median rose from 32.45 to 33.50 ms. These measurements include local network requests and can vary by a frame or more.
+
+### Complete DOM and native Find
+
+The [first six rounds](results/lazy-large.jsonl) and [repeat](results/lazy-large-repeat.jsonl) each used all renderer orders with fresh Chromium processes on the shared Linux host. The [first immediate Find run](results/lazy-native.jsonl) and [repeat](results/lazy-native-repeat.jsonl) used the playground, with 16 searches per build overall. All times below are combined medians in milliseconds for the 2.75 MB report.
+
+| Milestone | Stock Scorro | markdown-it | Trial |
+| --- | ---: | ---: | ---: |
+| First prose | 28.4 | 1,281.8 | 25.6 |
+| Complete DOM | 1,468.0 | 1,310.6 | 1,367.5 |
+| Font-ready frame | 1,487.2 | 2,225.1 | 1,392.1 |
+| Post-scroll Find | 165.2 | 198.5 | 155.8 |
+| Immediate Find | 167.5 | — | 156.5 |
+
+Both Find medians improved in each run. Complete DOM beat stock Scorro in nine of twelve rounds and markdown-it in four. The gap to markdown-it grew from 13.3 ms in the first run to 131.2 ms in the repeat. The combined gap was 56.9 ms. Meridian takes the JavaScript path throughout, so these numbers cannot establish a Rust speedup. The trial remains isolated from the shipping renderer.
+
+## Bounded routing and table handling
+
+Standalone one-line HTML comments become inert mdast HTML. Inline and multiline HTML stay with JavaScript. GFM code spans in table cells can contain an escaped pipe. The adapter preserves the original source range while removing the escape from the displayed value.
+
+Pulldown-cmark can pad or truncate a table row to the header width. For an isolated top-level data row with explicit outer pipes and extra or missing cells, the worker can ask the existing GFM tokenizer to parse the original row under a synthetic header. It discards that header and rebases all positions. Rows that might depend on document labels, contain escapes or require special handling take the conservative path. After four row attempts in a region, a fifth uneven row sends the whole region back to JavaScript. The direct parser always declines these rows without an explicit GFM callback.
+
+The [split worker corpus](results/split-corpus.jsonl) compares the entire worker tree against the independent JavaScript tree, including all source ranges. All 24 large repository files and nine generated inputs matched. Separate checks held the Wasm response open, canceled another in-flight load and opened a new document. On repository files, 255 regions used Rust, 16 went directly to JavaScript and one retried 6,935 UTF-16 units. The compatibility guide needed one 579-unit row parsed separately, avoiding a 17,582-unit region retry. Region statistics include overlapping headings and exclude compact prose and repeated templates.
+
+[Direct model measurements](results/final-model.jsonl) cover whole files independently of worker routing. At `28140be`, direct acceptance increased from 120 to **127 of 144** tracked Markdown files, from 682 to **691 of 730** heading fragments and from 18 to **21 of 24** large files containing backticks. It accepted 1,571 of 2,028 generated block pairs. Every accepted tree matched. Warm document creation for the host protocol guide took a median of 28.59 ms in JavaScript and 2.08 ms in Wasm, including encoding, reconstruction, freezing and heading indexing. That earlier binary was 251,047 bytes, or 97,074 bytes gzipped.
+
+[Fixture checks](results/spec.jsonl) use 694 Markdown inputs from the pinned pulldown-cmark crate. They compare accepted trees with the JavaScript parser, including positions. The initial comparison exposed five mismatches. Guards now decline ambiguous escapes, fence indentation, list endpoints in nested quotes and table continuations. All 200 accepted inputs matched. The remaining 494 use JavaScript. This measures compatibility with Scorro’s tree and says nothing about whether either parser produces the upstream expected HTML.
+
+### Worker startup and delivery
+
+An earlier [transfer experiment](results/transport.jsonl) validated the Rust records in the worker, transferred bounded typed arrays and decoded them again on the main thread. Both sides used the same Wasm parser. Transferring records lost on four of five median comparisons, including the generated technical manual. The default prototype retains ordinary structured cloning for rich nodes.
+
+### Prose and technical workers
+
+Set `VITE_WASM_SPLIT=1` to repeat the earlier two-worker design. The [router](route.mjs) checks the bounded samples before selecting a worker. On technical files the [separate entry point](technical.ts) imports the same Scorro worker with the Wasm trial enabled. A prepared JavaScript worker has received no document and is terminated if the input needs the technical worker. On prose the loader can reuse the prepared JavaScript worker.
+
+The [build check](build.mjs) found the same 155,159 bytes in the ordinary parser worker for both controls and candidates. The extra technical worker was 160,203 bytes for the competitive build and 160,225 bytes for the playground, before compression. The additional build size and possible loss of prewarming for technical documents matter for a shipping package.
+
+The [large comparison](results/split-large.jsonl) uses six fresh-process rotations. [Immediate native Find](results/split-native.jsonl) uses eight opens per build in the playground. The stock JavaScript worker handled Meridian throughout. The trial beat the current renderer in five of six Complete DOM pairs and four of six post-scroll searches. It missed the markdown-it completion target by 194.5 ms. The 3.5 ms increase in immediate Find misses the strict target even though it is small. Runs on a shared host varied substantially. Do not attribute a difference between these two JavaScript paths to Rust.
+
+| Split workers, medians in ms | Current Scorro | markdown-it | Trial |
+| --- | ---: | ---: | ---: |
+| First prose | 25.5 | 1,144.9 | 24.1 |
+| Complete DOM | 1,486.0 | 1,166.5 | 1,361.0 |
+| Post-scroll Find | 166.9 | 191.5 | 155.8 |
+| Immediate Find | 141.5 | — | 145.0 |
+
+The [worker measurements](results/split-workers.jsonl) cover cold startup, module fetching where eligible, parsing, delivery and assembly. The trial reduced median time to a complete model on each technical guide.
+
+| Input | Current median ms | Trial median ms | Trial faster |
+| --- | ---: | ---: | ---: |
+| Host protocol | 128.80 | 81.20 | 6/6 |
+| Development | 117.85 | 91.05 | 4/6 |
+| Performance | 270.45 | 129.30 | 6/6 |
+| Compatibility | 190.05 | 121.30 | 5/6 |
+| Meridian, 1,280 chapters | 194.80 | 141.45 | 4/6 |
+
+[Rendering and Find](results/split-browser.jsonl) use six alternating pairs with preloaded prose fonts on a local origin. Both clocks include two animation callbacks. Each run checks the selected route, indexed match, source anchor and visible native selection. The first pair for each document also checks full trees and headings. An additional blocked module request opened successfully with JavaScript.
+
+| Input | Current painted ms | Trial painted ms | Trial faster | Current Find ms | Trial Find ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Compatibility | 278.20 | 222.15 | 5/6 | 55.80 | 37.35 |
+| Performance | 510.35 | 377.55 | 6/6 | 29.95 | 35.55 |
+| Protocol | 183.90 | 152.50 | 5/6 | 37.85 | 30.65 |
+| Manual | 433.30 | 302.45 | 6/6 | 34.10 | 33.40 |
+| Html | 211.55 | 195.10 | 5/6 | 36.95 | 34.50 |
+| Quote | 192.75 | 149.45 | 6/6 | 37.45 | 29.90 |
+| Math | 194.30 | 191.35 | 3/6 | 35.80 | 40.40 |
+| Bare URL | 279.70 | 208.15 | 4/6 | 50.05 | 33.30 |
+| Meridian, 80 chapters | 246.00 | 248.80 | 4/6 | 34.70 | 33.55 |
+
+The technical manual and the three repository guides had 17–30% lower median time to paint. First content took longer for the manual, compatibility guide and performance guide. Find on the performance guide rose from 29.95 to 35.55 ms and on the inline math case from 35.80 to 40.40 ms. These mixed results and the extra worker asset are reasons to keep the trial separate from the public engine.
+
+### Single worker comparison
+
+Set `VITE_WASM_SINGLE=1` on the build and browser commands to keep the adapter in the ordinary worker and make the routing decision inside it. On this earlier run, [Complete DOM and post-scroll Find](results/final-large.jsonl) both missed the targets. [Immediate Find](results/final-native.jsonl) increased from 150 to 178 ms. The two arrangements had separate controls, so their absolute timings should not be compared directly.
+
+The [single worker corpus](results/final-corpus.jsonl) also matched the independent parser on every document.
+
+The [cold worker comparison](results/final-workers.jsonl) used six alternating pairs of fresh Chromium contexts per document. The clock starts before calling `loadDocument` and stops on resolution. It includes worker startup, any module request, parsing, transfer and model assembly. All four repository guides improved in at least five pairs. The large synthetic report stayed on JavaScript and took longer at the median. No Wasm request occurred on that report.
+
+| Input | Current median ms | Trial median ms | Trial faster |
+| --- | ---: | ---: | ---: |
+| Host protocol | 125.80 | 78.00 | 6/6 |
+| Development | 118.45 | 92.70 | 5/6 |
+| Performance | 239.80 | 102.25 | 6/6 |
+| Compatibility | 184.50 | 106.75 | 6/6 |
+| Meridian, 1,280 chapters | 139.35 | 153.45 | 2/6 |
+
+#### Single worker rendering and search
+
+[Rendering results](results/final-browser.jsonl) use Chromium 159 on shared Linux, a local origin and preloaded prose fonts. Painted time includes two animation callbacks after readiness. Native Find includes centering and two callbacks. Every run checks routing, requests, indexed hits, anchors and a visible native match. The first pair for each input compares the entire tree and headings outside the timed interval. A single blocked request test also completed successfully through JavaScript.
+
+| Input | Route | Current painted ms | Trial painted ms | Trial faster | Current Find ms | Trial Find ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Compatibility | Wasm with one JS row | 275.40 | 235.00 | 5/6 | 48.25 | 36.10 |
+| Performance | Wasm | 421.15 | 293.95 | 6/6 | 31.50 | 33.10 |
+| Host protocol | Wasm | 204.45 | 201.30 | 4/6 | 40.35 | 39.25 |
+| Technical manual | Wasm | 431.15 | 282.70 | 6/6 | 33.60 | 33.65 |
+| HTML | Mixed | 210.85 | 190.85 | 3/6 | 38.20 | 40.35 |
+| Blockquote | Wasm | 179.15 | 215.05 | 1/6 | 42.25 | 31.90 |
+| Inline math | Mixed | 247.15 | 265.70 | 3/6 | 40.65 | 30.25 |
+| Bare URL | Mixed | 198.85 | 188.90 | 4/6 | 35.90 | 34.15 |
+| Meridian, 80 chapters | JS | 197.25 | 188.85 | 4/6 | 33.55 | 33.20 |
+
+The performance guide and generated manual finished sooner in all six pairs. The blockquote and inline math cases had slower median paint. The first content callback for the three repository guides came 5.7 to 8.5 ms later at the median. Some Find medians rose. The short sample and variable host load make small differences hard to interpret. Keep the implementation experimental.
+
+## Previous section parser results
+
+[Direct model checks](results/extended.jsonl) compared each accepted tree to Scorro’s whole-file parser, including UTF-16 positions. At `28140be`, direct coverage grew from 50 to **120 of 144** tracked Markdown files, from 534 to **682 of 730** heading fragments and from 1 to **18 of 24** large documents containing backticks. The parser also accepted 1,589 of 2,028 generated pairs of neighboring Markdown blocks. Every accepted tree matched. Warm document creation for the protocol guide measured 42.52 ms in JavaScript and 4.06 ms with the expanded adapter over twelve pairs. That binary was 246,872 bytes, or 95,482 bytes gzipped.
+
+[Browser corpus checks](results/selective-corpus.jsonl) compared the complete worker tree for all 24 large files and six synthetic cases to independent whole-file parsing. All matched. Every large repository file used Wasm for some work. Of 183 calls to the section parser’s body parser, 156 succeeded in Wasm, 21 went directly to JavaScript and six retried in JavaScript. The longest declined region was 18,042 UTF-16 units. These counts exclude compact prose and reused sections. Input lengths in the counters include overlap for heading verification and any speculative retries.
+
+### Competitive comparison
+
+The [broad trial](results/corpus.jsonl) tried any large file with backticks. On the 1,280-chapter report, only three calls reached Rust successfully, totaling 732 UTF-16 units out of a 2,740,033-unit document. Most of the input already used Scorro’s compact prose path or repeated sections. The selective trial skips Wasm on this workload. It checks the overhead of leaving the new code in the worker.
+
+[Complete DOM and post-scroll Find](results/large.jsonl) use six balanced rotations in fresh Chromium processes. [Immediate Find](results/native.jsonl) uses eight opens per build in alternating playground sessions. The broad trial beat the control for Complete DOM in three of six rotations. The result missed both the markdown-it goal and the post-scroll Find target.
+
+| Broad trial, medians in ms | Current Scorro | markdown-it | Trial |
+| --- | ---: | ---: | ---: |
+| First visible prose | 25.0 | 1,152.6 | 23.3 |
+| Complete DOM | 1,337.6 | 1,155.5 | 1,288.3 |
+| Post-scroll Find | 142.5 | 216.8 | 153.6 |
+| Immediate Find | 178.5 | — | 152.5 |
+
+The [selective comparison](results/selective-large.jsonl) and [immediate Find checks](results/selective-native.jsonl) passed both Find targets and missed the Complete DOM target by 191.6 ms. Scorro used JavaScript on both sides of this test. Timing differences between two JavaScript paths on this shared machine give a sense of variability. They provide no evidence of faster Rust parsing on Meridian.
+
+| Selective trial, medians in ms | Current Scorro | markdown-it | Trial |
+| --- | ---: | ---: | ---: |
+| First visible prose | 35.2 | 1,225.4 | 28.8 |
+| Complete DOM | 1,453.8 | 1,241.9 | 1,433.5 |
+| Post-scroll Find | 167.4 | 205.8 | 165.1 |
+| Immediate Find | 180.0 | — | 144.5 |
+
+### Cold worker results
+
+The [worker comparison](results/workers.jsonl) times the public `loadDocument` promise including worker startup, any Wasm fetch, parsing, transfer and assembly. Each pair uses fresh Chromium contexts with a local origin. Order alternates each round. The separate corpus check above verifies full trees.
+
+| Document | Current median ms | Trial median ms | Trial faster |
+| --- | ---: | ---: | ---: |
+| Host protocol | 101.25 | 67.65 | 6/6 |
+| Development | 101.65 | 82.70 | 5/6 |
+| Performance | 214.55 | 185.55 | 6/6 |
+| Compatibility | 146.20 | 164.10 | 2/6 |
+| Meridian, 1,280 chapters | 113.15 | 138.80 | 0/6 |
+
+The mixed compatibility document spent more of its input in JavaScript than Wasm. On Meridian the candidate loaded no Wasm and still took longer in every worker pair. Investigate worker startup, routing scans and scheduling before integrating this design. Treat these cold results separately from warm model creation and visible rendering.
+
+### Rendering and native Find
+
+The [selective run](results/selective.jsonl) uses the same two-frame paint and search checks as the original trial below. Medians are milliseconds across eight alternating pairs. Every open checked the route, Wasm request, indexed match, anchor and visible native selection. Both opens in the first pair also checked the full worker tree and headings. A separate blocked download check completed in JavaScript.
+
+| Input | Route | Current painted | Trial painted | Trial faster | Current Find | Trial Find |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Protocol guide | Wasm | 204.65 | 210.80 | 3/8 | 38.30 | 52.90 |
+| Technical manual | Wasm | 450.65 | 316.70 | 8/8 | 33.40 | 33.40 |
+| HTML | Mixed | 239.80 | 218.25 | 5/8 | 35.10 | 37.25 |
+| Blockquote | Wasm | 224.55 | 204.25 | 6/8 | 38.85 | 41.70 |
+| Inline math | Mixed | 208.55 | 208.85 | 6/8 | 57.05 | 32.50 |
+| Bare URL | Mixed | 233.35 | 259.20 | 2/8 | 38.70 | 30.85 |
+| Meridian, 80 chapters | JS | 200.05 | 216.50 | 3/8 | 33.80 | 33.80 |
+
+The strongest result is the generated manual at 30% lower median time to paint. The quote case now stays in Wasm. HTML and inline math take one region directly to JavaScript. With a late bare URL, Rust declined one 14,947-unit region and accepted seven others. Retrying only that region still cost time in this case. A warm model benchmark alone cannot predict browser opening or search times.
+
+## Original whole-document trial
+
+These measurements describe the original prototype before adding the section adapter. The commands above exercise the current implementation.
+
+The [model run](results/model.jsonl) uses Node 26.13.0, Rust 1.99.1 and the engine at `28140be`. One warmup precedes twelve alternating pairs. The clock includes input encoding, parsing, reconstruction, freezing and heading indexing. A warm instance already has compiled code and allocated buffers. The 245,886-byte Wasm file compressed to 95,154 bytes with gzip.
+
+On [the host protocol guide](../../docs/host-protocol.md), building a searchable document took **37.53 ms in JavaScript and 2.62 ms with Wasm** at the median. The adapter accepted 50 of 144 tracked Markdown files and 534 of 730 sections split at level-one or level-two headings. All accepted trees matched, including source positions. Section coverage only tests the grammar. The worker makes one decision per document. Additional checks compare indexed matches, source ranges and anchors.
+
+The [initial run](results/initial.jsonl) awaited the adapter even when it would immediately return to JavaScript. The math case finished later in all eight pairs. The [second run](results/guard.jsonl) checked eligibility synchronously before awaiting Wasm and asserted which pages requested the binary. The math case then finished sooner in five pairs without a Wasm fetch. However, input with HTML near the end went through both parsers and finished later in all eight pairs. The [final run](results/browser.jsonl) adds the early HTML and carriage-return checks and a separate late rejection for a blockquote. These runs used Chromium 159 on a shared Linux host. Each pair alternates the order of two fresh browser contexts, with the same 1280 × 860 viewport and preloaded prose fonts. The origin is local. Network latency in a deployed application can be higher.
+
+`first` marks the first stage callback with content. `drawing` marks the first authoritative append. `ready` marks the final append. `painted` waits two animation callbacks after readiness. `find` includes native search, centering and two frames to check the destination. These clocks differ from the [competitive renderer benchmark](../competitive/README.md). Every run checks the selected route, indexed hit, anchor and visible native match. The first pair for each input also checks the complete model and headings outside the clocks.
+
+Final run, eight pairs per row. Times are medians in milliseconds. The manual has 240 generated sections with Japanese text, emoji, code, links, lists and tables. The HTML, math and blockquote cases append one construct to the guide. Meridian uses 80 chapters.
+
+| Input | Trial route | JS painted | Trial painted | Trial faster | JS Find | Trial Find |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Protocol guide | Wasm | 207.35 | 189.55 | 5/8 | 42.95 | 41.75 |
+| Manual | Wasm | 460.10 | 296.40 | 8/8 | 33.70 | 33.70 |
+| HTML | JS bypass | 202.20 | 207.70 | 4/8 | 34.15 | 32.15 |
+| Blockquote | Wasm declined, JS retry | 198.10 | 268.80 | 0/8 | 46.70 | 37.90 |
+| Math | JS bypass | 180.30 | 202.10 | 2/8 | 43.40 | 38.15 |
+| Meridian | JS bypass | 273.15 | 266.35 | 5/8 | 32.95 | 33.45 |
+
+The strongest repeatable gain was on the generated manual. On the guide the first content callback took 43.0 ms versus 41.8 ms in the control. Both Wasm workloads had similar or faster median Find in this run. The preceding run had slower Find on both. A blocked Wasm request completed correctly through JS. The blockquote case illustrates the cost of discovering unsupported syntax late. These results do not establish a no-regression guarantee. Before production use, measure routing and fallback on diverse inputs, avoid paying twice for long mixed documents, and repeat the existing immediate and post-scroll Find comparisons across browser engines.

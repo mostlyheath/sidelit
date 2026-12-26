@@ -1,5 +1,5 @@
 // Compare the same Scorro renderer workload in two production builds.
-// Keep the machine idle. --large includes markdown-it in the same rotation.
+// Keep the machine idle. --large and --manual rotate in markdown-it.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadavg } from "node:os";
@@ -8,7 +8,8 @@ import { chromium } from "@playwright/test";
 import { preview } from "vite";
 
 const paths = process.argv.slice(2);
-const large = paths[0] === "--large";
+const fixture = paths[0] === "--manual" ? "manual" : undefined;
+const large = !!fixture || paths[0] === "--large";
 const reuse = paths[0] === "--reuse";
 if (large || reuse) paths.shift();
 const sizes = large || reuse ? [1280] : [80, 420, 1280];
@@ -21,6 +22,11 @@ function median(values) {
   values.sort((a, b) => a - b);
   const mid = Math.floor(values.length / 2);
   return (values[mid] + values[values.length - 1 - mid]) / 2;
+}
+function checkFixture(counts, chapters) {
+  if (fixture) assert.deepEqual(counts, {
+    sections: chapters, tables: chapters, math: 0, links: chapters, code: chapters, items: 2 * chapters,
+  }, "Build does not render the station manual");
 }
 function rows(file) {
   return readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line));
@@ -38,6 +44,8 @@ if (paths[0] === "--summary") {
         const pair = builds.map(build =>
           samples.find(r => r.round === round && r.build === build && r.chapters === chapters));
         assert.ok(pair.every(Boolean), "Incomplete comparison");
+        for (const item of pair) assert.equal(item.fixture, fixture);
+        checkFixture(pair[0].counts, chapters);
         for (const item of pair.slice(1)) {
           assert.equal(pair[0].chromium, item.chromium);
           assert.deepEqual(pair[0].counts, item.counts);
@@ -46,34 +54,48 @@ if (paths[0] === "--summary") {
       }
     }
   }
-  console.log("| Chapters | Metric | " + builds.map(name => name + " (ms)").join(" | ") + " | Faster than first |");
-  console.log("| ---: | --- | ---: | ---: | ---: |" + (large ? " ---: |" : ""));
+  console.log("| Chapters | Metric | " + builds.map(name => name + " (ms)").join(" | ") + " | Faster than first |" +
+    (large ? " Faster than markdown-it |" : ""));
+  console.log("| ---: | --- | ---: | ---: | ---: |" + (large ? " ---: | ---: |" : ""));
   const results = new Map();
   for (const [chapters, samples] of pairs) {
     for (const key of ["first", "complete", "openGap", "scrollGap", "find"]) {
       const medians = samples[0].map((_, index) => median(samples.map(pair => pair[index][key])));
       results.set(key, medians);
-      const wins = samples.filter(pair => pair.at(-1)[key] < pair[0][key]).length;
-      console.log("| " + [chapters, key, ...medians.map(n => n.toFixed(1)), wins + " / " + samples.length].join(" | ") + " |");
+      const wins = builds.slice(0, -1).map((_, index) =>
+        samples.filter(pair => pair.at(-1)[key] < pair[index][key]).length + " / " + samples.length);
+      console.log("| " + [chapters, key, ...medians.map(n => n.toFixed(1)), ...wins].join(" | ") + " |");
     }
   }
   if (split >= 0) {
-    assert.ok(large && paths.length > split + 1, "Use --large and supply native Find JSONL files");
+    assert.ok(large && paths.length > split + 1, "Use --large or --manual and supply native Find JSONL files");
     const chromiumVersion = pairs.get(1280)[0][0].chromium;
     const native = { before: [], after: [] };
+    const perRun = [];
     for (const file of paths.slice(split + 1)) {
+      const samples = { before: [], after: [] };
       const sessions = rows(file);
       assert.equal(sessions.length, 4);
       for (const round of [1, 2]) for (const build of ["before", "after"]) {
         const run = sessions.find(r => r.round === round && r.build === build);
         assert.ok(run && run.mode === "native" && !run.longParagraphs && !run.disk, "Expected the standard native workload");
+        assert.equal(run.fixture, fixture);
         assert.equal(run.chromium, chromiumVersion);
         assert.equal(run.opens.length, 4);
-        native[build].push(...run.opens.map(o => o.nativeMs));
+        samples[build].push(...run.opens.map(o => o.nativeMs));
       }
+      native.before.push(...samples.before);
+      native.after.push(...samples.after);
+      perRun.push([median(samples.before), median(samples.after)]);
     }
     const immediate = [median(native.before), median(native.after)];
     console.log("\nImmediate Find in ms (before / after)  " + immediate.join(" / "));
+    // A pooled median can reverse the direction of every individual run.
+    if (perRun.length > 1) {
+      for (const [i, pair] of perRun.entries()) console.log("  Run " + (i + 1) + "  " + pair.join(" / "));
+      if (immediate[1] <= immediate[0] && perRun.every(([before, after]) => after > before))
+        console.log("WARNING  Immediate Find was slower in every run despite the pooled result.");
+    }
     const [before, markdown, after] = results.get("complete");
     const [priorFind, , find] = results.get("find");
     const checks = [
@@ -109,13 +131,16 @@ async function compare() {
             const page = await browser.newPage({ viewport: {width: 1280, height: 860} });
             const name = reuse || build === "markdown-it" ? build : "scorro";
             const port = servers.get(reuse || build === "before" ? 0 : 1).httpServer.address().port;
-            await page.goto("http://127.0.0.1:" + port + "/?name=" + name + "&chapters=" + chapters);
+            await page.goto("http://127.0.0.1:" + port + "/?name=" + name + "&chapters=" + chapters + (fixture ? "&fixture=" + fixture : ""));
             await page.waitForFunction(() => !!window.measure);
             const load = loadavg()[0];
             const result = await page.evaluate(() => window.measure());
+            checkFixture(result.counts, chapters);
             counts ??= result.counts;
             assert.deepEqual(result.counts, counts);
-            console.log(JSON.stringify({round, build, chapters, load, chromium: browser.version(), ...result}));
+            const trial = fixture && await page.evaluate(() => globalThis.__scorroTrial);
+            if (fixture && build === "after" && process.env.VITE_WASM_PACK === "1") assert.ok(trial?.packedNodes);
+            console.log(JSON.stringify({round, build, fixture, trial, chapters, load, chromium: browser.version(), ...result}));
           } finally { await browser.close(); }
         }
       }

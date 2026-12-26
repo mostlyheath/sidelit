@@ -1,0 +1,14 @@
+{"files":144,"accepted":50,"fragments":730,"acceptedFragments":534,"wasmBytes":245886,"gzipBytes":95154,"node":"v26.13.0"}
+{"round":0,"warmup":true,"wasm":3.92,"js":41.112}
+{"round":1,"warmup":false,"js":32.278,"wasm":2.807}
+{"round":2,"warmup":false,"wasm":3.198,"js":40.361}
+{"round":3,"warmup":false,"js":35.144,"wasm":1.793}
+{"round":4,"warmup":false,"wasm":5.057,"js":32.237}
+{"round":5,"warmup":false,"js":31.103,"wasm":2.593}
+{"round":6,"warmup":false,"wasm":2.638,"js":44.055}
+{"round":7,"warmup":false,"js":51.278,"wasm":2.944}
+{"round":8,"warmup":false,"wasm":2.864,"js":45.784}
+{"round":9,"warmup":false,"js":39.896,"wasm":1.988}
+{"round":10,"warmup":false,"wasm":1.727,"js":35.166}
+{"round":11,"warmup":false,"js":28.554,"wasm":1.767}
+{"round":12,"warmup":false,"wasm":1.756,"js":43.222}

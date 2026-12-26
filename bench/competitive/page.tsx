@@ -1,9 +1,12 @@
 import { pipeline } from "./pipelines";
-import { scorroReport, LAST_REFERENCE } from "../scorro-report";
+import { scorroReport, scorroManual, LAST_REFERENCE } from "../scorro-report";
 import "@sidelit/scorro/page.css";
 import "../../src/scorro/reader.css";
 import "katex/dist/katex.min.css";
 
+const params = new URLSearchParams(location.search);
+const manual = params.get("fixture") === "manual";
+const report = manual ? scorroManual : scorroReport;
 const host = document.querySelector<HTMLDivElement>("#root")!;
 const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 type Open = (text: string, ready: () => void) => () => void;
@@ -42,8 +45,9 @@ async function setup(name: string): Promise<Open> {
     const { mountPage } = await import("../../src/scorro/surface");
     // Diagnostic only. Keep the ordinary comparison inclusive of parsing.
     const prepared = name === "scorro-preparsed" ? await (await import("@sidelit/scorro/loader")).loadDocument(
-      { text: scorroReport(chapters), id: "meridian", revision: "1" }, new AbortController().signal) : undefined;
+      { text: report(chapters), id: "meridian", revision: "1" }, new AbortController().signal) : undefined;
     return (text, ready) => mountPage(article, view, prepared ?? { text, id: "meridian", revision: "1" }, state => {
+      if (import.meta.env.MODE === "find-trace" && state.stage === "drawing") performance.mark("drawing");
       if (state.stage === "ready") ready();
       if (state.stage === "failed") failure = Error(state.error);
     }, () => {});
@@ -57,9 +61,9 @@ async function setup(name: string): Promise<Open> {
   };
 }
 
-const startPhrase = "The observatory logged each exposure";
+const startPhrase = manual ? "Check each station" : "The observatory logged each exposure";
 async function run(open: Open | undefined, chapters: number) {
-  const text = scorroReport(chapters);
+  const text = report(chapters);
   getSelection()?.removeAllRanges();
   await frame();
   const start = performance.now();
@@ -71,7 +75,11 @@ async function run(open: Open | undefined, chapters: number) {
     last = performance.now();
   }
   const setupMs = last - start;
-  const dispose = open(text, () => { done = true; });
+  if (import.meta.env.MODE === "find-trace") performance.mark("open-start");
+  const dispose = open(text, () => {
+    if (import.meta.env.MODE === "find-trace") performance.mark("ready");
+    done = true;
+  });
   let observed = false;
   while (true) {
     await frame();
@@ -91,18 +99,23 @@ async function run(open: Open | undefined, chapters: number) {
     if (observed) break;
     observed = done;
   }
+  if (import.meta.env.MODE === "find-trace") performance.mark("complete");
   const complete = last - start;
   const fontsLoading = document.fonts.status === "loading";
   const view = host.querySelector<HTMLElement>(".sc-scroll, .rich-editor")!;
   const counts = {
-    sections: Array.from(host.querySelectorAll("h2")).filter(h => h.textContent?.startsWith("Observation ")).length,
+    sections: Array.from(host.querySelectorAll("h2")).filter(h => h.textContent?.startsWith(manual ? "Station " : "Observation ")).length,
     // Crepe also creates tables for editor controls.
-    tables: Array.from(host.querySelectorAll("table")).filter(t => t.textContent?.includes("Exposure")).length,
+    tables: Array.from(host.querySelectorAll("table")).filter(t => t.textContent?.includes(manual ? "Station" : "Exposure")).length,
     math: host.querySelectorAll(".katex").length,
-    links: Array.from(host.querySelectorAll('a, [role="link"]')).filter(a => a.textContent === "the catalogue").length,
+    links: Array.from(host.querySelectorAll('a, [role="link"]')).filter(a => a.textContent === (manual ? "the map" : "the catalogue")).length,
+    ...(manual && { code: host.querySelectorAll("pre code").length, items: host.querySelectorAll("li").length }),
   };
-  if (!first || !host.textContent?.includes(LAST_REFERENCE) || counts.sections !== chapters ||
-    counts.math !== Math.ceil(chapters / 24) || counts.tables !== counts.math || counts.links !== chapters * 6) {
+  const valid = manual
+    ? counts.math === 0 && counts.tables === chapters && counts.links === chapters &&
+      counts.code === chapters && counts.items === chapters * 2
+    : counts.math === Math.ceil(chapters / 24) && counts.tables === counts.math && counts.links === chapters * 6;
+  if (!first || !host.textContent?.includes(LAST_REFERENCE) || counts.sections !== chapters || !valid) {
     throw Error("Content check failed: " + JSON.stringify({ first, counts, end: host.textContent?.slice(-160) }));
   }
   await document.fonts.ready;
@@ -156,7 +169,6 @@ declare global {
     find(s: string): boolean;
   }
 }
-const params = new URLSearchParams(location.search);
 const chapters = Number(params.get("chapters"));
 if (![80, 420, 1280].includes(chapters)) throw Error("Unknown fixture");
 const loaded = params.has("startup") ? Promise.resolve(undefined) : setup(params.get("name")!);
