@@ -58,11 +58,11 @@ In [two diagnostic runs](../results/session-gc.jsonl) of 2,000 edits each, 13 of
 
 The driver sums complete `MinorGC` and `MajorGC` events on the marked page thread during the loop. It excludes the forced collections used for heap measurement. The marks and per-edit timestamps have limited precision. Overlap indicates a possible contributor to a spike. It cannot establish how much of an edit was spent collecting garbage. Tracing changes timing, so these runs are separate from the throughput measurements.
 
-## Limits and next test
+## Limits and reader integration
 
 This is an isolated experiment for the generated manual. It assumes blank-line separators, simple inline syntax and a single active printable ASCII query. The result format supports up to 1,000 contiguous matches. The Rust version declines stale edits, unsupported hit shapes and regions over 8,192 UTF-16 units or 16 blocks. Its parser and local boundary checks do not cover general Markdown. Unsupported edits fail the benchmark. There is no recovery path for real documents here.
 
-The next useful test is to deliver changed blocks from a session to the existing reader. Check source offsets, retained revisions, outline and anchor behavior, then measure frame times, native Find and memory with the DOM mounted. A production design needs a safe fallback for unsupported changes and a way to avoid building two full models.
+The [mounted reader trial](reader.md) delivers changed blocks to the existing reader. It checks source offsets, retained revisions, outline and anchor behavior, then measures frame intervals, native Find and memory with the DOM mounted. It also exercises a handoff to the normal reader after a declined edit. This prototype still keeps both document models.
 
 ## Reproduce
 

@@ -130,6 +130,16 @@ struct Session {
     query: Vec<u16>,
     // block, visible start, visible end, local source start and end.
     hits: Vec<[u32; 5]>,
+    patch: Option<Patch>,
+}
+
+#[derive(Debug)]
+struct Patch {
+    first: usize,
+    removed: usize,
+    added: usize,
+    old_end: usize,
+    line_delta: i32,
 }
 
 impl Session {
@@ -147,6 +157,7 @@ impl Session {
             words,
             query: vec![],
             hits: vec![],
+            patch: None,
         };
         doc.reindex(0);
         Some(doc)
@@ -249,6 +260,14 @@ impl Session {
             return None;
         }
         // Commit only after validating all offsets and the replacement.
+        let lines = |s: &[u16]| s.iter().filter(|&&u| u == 10).count() as i32;
+        self.patch = Some(Patch {
+            first,
+            removed: last + 1 - first,
+            added: count,
+            old_end: end,
+            line_delta: lines(insert) - lines(&self.source[from..to]),
+        });
         self.source.splice(from..to, insert.iter().copied());
         self.blocks.splice(first..=last, replacement);
         self.words = words;
@@ -296,6 +315,32 @@ impl Session {
             &next[start..next.len() - tail],
         )
     }
+
+    // Export only the new subtree, with positions relative to the first
+    // changed block. The reader can keep unchanged DOM and source slices.
+    fn write_patch(&self, revision: u32, out: &mut Vec<u32>) -> Option<()> {
+        let patch = self.patch.as_ref().filter(|_| self.revision == revision)?;
+        let start = self.starts[patch.first];
+        let last = patch.first + patch.added - 1;
+        let end = self.starts[last] + self.blocks[last].end();
+        out.extend([
+            patch.first as u32,
+            patch.removed as u32,
+            start as u32,
+            patch.old_end as u32,
+            end as u32,
+            patch.line_delta as u32,
+        ]);
+        let header = out.len();
+        for i in patch.first..=last {
+            let delta = (self.starts[i] - start) as u32;
+            let base = (out.len() - header) as u32;
+            for &[kind, from, to, next] in self.blocks[i].tree.as_chunks::<4>().0 {
+                out.extend([kind, from + delta, to + delta, next + base]);
+            }
+        }
+        Some(())
+    }
 }
 
 thread_local! {
@@ -341,6 +386,19 @@ pub extern "C" fn session_snapshot(revision: u32, bytes: usize) -> bool {
         doc.as_mut()
             .and_then(|d| d.snapshot(revision, &input(bytes)?))
             .is_some()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn session_patch(revision: u32) -> usize {
+    DOC.with_borrow(|doc| {
+        BUFFERS.with_borrow_mut(|b| {
+            b.nodes.clear();
+            if let Some(d) = doc {
+                d.write_patch(revision, &mut b.nodes);
+            }
+            b.nodes.len()
+        })
     })
 }
 
@@ -470,7 +528,17 @@ mod tests {
         let insert = units("ab\n\n## New ab");
         doc.edit(0, 10, 11, &insert).unwrap();
         check_rebuild(&doc, "# Header\n\nab\n\n## New ab\n\nTail ab.");
+        let mut patch = vec![];
+        assert!(doc.write_patch(0, &mut patch).is_none());
+        doc.write_patch(1, &mut patch).unwrap();
+        assert_eq!(&patch[..6], &[1, 1, 10, 11, 23, 2]);
+        let mut expected = vec![];
+        parse_into("ab\n\n## New ab", &mut expected).unwrap();
+        assert_eq!(patch[6..], expected);
         doc.edit(1, 10, 10 + insert.len(), &units("A")).unwrap();
+        patch.clear();
+        doc.write_patch(2, &mut patch).unwrap();
+        assert_eq!(&patch[..6], &[1, 2, 10, 23, 11, (-2i32) as u32]);
         check_rebuild(&doc, before);
     }
 

@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { chromium } from "@playwright/test";
+import { build, preview } from "vite";
+import { config } from "../../corpus/update/config.mjs";
+import { changes, text } from "./changes.mjs";
+
+const count = Number(process.argv[2] ?? 1000);
+const rounds = Number(process.argv[3] ?? 2);
+const audit = process.argv.includes("--audit");
+const guards = process.argv.includes("--guards");
+const rustFirst = process.argv.includes("--rust-first");
+assert(Number.isInteger(count) && count > 0 && count <= 10000 && count % 100 === 0);
+assert(Number.isInteger(rounds) && rounds > 0);
+const edits = changes(count);
+const root = "bench/wasm-parser/session";
+const site = {
+  ...config, root,
+  plugins: [{
+    name: "scorro-session-reader", enforce: "pre",
+    resolveId(id, importer) {
+      if (importer?.endsWith("/packages/engine/src/reader.ts") && ["./incremental", "./document"].includes(id))
+        return resolve(root, "adapter.mjs");
+    },
+  }],
+  build: { ...config.build, outDir: resolve("test-results/scorro-session/reader"), assetsInlineLimit: 0,
+    rolldownOptions: { input: resolve(root, "reader.html") } },
+};
+function stats(values) {
+  const sorted = values.slice().sort((a, b) => a - b);
+  const at = p => +sorted[Math.ceil(p * sorted.length) - 1].toFixed(2);
+  return { n: sorted.length, p50: at(.5), p95: at(.95), p99: at(.99), max: at(1),
+    over16: values.filter(v => v > 16).length, over33: values.filter(v => v > 33.5).length };
+}
+await build(site);
+const server = await preview(site);
+let browser;
+const checks = new Map();
+async function measure(round, rust) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  const cdp = await page.context().newCDPSession(page);
+  let workers = 0;
+  page.on("worker", () => workers++);
+  page.on("pageerror", e => console.error(e));
+  const memory = async () => {
+    await cdp.send("HeapProfiler.collectGarbage");
+    const { usedSize, embedderHeapUsedSize } = await cdp.send("Runtime.getHeapUsage");
+    const { nodes, jsEventListeners } = await cdp.send("Memory.getDOMCounters");
+    return { js: usedSize, blink: embedderHeapUsedSize, nodes, jsEventListeners };
+  };
+  await page.goto(server.resolvedUrls.local[0] + "reader.html");
+  const empty = await memory();
+  const init = await page.evaluate(args => window.start(args), { text, edits, rust });
+  const opened = workers;
+  const probe = () => page.evaluate(() => window.probe());
+  const idle = [], native = [], times = [], searches = [], frames = [];
+  for (let i = 0; i < 3; i++) idle.push(await probe());
+  const loaded = await memory();
+  let expected = text, hits = 0, work = 0, verified, retained;
+  for (let i = 0; i < count; i += 1000) {
+    const n = Math.min(count - i, 1000);
+    const batch = await page.evaluate(args => window.batch(args), { count: n, audit });
+    times.push(...batch.edits);
+    searches.push(...batch.searches);
+    frames.push(...batch.frames);
+    hits += batch.hits;
+    work += batch.work;
+    if (!checks.has(i)) checks.set(i, batch.checksum);
+    assert.equal(checks.get(i), batch.checksum);
+    native.push(await probe());
+    for (const { from, to, insert } of edits.slice(i, i + n))
+      expected = expected.slice(0, from) + insert + expected.slice(to);
+    verified = await page.evaluate(s => window.verify(s), expected);
+    retained = await memory();
+  }
+  assert.equal(workers, opened);
+  assert.equal(times.length, count);
+  await page.evaluate(() => window.finish());
+  const closed = await memory();
+  assert(closed.nodes < empty.nodes + 1000 && closed.js < empty.js + 12 * 1048576);
+  await page.close();
+  const byKind = Object.fromEntries([...new Set(times.map(t => t[0]))].map(kind =>
+    [kind, stats(times.filter(t => t[0] === kind).map(t => t[1]))]));
+  console.log(JSON.stringify({ round, rust, audit, count, chromium: browser.version(), ...init, ...verified,
+    hits, work, edits: stats(times.map(t => t[1])), byKind, search: stats(searches), frames: stats(frames),
+    idle, native, empty, loaded, retained, closed }));
+}
+try {
+  browser = await chromium.launch();
+  if (guards || audit) {
+    const page = await browser.newPage();
+    await page.goto(server.resolvedUrls.local[0] + "reader.html");
+    await page.evaluate(() => window.guards());
+    await page.close();
+    console.error("Reader selection, stale revision and fallback checks passed");
+  }
+  for (let round = 1; !guards && round <= rounds; round++) {
+    const first = round % 2 ? rustFirst : !rustFirst;
+    for (const rust of [first, !first]) await measure(round, rust);
+  }
+} finally {
+  try { await browser?.close(); } finally { await server.close(); }
+}

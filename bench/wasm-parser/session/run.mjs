@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { build, preview } from "vite";
 import { config } from "../../corpus/update/config.mjs";
-import { manualText, edits, stationFor } from "../../corpus/update/edits.mjs";
+import { text, changes } from "./changes.mjs";
 
 const count = Number(process.argv[2] ?? 10000);
 const rounds = Number(process.argv[3] ?? 4);
@@ -11,29 +11,7 @@ const trace = process.argv.includes("--trace");
 assert(Number.isInteger(count) && count > 0 && count <= 10000 && count % 100 === 0);
 assert(Number.isInteger(rounds) && rounds >= 0);
 
-// The edit generator runs outside the page. The models receive identical
-// editor-style UTF-16 replacements, without parser or block hints.
-const text = manualText();
-function changes() {
-  let source = text;
-  const ops = [];
-  for (let i = 0; i < count / 100; i++) {
-    for (const [kind, before, after] of edits(stationFor(i))) {
-      const start = source.indexOf(before);
-      assert(start >= 0);
-      const common = Math.min(before.length, after.length);
-      let prefix = 0, suffix = 0;
-      while (prefix < common && before[prefix] === after[prefix]) prefix++;
-      while (suffix < common - prefix && before.at(-suffix - 1) === after.at(-suffix - 1)) suffix++;
-      const from = start + prefix, to = start + before.length - suffix;
-      const insert = after.slice(prefix, after.length - suffix);
-      ops.push({ kind, from, to, insert });
-      source = source.slice(0, from) + insert + source.slice(to);
-    }
-  }
-  return ops;
-}
-const ops = changes();
+const ops = changes(count);
 const site = {
   ...config,
   root: "bench/wasm-parser/session",

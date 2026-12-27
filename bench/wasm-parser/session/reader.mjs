@@ -1,0 +1,174 @@
+import "@sidelit/scorro/page.css";
+import { createReader, blocksOf } from "@sidelit/scorro/reader";
+import { parseDocument, sourceRanges, createAnchor, resolveAnchor, findMatches } from "@sidelit/scorro";
+import { LAST_REFERENCE as target } from "../../scorro-report.ts";
+import { attach, replace } from "./adapter.mjs";
+
+const frame = () => new Promise(requestAnimationFrame);
+const reader = createReader(document.querySelector("main"));
+const canonical = value => JSON.stringify(value, (_, v) => v && typeof v === "object" && !Array.isArray(v)
+  ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+let session, anchor, heading, ops, revision = 0, retained;
+function check(ok, message) {
+  if (!ok) throw Error("Revision " + revision + " " + message);
+}
+function verifyTree(doc) {
+  const fresh = parseDocument(doc.input);
+  check(canonical(doc.headings) === canonical(fresh.headings), "outline mismatch");
+  check(canonical(doc.root) === canonical(fresh.root), "tree mismatch");
+}
+
+window.start = async ({ text, edits, rust }) => {
+  ops = edits;
+  const start = performance.now();
+  const doc = await reader.open({ text, id: "manual", revision: "0" });
+  const opened = performance.now();
+  if (rust) session = await attach(reader);
+  const ready = performance.now();
+  heading = document.querySelector("article h1");
+  anchor = createAnchor(doc, reader.find(target).matches[0]);
+  check(anchor && heading, "missing reference");
+  await document.fonts.ready;
+  await frame();
+  await frame();
+  return { open: opened - start, attach: ready - opened, blocks: doc.root.children.length };
+};
+
+window.probe = async () => {
+  reader.goTo(0);
+  const selection = document.getSelection();
+  selection.collapse(heading.firstChild, 0);
+  await frame();
+  await frame();
+  const start = performance.now();
+  const found = window.find(target, true, false, false);
+  const elapsed = performance.now() - start;
+  const hit = reader.selection();
+  check(found && hit?.quote === target && hit.revision === String(revision) &&
+    hit.ranges[0].start === reader.document.input.text.indexOf(target), "native selection mismatch");
+  selection.removeAllRanges();
+  reader.goTo(0);
+  await frame();
+  await frame();
+  return elapsed;
+};
+
+window.batch = async ({ count, audit }) => {
+  const edits = [], searches = [], frames = [];
+  let hits = 0, checksum = 0, work = 0;
+  let tick = await frame();
+  for (let i = 0; i < count; i++) {
+    const op = ops[revision];
+    const start = performance.now();
+    const doc = session ? await session.apply(op, revision)
+      : await reader.update(replace(reader.document.input, op, revision + 1));
+    const updated = performance.now();
+    const { matches, truncated } = reader.find("ab");
+    const end = performance.now();
+    revision++;
+    work += end - start;
+    edits.push([op.kind, updated - start]);
+    searches.push(end - updated);
+    const step = (revision - 1) % 100 + 1;
+    const typed = step <= 46 ? step : Math.max(2, 92 - step);
+    const expected = Math.floor((revision - 1) / 100) + Number(typed >= 2) + Number(typed >= 28);
+    check(heading.isConnected && doc.input.revision === String(revision), "reopened or stale document");
+    check(!truncated && matches.length === expected, "hit count");
+    hits += matches.length;
+    for (const m of matches) {
+      check(m.revision === doc.input.revision && m.id === doc.input.id, "stale hit");
+      checksum = (checksum * 31 + m.block * 7 + m.start * 3 + m.end) >>> 0;
+      if (audit || step === 100) {
+        const range = sourceRanges(doc, m)?.[0];
+        check(range && doc.input.text.slice(range.start, range.end) === "ab", "source span");
+      }
+    }
+    if (revision === 2) retained = { doc, match: matches[0], text: doc.input.text };
+    if (audit && session) {
+      const oracle = findMatches(doc, "ab").matches;
+      check(oracle.length === matches.length && oracle.every(({ block, start, end }, j) =>
+        matches[j].block === block && matches[j].start === start && matches[j].end === end), "search disagreement");
+      check(session.source() === doc.input.text, "source disagreement");
+    }
+    if (audit && (revision === 1 || step > 90)) verifyTree(doc);
+    if (step === 100) {
+      const result = resolveAnchor(doc, anchor);
+      check(["moved", "unchanged"].includes(result.status) &&
+        sourceRanges(doc, result.match)?.[0].start === doc.input.text.indexOf(target), "lost anchor");
+    }
+    if (revision % 10 === 0) {
+      const next = await frame();
+      frames.push(next - tick);
+      tick = next;
+    }
+  }
+  return { edits, searches, frames, work, hits, checksum };
+};
+
+window.verify = expected => {
+  const doc = reader.document;
+  check(doc.input.text === expected && (!session || session.source() === expected), "source mismatch");
+  check(blocksOf(document.querySelector("article")).length === doc.root.children.length, "mounted count");
+  verifyTree(doc);
+  check(retained.doc.input.text === retained.text && !reader.reveal(retained.match), "stale match accepted");
+  const old = sourceRanges(retained.doc, retained.match)?.[0];
+  check(old && retained.text.slice(old.start, old.end) === "ab", "old revision damaged");
+  if (session) check(session.patches === revision && session.searches === revision, "unexpected fallback");
+  return { patches: session?.patches, searches: session?.searches, linear: session?.linear() ?? 0 };
+};
+
+window.finish = () => {
+  session?.close();
+  reader.dispose();
+  retained = anchor = ops = heading = session = undefined;
+};
+
+// A short isolated pane tests range preservation and the handoff to JS.
+// Never mix intentional declines into the throughput numbers.
+window.guards = async () => {
+  const original = "# Manual\n\n東京 😀 ab stable.\n\n| Key | State |\n| --- | --- |\n| a | ready |\n\nTail.";
+  const input = { id: "guards", revision: "0", text: original };
+  const old = await reader.open(input);
+  const trial = await attach(reader);
+  const select = (selector, value) => {
+    const text = document.querySelector(selector).firstChild;
+    const start = text.data.indexOf(value);
+    document.getSelection().setBaseAndExtent(text, start, text, start + value.length);
+    check(reader.selection()?.quote === value, "missing selection");
+  };
+  const change = async (from, insert, rev) => {
+    const next = await trial.apply({ from, to: from, insert }, rev);
+    check(next.input.revision === String(rev + 1), "revision after change");
+    verifyTree(next);
+    return next;
+  };
+  try {
+    const hit = reader.find("ab").matches[0];
+    select("article p", "stable");
+    const at = original.indexOf("ab");
+    const typed = await change(at, "more ", 0);
+    const selection = reader.selection();
+    check(selection?.revision === "1" && selection.quote === "stable" &&
+      selection.ranges[0].start === typed.input.text.indexOf("stable"), "text range moved");
+    check(!reader.reveal(hit) && old.input.text === original, "stale revision");
+    for (const [from, rev, message] of [[at, 0, "stale session"], [-1, 1, "invalid edit"]]) {
+      let reason;
+      try { await change(from, "x", rev); } catch (error) { reason = error.message; }
+      check(reason === message && reader.document === typed, "accepted invalid edit");
+    }
+    select("article td:last-child", "ready");
+    const row = await change(typed.input.text.indexOf("ready |") + 7, "\n| b | ab |", 1);
+    const cell = reader.selection();
+    check(cell?.revision === "2" && cell.quote === "ready" &&
+      cell.ranges[0].start === row.input.text.indexOf("ready"), "cell range lost");
+    check(trial.patches === 2 && reader.find("ab").matches.length === 3, "row search");
+    const fallback = await change(row.input.text.indexOf("Tail."), "[[", 2);
+    check(trial.fallback === 1 && fallback.input.text.includes("[[Tail."), "unsupported syntax");
+    await change(fallback.input.text.indexOf("Tail."), "ab ", 3);
+    check(reader.find("ab").matches.length === 4 && trial.patches === 2, "stale index after fallback");
+    verifyTree(old);
+  } finally {
+    trial.close();
+    reader.dispose();
+  }
+};

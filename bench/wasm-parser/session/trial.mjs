@@ -1,6 +1,6 @@
 // Synthetic model comparison only. No DOM, renderer or worker in the timed loop.
 import { parseDocument, updateDocument, blockText, findMatches, sourceRanges } from "@sidelit/scorro";
-import url from "../../../test-results/scorro-session/cargo/wasm32-unknown-unknown/release/scorro_wasm_trial.wasm?url";
+import { rust, wasm } from "./wasm.mjs";
 
 const query = "ab";
 const kinds = { paragraph: 1, heading: 2, code: 5, list: 9, table: 11 };
@@ -119,63 +119,16 @@ function ranged(text) {
   };
 }
 
-function rust(w, text, full) {
-  const encoder = new TextEncoder();
-  function send(s) {
-    const length = s.length * 3;
-    const ptr = w.reserve(length);
-    check(ptr && s.isWellFormed(), "invalid source");
-    const { read, written } = encoder.encodeInto(s, new Uint8Array(w.memory.buffer, ptr, length));
-    check(read === s.length, "short write");
-    return written;
-  }
-  function words(length) {
-    return new Uint32Array(w.memory.buffer, w.nodes(), length);
-  }
-  check(w.session_open(send(text)) && w.session_find(send(query)), "Rust declined open");
-  let snapshot = full ? text : null;
-  return {
-    edit(op, r) {
-      const accepted = full ? w.session_snapshot(r, send(snapshot = splice(snapshot, op)))
-        : w.session_edit(r, op.from, op.to, send(op.insert));
-      if (!accepted) throw Error("Rust declined " + op.kind + " at " + r);
-    },
-    hits() {
-      const n = w.session_hits();
-      check(n >= 0, "unsupported or truncated search result");
-      return words(n).slice();
-    },
-    source() {
-      const source = new Uint16Array(w.memory.buffer, w.session_source(), w.session_units());
-      return new TextDecoder("utf-16le").decode(source);
-    },
-    inspect() {
-      const data = words(w.session_inspect());
-      const result = [];
-      for (let i = 0; i < data.length;) {
-        const end = i + 4 + data[i + 3];
-        result.push([data[i], data[i + 1], data[i + 2], String.fromCharCode(...data.subarray(i + 4, end))]);
-        i = end;
-      }
-      return result;
-    },
-    close: () => w.session_close(),
-  };
-}
-
-async function wasm() {
-  return (await WebAssembly.instantiateStreaming(fetch(url))).instance.exports;
-}
 const methods = {
   current,
   ranged,
-  wasmEdit: (text, w) => rust(w, text, false),
-  wasmSnapshot: (text, w) => rust(w, text, true),
+  wasmEdit: (text, w) => rust(w, text, false, query),
+  wasmSnapshot: (text, w) => rust(w, text, true, query),
 };
 
 window.verify = async ({ text, ops }) => {
   const oracle = current(text);
-  const others = [ranged(text), rust(await wasm(), text, true), rust(await wasm(), text, false)];
+  const others = [ranged(text), rust(await wasm(), text, true, query), rust(await wasm(), text, false, query)];
   function compare(r) {
     const expected = oracle.inspect();
     for (const other of others) {

@@ -4,7 +4,7 @@ const names = ["", "paragraph", "heading", "text", "inlineCode", "code", "link",
   "blockquote", "thematicBreak", "softBreak", "delete", "image", "display", "html", "tableCode", "raggedRow"];
 const unsupported = Symbol("unsupported");
 
-function decode(text, words, parseRow) {
+export function decode(text, words, parseRow) {
   const repaired = new Set();
   const lines = [0];
   for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) lines.push(i + 1);
