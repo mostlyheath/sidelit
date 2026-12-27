@@ -1,11 +1,12 @@
-// Summarize paired bb.mjs opens or bb-structure.mjs layout replays.
+// Summarize paired bb opens, indexed jumps or layout replays.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const rows = readFileSync(process.argv[2] ?? 0, "utf8").trim().split("\n").map(line => JSON.parse(line));
 const traced = rows[0].forced !== undefined;
 const replay = rows[0].mount !== undefined;
-const metrics = replay ? ["mount", "style", "layout", "native"] :
+const indexed = rows[0].openToHit !== undefined;
+const metrics = indexed ? ["request", "query", "queryToHit", "openToHit", "ready"] : replay ? ["mount", "style", "layout", "native"] :
   ["first", "gap", "open", "delay", "native", "readyToMatch", "openToMatch", "find", "refresh"];
 if (traced) metrics.push("layout", "forced", "maxCallback", "slowCallbacks");
 
@@ -21,14 +22,20 @@ for (const row of rows) {
   assert.equal(row.forced !== undefined, traced, "Mixed traced and untraced opens");
   assert.equal(row.mount !== undefined, replay, "Mixed layout replays and opens");
   assert.equal(!!row.stages, stages, "Mixed diagnostic and normal runs");
-  if (!replay) {
+  assert.equal(row.openToHit !== undefined, indexed, "Mixed search benchmarks");
+  if (indexed) {
+    assert.equal(row.engine, rows[0].engine);
+    assert.equal(row.version, rows[0].version);
+    assert.ok(["opening", "ready"].includes(row.mode));
+    row.name = row.input;
+  } else if (!replay) {
     if (stages) Object.assign(row, row.stages);
     assert.ok(row.retained && row.search === "1 / 1", "Refresh lost the heading or active search");
     row.readyToMatch = row.delay + row.native;
     row.openToMatch = row.open + row.readyToMatch;
   }
   assert.ok(metrics.every(key => Number.isFinite(row[key]) && row[key] >= 0), "Missing or invalid measurement");
-  const key = JSON.stringify([row.round, row.name, row.repeat]);
+  const key = JSON.stringify([row.round, row.name, row.mode ?? row.repeat]);
   const pair = pairs.get(key) ?? {};
   assert.ok(["before", "current"].includes(row.build) && !pair[row.build], "Duplicate or unknown build");
   pair[row.build] = row;
@@ -55,8 +62,8 @@ function report(group, metric, build) {
 console.log("input\topen\tmetric\tpairs\tbefore median\tbefore p90\tbefore p95\tbefore p99\tcurrent median\tcurrent p90\tcurrent p95\tcurrent p99\tlower in current");
 for (const name of new Set(rows.map(r => r.name))) {
   const input = [...pairs.values()].filter(pair => pair.before.name === name);
-  for (const mode of replay ? ["replay"] : ["fresh", "repeat", "both"]) {
-    const group = input.filter(pair => replay || mode === "both" || pair.before.repeat === (mode === "repeat"));
+  for (const mode of indexed ? ["opening", "ready"] : replay ? ["replay"] : ["fresh", "repeat", "both"]) {
+    const group = input.filter(pair => indexed ? pair.before.mode === mode : replay || mode === "both" || pair.before.repeat === (mode === "repeat"));
     if (!group.length || (mode === "both" && !input.some(pair => pair.before.repeat))) continue;
     for (const key of metrics) {
       const lower = group.filter(({ before, current }) => current[key] < before[key]).length;

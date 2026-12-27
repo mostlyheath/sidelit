@@ -29,6 +29,8 @@ Both readers try Scorro’s bounded prose parser first. A complete run of indepe
 
 The bb and Tern Markdown readers include [Scorro’s Rust parser](../../packages/engine/wasm/src/lib.rs) as WebAssembly inside their offline worker. Compact prose stays in JavaScript. The worker compiles its local bytes on demand for structured regions of 256 to 65,536 UTF-16 units. An eligible preview and the full parse share one Wasm instance. The full parse always checks the source again, since later definitions can change an opening link. Unsupported syntax, failed compilation or a trap falls back to the standard parser. Only the Markdown frame permits Wasm compilation. The frame keeps authored HTML inert.
 
+Structured regions can use LF, CRLF or a mixture. The parser maps positions back to the original UTF-16 input, including both characters of each CRLF. A lone carriage return sends the region to JavaScript.
+
 For documents of at least 32,768 UTF-16 units, the reader can receive large batches of nested blocks as a transferable array of node types, child counts and source positions alongside the decoded values. Small batches and unfamiliar node shapes use ordinary structured cloning. Both paths produce the same immutable document before indexing and navigation.
 
 For a refresh of the same file, the reader compares complete snapshots and uses Scorro’s incremental edits and search index. An edit can replace a text leaf, a row or a bounded run of blocks. Uncertain boundaries, figures and global definitions can trigger a full parse. The query survives, and navigation targets from the previous revision are discarded. The separate Rust session index remains experimental.

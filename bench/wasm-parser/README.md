@@ -2,6 +2,43 @@
 
 The [bb and Tern integration](../../extensions/scorro/README.md#markdown-parsing-and-refresh) uses the shared Rust crate and decoder with a bounded, offline worker. The experiments here use disposable Vite builds to compare other loading and delivery strategies.
 
+## Windows line endings and indexed jumps
+
+The worker used to reject every carriage return before the region parser could use its offset map. The new guard rejects bare CR. The [region differential](results/region-crlf.jsonl) includes 1,096 additional CRLF and mixed variants of the pinned Markdown fixtures. All 832 accepted cases matched the JavaScript tree including positions. The others retain fallback. Run with the release Wasm and `pnpm exec node bench/wasm-parser/spec.mjs --region --generated`.
+
+Save the bb build from `01477fe` as the control, then rebuild with `pnpm scorro:plugins`. The `crlf` fixture changes every LF in the same 600-section manual, including the text around the two hits. Both sides get the same 99,323 characters. The following runs used CPUs 4 and 5 on shared Linux. Host load and frame scheduling vary.
+
+```sh
+b=bench/wasm-parser
+taskset -c 4,5 pnpm exec node "$b/bb.mjs" 8 /path/to/control.js --first-frame --repeat --cases=crlf > /tmp/crlf.jsonl
+taskset -c 4,5 pnpm exec node "$b/bb-indexed.mjs" 10 /path/to/control.js crlf > /tmp/indexed.jsonl
+pnpm exec node "$b/bb-summary.mjs" /tmp/indexed.jsonl
+```
+
+Chromium medians in ms, [eight pairs](results/bb-crlf.jsonl) and [ten more](results/bb-crlf-check.jsonl). Native time includes only the browser call. The two-hit indexed query here runs after native Find.
+
+| Run | Open | First paragraph | Ready | Open to native selection | Native | Indexed | Refresh |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | fresh | 271 → 251 | 931 → 643 | 958 → 671 | 26.2 → 29.8 | 4.4 → 6.5 | 12.5 → 11.8 |
+| 1 | repeat | 142 → 147 | 726 → 556 | 756 → 579 | 26.0 → 22.0 | 3.1 → 2.9 | 8.5 → 9.3 |
+| 2 | fresh | 224 → 244 | 814 → 637 | 841 → 662 | 25.2 → 25.0 | 4.9 → 5.1 | 11.0 → 15.9 |
+| 2 | repeat | 144 → 152 | 739 → 547 | 770 → 568 | 22.1 → 24.7 | 3.0 → 3.1 | 8.2 → 10.6 |
+
+Ready and time to the exact native selection each improved in 33 of 36 pairs. First content and native call duration varied. Fresh indexed queries and the second refresh run regressed.
+
+[bb-indexed.mjs](bb-indexed.mjs) skips native Find entirely. In separate fresh pages it opens Find as soon as enabled or immediately on readiness. It measures through the exact highlighted range for “Final target” entering the viewport and verifies visibility again two frames after both hit and readiness. This measures DOM geometry. Paint and host I/O are outside the clock. Use `manual` as the last argument for LF. Set `WEBKIT_BINARY` to a Playwright WebKit executable or launcher for WebKit.
+
+| Browser | Request | Open to visible hit | Input to visible hit | Faster from open |
+| --- | --- | ---: | ---: | ---: |
+| [Chromium](results/bb-crlf-indexed.jsonl) | opening | 688 → 433 | 539 → 273 | 10/10 |
+| Chromium | ready | 866 → 591 | 4.45 → 5.45 | 10/10 |
+| [WebKit](results/bb-crlf-webkit.jsonl) | opening | 1,052 → 695 | 892 → 550 | 6/6 |
+| WebKit | ready | 1,054 → 677 | 26 → 27.5 | 6/6 |
+
+The opening jump improved in both engines. Once ready the query itself took slightly longer, with Chromium p90 rising from 6.7 to 11.6 ms in this small sample. Avoid drawing tail conclusions from six or ten pairs.
+
+## Opener methodology
+
 To compare the built bb opener, save the previous `extensions/bb-plugin-scorro/dist/app.js` outside the checkout, run `pnpm scorro:plugins`, then run `pnpm exec node bench/wasm-parser/bb.mjs 5 /path/to/previous/app.js`. Omit the baseline path for a single build. Each pair alternates order in fresh Chromium pages. The host stub serves saved text from memory. Opening measures from mounting the file opener to the complete page, excluding the plugin import. Native Find searches for the final heading. Scorro Find measures the first two-hit query. Refresh changes one paragraph with Find active and measures through the ready DOM update. Times are milliseconds and exclude real host I/O.
 
 Add `--repeat` to measure a second open with the same plugin loaded. The host switches targets, remounting a fresh sandbox and restoring the initial text. This keeps the parent’s asset cache warm. Compare first opens and repeat opens separately.

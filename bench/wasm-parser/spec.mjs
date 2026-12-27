@@ -115,6 +115,19 @@ for (const { suite, inputs } of fixtures()) {
     ...(mismatches.length && { mismatches }) }));
 }
 
+// CRLF and mixed line endings must map to the original source even when
+// Rust normalizes them internally. Compare the entire tree and all points.
+function* lineEndings() {
+  for (const { inputs } of fixtures()) for (const { input } of inputs) {
+    if (!input.includes("\n") || input.includes("\r")) continue;
+    yield input.replaceAll("\n", "\r\n");
+    if (input.indexOf("\n") !== input.lastIndexOf("\n")) {
+      let i = 0;
+      yield input.replaceAll("\n", () => i++ % 2 ? "\n" : "\r\n");
+    }
+  }
+}
+
 function* structures() {
   const containers = [["", ""], ["> ", "> "], ["> > ", "> > "], ["- ", "  "], ["- > ", "  > "],
     ["1. ", "   "], ["> - ", ">   "], ["  - ", "    "], ["- one\n  - ", "    "]];
@@ -178,6 +191,7 @@ function compare(suite, cases) {
 }
 
 if ((session || region) && process.argv.includes("--generated")) {
+  if (region) compare("lineEndings", lineEndings());
   compare("inline", inlineCases());
   compare("links", linkCases());
   compare("tables", tableCases());

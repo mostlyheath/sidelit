@@ -3,6 +3,7 @@ import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { openPlugin } from "../../extensions/scorro/bb-test.mjs";
+import { manual } from "./bb-manual.mjs";
 
 const repeat = process.argv.includes("--repeat");
 const firstFrame = process.argv.includes("--first-frame");
@@ -18,14 +19,11 @@ const runs = Number(rounds ?? 5);
 assert.ok(Number.isSafeInteger(runs) && runs > 0, "Pass a positive number of rounds");
 const builds = [["current", await readFile(process.env.SCORRO_CANDIDATE ?? "extensions/bb-plugin-scorro/dist/app.js", "utf8")]];
 if (baseline) builds.push(["before", await readFile(baseline, "utf8")]);
-const manual = Array.from({ length: 600 }, (_, i) =>
-  "## Task " + i + "\n\n- Run **step " + i + "** with `--check`.\n- Review the output before continuing.\n\n" +
-  "| Name | Value |\n| --- | --- |\n| State | Running |\n| Index | " + i + " |\n\n").join("");
 const varied = Array.from({ length: 1600 }, (_, i) =>
   i % 40 === 0 ? "## Field notes " + i : "Station " + i + " recorded " +
     (i % 3 ? "a clear" : "**a clear**") + " morning and " + (i % 7 + 1) + " passing clouds.").join("\n\n") + "\n\n";
 const workloads = {
-  manual, prose: "This paragraph contains some ordinary words.\n\n".repeat(2000),
+  manual, crlf: manual, prose: "This paragraph contains some ordinary words.\n\n".repeat(2000),
   code: "```ts\nconst count: number = 42;\n```\n\n" + manual,
   figures: "Area $A = \\pi r^2$.\n\n~~~mermaid\nflowchart LR\nA[Alpha] --> B[Beta]\n~~~\n\n" + manual,
   varied,
@@ -210,7 +208,8 @@ try {
   for (let round = 0; round < runs; round++) {
     for (const name of selected) {
       const body = workloads[name];
-      const text = "# Report\n\nInitial needle.\n\n" + body + "## Final target needle";
+      const lf = "# Report\n\nInitial needle.\n\n" + body + "## Final target needle";
+      const text = name === "crlf" ? lf.replaceAll("\n", "\r\n") : lf;
       for (const [build, code] of round % 2 ? builds.slice().reverse() : builds) {
         for await (const result of measure(code, text, name)) {
           if (build === "current") {

@@ -342,8 +342,8 @@ async function exercisePdf(frame, label = "Observation") {
 async function checkRefresh(browser, code) {
   const section = "## Detail\n\n- **item** with `code`\n- second entry with an escaped ampersand &amp; a star ⭐\n\n";
   const prefix = "# Read me\n\nFirst needle here.\n\n";
-  const source = prefix + "Second needle.\n\n" + section.repeat(400) + "## End";
-  for (const blocked of [false, true]) {
+  const lf = prefix + "Second needle.\n\n" + section.repeat(400) + "## End";
+  for (const [blocked, source] of [[false, lf], [true, lf], [false, lf.replaceAll("\n", "\r\n")]]) {
     const page = await browser.newPage();
     try {
       // Observe the actual return value inside the opaque frame's blob
@@ -413,6 +413,7 @@ async function checkRefresh(browser, code) {
       await expect(status).toHaveText("1 / 2");
       await expect(frame.locator("blockquote strong")).toHaveText("needle");
       expect(await first.evaluate(el => window.kept === el)).toBe(true);
+      if (source !== lf) continue; // The remaining cases replace the entire input.
       await refresh("# Other content\n\n[needle][key] and $x^2$\n\n[key]: /path");
       await expect(status).toHaveText("1 / 1");
       await expect(first).toHaveText("Other content");

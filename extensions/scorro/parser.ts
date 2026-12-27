@@ -8,8 +8,10 @@ import url from "../../packages/engine/wasm/target/wasm32-unknown-unknown/releas
 let parse: ReturnType<typeof createParser> | undefined;
 let disabled = false;
 useRegionParser(body => {
+  // parse_region maps CRLF positions back to the original UTF-16 input.
+  // A bare CR still needs the JavaScript line-ending rules.
   if (disabled || body.length < 256 || body.length > 65536 ||
-      !/[`|*>]/.test(body) || /[\r\0$<]|\]\[|\[\^|\]:/.test(body)) return;
+      !/[`|*>]/.test(body) || /\r(?!\n)|[\0$<]|\]\[|\[\^|\]:/.test(body)) return;
   try {
     if (!parse) {
       const binary = atob(url.slice(url.indexOf(",") + 1));
