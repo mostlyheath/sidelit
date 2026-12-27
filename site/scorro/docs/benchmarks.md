@@ -43,6 +43,23 @@ The reports have matching SHA-256 hashes across runs. Their regular sections and
 - **December 26, 2026** · [Main samples](/downloads/scorro-7c40476.json) · [Run the paired benchmark](https://github.com/mostlyheath/sidelit/tree/7c40476969a47265f0ad5055fb3f81d4cefd089f/bench/competitive#reproduce)
 - **December 21, 2026** · [0.1.0 samples](/downloads/scorro-0.1.0.json) · [Reproduce the release run](https://github.com/mostlyheath/sidelit/tree/7c40476969a47265f0ad5055fb3f81d4cefd089f/bench/competitive#scorro-010)
 
+## Looking up citations in real reports
+
+We measured four completed Local Deep Research reports ranging from 782 kB to 2.74 MB. They include dense citation lists, thousands of links, tables and long paragraphs. Each run searched for a phrase in the last 1% of the report as soon as the reader could navigate, then checked eight more passages against the source.
+
+| Report | Earlier continuous reader | With bibliography optimization | Peak renderer memory on opening |
+| --- | ---: | ---: | ---: |
+| 782 kB | 1,029 ms | 1,057 ms | 258 → 254 MiB |
+| 1.60 MB | 2,027 ms | 1,198 ms | 287 → 238 MiB |
+| 2.02 MB | 2,138 ms | 1,975 ms | 301 → 271 MiB |
+| 2.74 MB | 2,621 ms | 1,607 ms | 352 → 281 MiB |
+
+These are medians from six alternating pairs in Chromium on shared Linux. The clock starts with Markdown in memory and ends when the exact match is visible. The largest report reached its citation sooner in all six pairs and all four repeat pairs. The smallest showed little change. Native browser Find after navigation took slightly longer on the largest report. It still took about a second.
+
+For apps that show one passage at a time, the optional [section view](/navigation/#read-one-section-at-a-time) reached the first result sooner in 36 of 40 comparisons against the updated continuous reader. Browser Find and printing are limited to the mounted section. Switching to a whole paper costs another render. Keep the continuous reader for people who need to scroll, search or print across the entire report.
+
+These changes are available in a [source build](/updates/#build-from-source). See the [anonymized samples and local benchmark commands](https://github.com/mostlyheath/sidelit/tree/main/bench/corpus/sections) to test your own reports.
+
 ## Large research papers
 
 The source build can show an introduction while Scorro checks the rest of a paper for references. In a synthetic 1.11 MB Markdown supplement with 640 sections, 3,840 numeric citations, wrapped prose, tables and equations, the bb reader reached a visible search result at the end in **608 ms**, down from **1,208 ms**. The search began during opening. All six pairs improved.

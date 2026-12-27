@@ -2,7 +2,7 @@
 
 ## Production baseline
 
-The latest verified code in this series is [`b204b18`](https://github.com/mostlyheath/sidelit/commit/b204b186b998d88f587db91e189bde5ed6763fac). Use that commit as the control for the next comparisons. The public 0.1.0 archives and the December 26 chart on the documentation site are separate snapshots.
+The latest verified code in this series is [`fe94821`](https://github.com/mostlyheath/sidelit/commit/fe94821f717876f58e17a69c2b7ce2f287b0bd71). Use that commit as the control for the next comparisons. The public 0.1.0 archives and the December 26 chart on the documentation site are separate snapshots.
 
 The starting point on 27 December 2026 was `ad7c76c` on GitHub main. The running bb plugin reported 0.1.0 from the local extension path. That identifier alone cannot establish the loaded script revision. The saved control bundle and the initial checkout build differed only in the three experimental CSS changes. Benchmark builds here do not install the plugin, update the hosted downloads or release Sidelit.
 
@@ -25,6 +25,16 @@ The starting point on 27 December 2026 was `ad7c76c` on GitHub main. The running
 - `92fcb23` released decoded PDF pages when navigating while preserving mounted frames and same-page zoom.
 - `3313be4` broadened safe reuse of sanitized KaTeX layouts.
 - `b204b18` packed multiline paragraphs and verified numeric shortcuts and enabled earlier indexed navigation in large deferred papers.
+- `09e42ad` accelerated verified bibliography runs while preserving exact source positions.
+- `fe94821` added opt-in section views that use the whole model for search, navigation and links.
+
+## Local Deep Research reports
+
+[The four-report study](../bench/corpus/sections/README.md) uses private exports in place of a generated paper. Only measurements and code are tracked. The largest file had 9,305 blocks and a long bibliography. The first browser comparison reused a Vite output directory and was discarded. The corrected controls check the emitted parser and the worker actually loaded.
+
+- All 48 synchronous parse pairs improved with whole-tree parity checked for every report. On 2.74 MB the confirmation measured 2,368 → 1,030 ms.
+- The continuous reader reached an indexed phrase in the last 1% of the three largest exports sooner in 28/30 pairs. On the largest, six pairs showed 2,621 → 1,607 ms and 352 → 281 MiB opening peak. Four repeat pairs showed 3,397 → 1,838 ms. Native Find after eight jumps remained near a second and the smallest report showed little change.
+- Section view reached the first hit sooner in 36/40 pairs against the updated reader. All 40 reduced opening peak. Keep this opt-in for passage panes. Browser Find and printing see only the mounted section. A later switch to the complete reader can erase the savings. No device or release limit changed.
 
 ## Follow-up on frame intervals, Find and memory
 
@@ -70,6 +80,8 @@ The [bb measurements](../bench/wasm-parser/README.md#isolating-the-three-css-cha
 
 ## Verification and remaining gaps
 
+The bibliography and section view changes passed type checking, 1,571 unit tests with five skips, 61 Chromium reader tests, generated comparisons, six 694-case Chromium conformance runs and revision guards. The packed engine passed development and production smoke tests. The bb and Tern checks passed in Chromium and WebKit, along with 17 plugin tests and site checks at 1,280, 390 and 320 pixels. The real report measurements cover Chromium on Linux. Timing on a physical Mac remains unverified.
+
 The follow-up passed type checking, 1,567 unit tests with five skips, generated region and session comparisons, six 694-case Chromium runs, revision guards, 137 Chromium reader and PDF tests, bb and Tern verifiers in Chromium and WebKit, 17 plugin tests and site smoke tests at 1280, 390 and 320 pixels. Tests ran on Linux. No Mac app or physical device tests ran.
 
 The earlier paper work passed type checking, a 1,558-test unit run with five skips, and 81 focused tests after the final preview change. The generated comparisons, six 694-case Chromium conformance runs, revision guards, 109 Chromium integration tests and the Chromium and WebKit bb and Tern verifiers passed. The packed engine passed development and production smoke tests. The local site passed at 1,280, 390 and 320 pixels. The PDF example also ran against the 0.1.0 archive.
@@ -83,8 +95,10 @@ The timings use a shared Linux host. The file API in bb tests serves in-memory t
 ## Priorities
 
 1. **Separate browser search from layout costs.** Measure per-group idle progress, skipped groups and native Find after actual scrolling on 2,400-section papers. Record all frame intervals, renderer memory and time to exact selection. Compare against a plain DOM with equivalent block and inline boundaries to estimate the browser cost. Keep the small-device and quick-switch safeguards.
-2. **Bound large-document memory.** Test section-based mounting against full retention with explicit checks for selection, native Find, printing, accessibility and revision identity. Repeat the capacity and PDF range studies on a physical Mac and lower-memory devices before changing any ceiling.
+2. **Measure longer reading sessions.** Profile reference indexing over repeated section changes. Compare the default and section views with actual scrolling and assistive technologies. Keep the complete reader for whole-paper selection and printing. Repeat the capacity and PDF range studies on a physical Mac and lower-memory devices before changing any ceiling.
 3. **Reduce remaining interaction costs.** Profile the complete syntax pass after an append and measure cancellation under sustained input. Compare the mounted typing sequence after multiple refreshes with cold and warm controls. Check retained memory across repeated switches including superseded previews.
+
+Use the four real exports for future reader decisions. Stop a tuning pass once repeated comparisons show no material gain in time to the passage, stalls or memory, or when the next gain costs fidelity. Require clear gains on representative documents before expanding the default surface. Use generated fixtures for boundary conditions.
 
 For each candidate, repeat alternating pairs in a fresh run. Compare first text, full readiness, native and indexed search latency and time from open to the exact target. Include irregular repository guides and check retained memory over longer sessions. Confirm promising results in WebKit and on a physical Mac. Keep the existing parser differential, fallback, source range and security checks.
 
