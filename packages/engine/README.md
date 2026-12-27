@@ -36,6 +36,24 @@ const [match] = reader.find("estimate").matches;
 if (match) reader.reveal(match);
 ```
 
+## Update an open document
+
+Available in a local build of this checkout. Call `reader.update(input, signal?)` with the same ID, a new revision and the complete new Markdown. The reader checks the snapshots itself. You can send every revision without computing edit ranges.
+
+```ts
+const draft = { id: "log", revision: "1", text: "# Log\n\nThe sky was clear." };
+await reader.open(draft);
+const next = await reader.update({ ...draft, revision: "2", text: "# Log\n\nThe sky was cloudy." });
+const [weather] = reader.find("cloudy").matches;
+if (weather) reader.reveal(weather);
+```
+
+A verified text change inside one isolated, single-line paragraph can keep the page mounted and emit a single `ready` event. Existing emphasis and full reference links can stay in that paragraph. Keep the reader's DOM under its control. Edits to Markdown syntax, multiple blocks, local figures and other unsupported cases take the ordinary `open` path, which resets the scroll position. Use a passage anchor to return to a location across revisions. Obtain fresh matches and reading places after updating.
+
+An identical snapshot with the current revision returns the current model. Changing its text without changing the revision fails. A signal already aborted leaves the page alone. The in-place change is synchronous, while a full reopen can be canceled during loading.
+
+For a DOM-free host, import `updateDocument(previous, input)` from `@sidelit/scorro`. Pass the original complete model and a full snapshot. The result is immutable and the previous model remains usable. The fallback runs a synchronous parse, so prefer the browser reader for large files on the UI thread.
+
 ## Reuse a parsed document
 
 In this checkout, `reader.open` and `mountPage` also accept a completed document. For example, two panes can share one immutable model while keeping their own DOM, navigation, link callbacks and cancellation.
@@ -79,7 +97,7 @@ From the repository root, `pnpm --dir packages/engine smoke` checks a freshly pa
 
 ## Keep a passage across edits
 
-Call `reader.selection()` while a native selection is active. It returns a versioned anchor for a supported selection within one block. An empty, stale or unverifiable selection yields undefined. After opening a later revision, `reader.revealAnchor(anchor)` returns a resolution and scrolls only for `unchanged` or `moved`. Keep the original evidence when the outcome is uncertain.
+Call `reader.selection()` while a native selection is active. It returns a versioned anchor for a supported selection within one block. A selection within one original header or body cell of a complete table can also produce an anchor. Cross-cell, empty, stale or unverifiable selections yield undefined. After opening a later revision, `reader.revealAnchor(anchor)` returns a resolution and scrolls only for `unchanged` or `moved`. Keep the original evidence when the outcome is uncertain.
 
 The DOM-free root entry point exports `readAnchor` for validating stored JSON values, `inspectAnchor` for reviewing reasons and candidate positions, and `resolveAnchors(document, anchors)` for resolving a collection in order. Preserve unfamiliar records. Anchors contain source text and context. Keep them private.
 

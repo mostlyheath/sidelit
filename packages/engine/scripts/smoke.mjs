@@ -40,13 +40,15 @@ async function install() {
   assert.match(await readFile(join(pkg, "dist/worker-licenses.md"), "utf8"), /remark-parse/);
   run("pnpm", "exec", "tsc", "--strict", "--noEmit", "--target", "ES2022", "--module", "NodeNext", "main.ts");
   run(process.execPath, "--input-type=module", "-e", `
-    import { parseDocument, createAnchor, readAnchor, resolveAnchors, inspectAnchor } from "@sidelit/scorro";
+    import { parseDocument, updateDocument, createAnchor, readAnchor, resolveAnchors, inspectAnchor } from "@sidelit/scorro";
     const doc = parseDocument({ id: "node", revision: "1", text: "# Example" });
     if (doc.headings[0]?.title !== "Example") throw Error("DOM-free parse failed");
     const saved = createAnchor(doc, { block: 0, start: 0, end: 7 });
     const decoded = readAnchor(JSON.parse(JSON.stringify(saved)));
     if (decoded.status !== "ok") throw Error("Anchor failed to round-trip");
     const next = parseDocument({ id: "node", revision: "2", text: "Introduction.\\n\\n# Example" });
+    const revised = updateDocument(next, { id: "node", revision: "3", text: "Revised introduction.\\n\\n# Example" });
+    if (revised.headings !== next.headings) throw Error("DOM-free incremental update failed");
     const [result] = resolveAnchors(next, [decoded.anchor]);
     if (result.status !== "moved" || result.match.block !== 1 ||
         inspectAnchor(next, decoded.anchor).resolution.status !== "moved") throw Error("Passage moved");

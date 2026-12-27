@@ -106,7 +106,9 @@ export function visitParagraph(node: Paragraph, input: string, visit: (kind: "te
 // A WeakMap keeps repeated searches cheap, without retaining a closed document.
 const indices = new WeakMap<ScorroDocument, string[]>();
 export function blockText(doc: ScorroDocument, block: number): string {
-  const node = doc.root.children[block];
+  // Reading text never requires translating the nested source positions.
+  const base = origins.get(doc);
+  const node = (base?.nodes ?? doc.root.children)[block];
   if (!node) return "";
   let index = indices.get(doc);
   if (!index) {
@@ -117,8 +119,11 @@ export function blockText(doc: ScorroDocument, block: number): string {
   const line = node.type === "paragraph" && lines.get(node);
   if (!line) return index[block] = plainText(node);
   let text = "";
+  // Compact originals always belong to the initial input. Never cache
+  // slices from intermediate revisions in the shared search index.
+  const source = base?.source ?? doc.input.text;
   visitProse(line, (_, _from, _to, start, end) => {
-    text += doc.input.text.slice(line.offset + start, line.offset + end);
+    text += source.slice(line.offset + start, line.offset + end);
   });
   return index[block] = text;
 }
@@ -163,9 +168,74 @@ export function indexRichBlocks(doc: ScorroDocument, visit: (node: Root["childre
 // A structured clone loses the frozen tree and the private compact ranges.
 const completeDocuments = new WeakSet<ScorroDocument>();
 
+// Keep one original per block, never a chain of previous revisions. The
+// source tree is frozen. Translate its nested positions only when requested.
+const origins = new WeakMap<ScorroDocument, { nodes: Root["children"]; offsets: Int32Array; source: string }>();
+
+function translated(node: Nodes, delta: number, input: string): Nodes {
+  const compact = node.type === "paragraph" && lines.get(node);
+  if (compact) return compactParagraph(input, {
+    ...compact, offset: compact.offset + delta, end: compact.end + delta,
+  });
+  const copy = { ...node };
+  if (node.position) {
+    const { start, end } = node.position;
+    copy.position = Object.freeze({
+      start: Object.freeze({ ...start, offset: start.offset === undefined ? undefined : start.offset + delta }),
+      end: Object.freeze({ ...end, offset: end.offset === undefined ? undefined : end.offset + delta }),
+    });
+  }
+  if ("children" in copy) {
+    copy.children = copy.children.map(child => translated(child, delta, input)) as typeof copy.children;
+    Object.freeze(copy.children);
+  }
+  return Object.freeze(copy);
+}
+
+function translatedBlock(node: Root["children"][number], delta: number, input: string) {
+  let value: Root["children"][number] | undefined;
+  return () => value ??= translated(node, delta, input) as Root["children"][number];
+}
+
+// The verified edit preserves line count and all block boundaries.
+export function replaceParagraph(previous: ScorroDocument, input: ScorroInput, index: number, paragraph: Paragraph): ScorroDocument | undefined {
+  const delta = input.text.length - previous.input.text.length;
+  const root = previous.root, position = root.position;
+  if (!position || position.end.offset === undefined || root.children.length > 32768) return;
+  const base = origins.get(previous);
+  const nodes = (base?.nodes ?? root.children).slice();
+  nodes[index] = paragraph;
+  const offsets = base?.offsets.slice() ?? new Int32Array(nodes.length);
+  offsets[index] = 0;
+  const children = nodes.slice();
+  for (let i = 0; i < nodes.length; i++) {
+    if (i > index) offsets[i] += delta;
+    if (offsets[i]) Object.defineProperty(children, i, { get: translatedBlock(nodes[i], offsets[i], input.text) });
+  }
+  const end = Object.freeze({ ...position.end, offset: position.end.offset + delta,
+    column: position.end.column + (position.end.line === paragraph.position!.end.line ? delta : 0) });
+  Object.freeze(children);
+  const updated = Object.freeze({ ...root, children, position: Object.freeze({ start: position.start, end }) });
+  const doc = Object.freeze({ input, root: updated, headings: previous.headings, partial: false });
+  origins.set(doc, { nodes, offsets, source: base?.source ?? previous.input.text });
+  const runs = proseRuns.get(previous);
+  if (runs) proseRuns.set(doc, runs);
+  const cache = indices.get(previous)?.slice();
+  if (cache) {
+    delete cache[index];
+    indices.set(doc, cache);
+  }
+  completeDocuments.add(doc);
+  return doc;
+}
+
+export function requireComplete(source: ScorroDocument) {
+  if (!completeDocuments.has(source)) throw new TypeError("Expected a complete document from this Scorro instance");
+}
+
 export function readingInput(source: ScorroInput | ScorroDocument) {
   if ("text" in source) return { input: source };
-  if (!completeDocuments.has(source)) throw new TypeError("Expected a complete document from this Scorro instance");
+  requireComplete(source);
   return { input: source.input, prepared: source };
 }
 

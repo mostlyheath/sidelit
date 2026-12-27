@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { build } from "vite";
-import { trial, router, split, lazy, delivery, opening, recordRoute } from "./plugin.mjs";
+import { trial, router, split, lazy, delivery, opening, recordRoute, overlap } from "./plugin.mjs";
 
 const trace = process.argv[2] === "--trace";
 const packed = process.env.VITE_WASM_PACK === "1";
@@ -20,9 +20,9 @@ for (const [name, configFile] of [
   for (const candidate of [false, true]) {
     const outDir = resolve("test-results/wasm", name + (trace ? "-trace" : "") + (candidate ? "-trial" : "-base"));
     await build({ configFile, mode: trace ? "find-trace" : "production",
-      plugins: candidate ? [router(), opening(), packed && delivery(), recordRoute("__scorroTrial")] : [],
+      plugins: candidate ? [router(), opening(), packed && delivery(), recordRoute("__scorroTrial"), overlap()] : [],
       logLevel: "error", build: { outDir },
-      worker: { plugins: () => candidate ? [trial(), packed && delivery()] : [] } });
+      worker: { plugins: () => candidate ? [trial(), packed && delivery(), overlap()] : [] } });
     const assets = readdirSync(resolve(outDir, "assets"));
     const worker = assets.find(a => /^worker-.*\.js$/.test(a));
     const bytes = readFileSync(resolve(outDir, "assets", worker));

@@ -107,6 +107,46 @@ pnpm exec node bench/competitive/compare-readers.mjs --manual --summary "$d/manu
 
 For separate diagnostic traces with the same options, run `pnpm exec node bench/wasm-parser/build.mjs --trace` and `pnpm exec node bench/competitive/trace-find.mjs --manual test-results/wasm/competitive-trace-trial`. Substitute `competitive-trace-base` for the stock control.
 
+## Worker overlap on the station manual
+
+These experiments require the packed build. Use `VITE_WASM_OVERLAP=ahead` to let the worker deliver one more group while waiting for the reader's first acknowledgment. The worker can have up to two groups outstanding instead of one. A resume releases one more group. Only a revision that reached Rust before the first pause gets the extra credit.
+
+With `VITE_WASM_OVERLAP=stage`, the reader also prepares detached blocks after returning credit to the worker. It uses the existing partial renderer for a bounded subset of nodes. Links, graphics, references, compact paragraphs, oversized tables and code diagrams stay with the committed renderer. The target time slice is five milliseconds, checked every sixteen blocks. [Staging](stage.ts) is specific to one mount. A reset or abort clears the provisional nodes. The final renderer accepts only the exact frozen array and exact blocks, then installs headings and selection identities normally.
+
+The following six-round comparisons use the short preview and packed transfer with fresh Chromium 159 processes. The stock and markdown-it controls ran separately for each experiment. The rows give median milliseconds. The immediate column compares stock with the trial. These measurements preceded the table selection fix and staging cleanup. They do not measure the impact of the cell registry.
+
+| Trial | Stock DOM | markdown-it DOM | Trial DOM | Wins vs markdown-it | Post-scroll Find stock / trial | Immediate Find stock / trial |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Extra worker credit](results/overlap-ahead.jsonl) | 1363.6 | 731.6 | 871.7 | 2/6 | 66.6 / 83.3 | [73.5 / 92.5](results/overlap-ahead-native.jsonl) |
+| [Credit and staging](results/overlap-stage.jsonl) | 1600.1 | 795.0 | 909.5 | 1/6 | 100.1 / 108.4 | [79.5 / 78.5](results/overlap-stage-native.jsonl) |
+
+Keep both options experimental. The staged trial prepared 2,906–3,839 blocks per open. Neither trial met the Complete DOM and native Find requirements. Host speed varied substantially. Compare each variant with its own controls.
+
+The [browser check](results/overlap-stage-check.jsonl) compares each block's HTML, the parser tree, headings and twelve native selection anchors in the manual and a forced retry. The retry puts a misleading link definition in fenced code and verifies that the worker discarded the speculative parse. The [worker corpus](results/overlap-corpus.jsonl) includes 25 tracked Markdown files and eleven generated cases, plus cancellation, stalls and fallback. Run these functional checks separately from timings.
+
+```sh
+export VITE_WASM_PACK=1 VITE_WASM_OPENING=1 VITE_WASM_OVERLAP=stage
+pnpm exec node bench/wasm-parser/run.mjs 1
+pnpm exec node bench/wasm-parser/run.mjs --corpus
+```
+
+For timings, use the manual build, comparison and reopen commands above with the same environment. Change `VITE_WASM_OVERLAP` to `ahead` for the credit-only case. Unset it when measuring the original transfer.
+
+### Table selection check
+
+The browser check exposed a missing source anchor for native selections in a table cell in the stock reader. The fix verifies the original cell and the complete grid before using the document’s cell and row separators to compute offsets. This check runs when reading a selection. The renderer also registers each cell on creation, which can add work during rendering.
+
+[Separate Chromium measurements](results/cell-find.jsonl) isolate the renderer change from Wasm. The control uses `8355bb3`. Both sides use the station manual with the JavaScript parser. Each paired run alternates order. The first two rows start from the complete model via `?name=scorro-preparsed&fixture=manual&chapters=1280`. The other rows use the native reopen driver and include parsing before Find. All times are median milliseconds.
+
+| Workload | Pairs | Find before | Find after |
+| --- | ---: | ---: | ---: |
+| Post-scroll | 6 | 83.4 | 92.5 |
+| Post-scroll with timing marks | 10 | 84.0 | 83.6 |
+| Immediate | 8 | 86.5 | 78.0 |
+| Immediate repeat | 8 | 73.5 | 81.0 |
+
+In `find-trace` mode the time between the `find-start` and `find-return` marks was 64.85 ms before and 68.70 ms after. The call was faster in six of ten pairs. The user-facing Find measurement also includes centering and two animation frames. These small samples disagree on direction. A no-regression claim needs more evidence.
+
 ## Reusing the prepared worker
 
 The default worker checks eligibility when it receives the document. It starts the two optional requests together and gives them a shared 250 ms deadline. An import can finish after the timeout, but only the winning result can install a parser. The existing worker terminates on completion or cancellation. No parser or document state crosses revisions.

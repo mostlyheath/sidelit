@@ -365,6 +365,39 @@ describe("Scorro native selection anchors", () => {
     expect(selectionAnchor(root, doc)?.quote).toBe("red & blue x_i");
   });
 
+  it("maps a single table cell to its exact Markdown occurrence through formatting and row separators", () => {
+    const text = "| Name | Result |\n| --- | --- |\n| 😀 | `same` |\n| β | `same` |";
+    const { root, doc } = page(text);
+    const header = root.querySelectorAll("th")[1].firstChild!;
+    select(header, 0, header, 6);
+    expect(selectionAnchor(root, doc)?.quote).toBe("Result");
+    const last = root.querySelectorAll("code")[1].firstChild!;
+    select(last, 0, last, 4);
+    const start = text.lastIndexOf("same");
+    expect(selectionAnchor(root, doc)).toMatchObject({
+      quote: "same", repeated: true, match: { start: "Name\nResult\n😀\nsame\nβ\n".length },
+      ranges: [{ start, end: start + 4 }],
+    });
+  });
+
+  it("rejects cross-cell, cloned, moved and incomplete table selections", () => {
+    const { root, doc } = page("| X | Y |\n| --- | --- |\n| same | same |\n| end | end |");
+    const [a, b, end] = root.querySelectorAll("td");
+    select(a.firstChild!, 0, b.firstChild!, 2);
+    expect(selectionAnchor(root, doc)).toBeUndefined();
+    b.after(a);
+    select(a.firstChild!, 0, a.firstChild!, 2);
+    expect(selectionAnchor(root, doc)).toBeUndefined();
+    b.before(a);
+    const clone = b.cloneNode(true);
+    b.replaceWith(clone);
+    select(clone.firstChild!, 0, clone.firstChild!, 2);
+    expect(selectionAnchor(root, doc)).toBeUndefined();
+    end.parentElement!.remove();
+    select(a.firstChild!, 0, a.firstChild!, 2);
+    expect(selectionAnchor(root, doc)).toBeUndefined();
+  });
+
   it("maps element edges, repeated text and hard breaks without picking the first match", () => {
     const { root, doc } = page("Same.\n\nSame. **Same.**  \n*More*");
     const p = root.lastElementChild!;

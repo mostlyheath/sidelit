@@ -110,3 +110,55 @@ export function recordRoute(property) {
     return next;
   } };
 }
+
+// One extra outstanding burst hides the resume round trip. Every subsequent
+// resume still buys exactly one burst. No revision shares a worker.
+export function overlap() {
+  const mode = process.env.VITE_WASM_OVERLAP;
+  if (!mode) return;
+  assert.ok(["ahead", "stage"].includes(mode) && lazy && process.env.VITE_WASM_PACK === "1");
+  const source = JSON.stringify(resolve("bench/wasm-parser/stage.ts"));
+  return { name: "scorro-overlap", enforce: "pre", transform(code, id) {
+    if (!id.includes("/packages/engine/src/")) return;
+    function replace(pattern, replacement) {
+      assert.ok(code.includes(pattern), pattern);
+      code = code.replace(pattern, replacement);
+    }
+    if (id.endsWith("/worker.ts")) {
+      replace('if (work && !work.next().done) send({ type: "pause" });', `if (work && !work.next().done) {
+        send({ type: "pause", technical: !!counts.wasm });
+        if ("text" in data && counts.wasm) {
+          counts.ahead = true;
+          if (work.next().done) work = undefined;
+          else send({ type: "pause", technical: true });
+        }
+      }`);
+      return code;
+    }
+    if (mode !== "stage") return;
+    if (id.endsWith("/document.ts")) {
+      replace("children.length = prose.length = 0;", "$&\n    },\n    pending() { return children;");
+    } else if (id.endsWith("/loader.ts")) {
+      replace("  onPreview?: (doc: ScorroDocument) => void,", "$&\n  stage?,");
+      replace("const blocks = collectBlocks(input);", "$& let resets = 0;");
+      replace("blocks.reset();", "$& resets++; stage?.reset();");
+      replace('worker.postMessage({ type: "resume" } satisfies ParseRequest);', "$& if (data.technical) stage?.prepare(blocks.pending());");
+      replace("resolve(blocks.finish(data.root));", "if (stage) Object.assign(data.counts, { staged: stage.count, resets }); $&");
+    } else if (id.endsWith("/surface.ts")) {
+      code = 'import { staging } from ' + source + ';\n' + code;
+      replace("const session = new AbortController();", `$&
+        const stage = !prepared && input.text.length >= 32768 && input.text.length <= SCORRO_LIMIT
+          ? staging(input, session.signal) : undefined;`);
+      replace("loadDocument(source, session.signal)", "loadDocument(source, session.signal, undefined, stage)");
+      replace("loadDocument(input, session.signal, show)", "loadDocument(input, session.signal, show, stage)");
+      replace("const renderer = createRenderer(doc, {", "$&\n      staged: stage?.take(doc),");
+    } else if (id.endsWith("/render.ts")) {
+      replace("const drawn = block.type", `const staged = options.staged?.get(block);
+      if (staged) options.staged.delete(block);
+      const drawn = staged ?? (block.type`);
+      replace("table(block, deferRows) : draw(block);", "table(block, deferRows) : draw(block));");
+      replace('el.setAttribute("data-block", String(index));', 'if (!staged) $&');
+    }
+    return code;
+  } };
+}

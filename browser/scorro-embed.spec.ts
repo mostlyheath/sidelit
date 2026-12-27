@@ -174,7 +174,12 @@ test("Find reaches a specific cell in a wide table and a canceled append never l
     const input = { id: "log", revision: "1", text };
     await a.open(input);
     const revealed = a.reveal(a.find("Record 420").matches[0]);
-    const rect = host.querySelector("tbody tr:nth-child(421) strong")!.getBoundingClientRect();
+    const target = host.querySelector("tbody tr:nth-child(421) strong")!;
+    const rect = target.getBoundingClientRect();
+    getSelection()!.selectAllChildren(target);
+    const anchor = a.selection();
+    const selected = anchor?.ranges.map(({ start, end }) => text.slice(start, end)).join("");
+    getSelection()!.removeAllRanges();
     const pane = host.getBoundingClientRect();
     const visible = rect.top > pane.top && rect.bottom < pane.bottom && rect.left < pane.right && rect.right > pane.left;
     a.dispose();
@@ -189,11 +194,11 @@ test("Find reaches a specific cell in a wide table and a canceled append never l
     const error = await reader.open(input, abort.signal).then(() => "unexpected success", e => e.name);
     await reader.open({ id: "log", revision: "2", text: "New revision" });
     await new Promise<void>(done => requestAnimationFrame(() => done()));
-    return { revealed, visible, partial, error, content: host.textContent };
+    return { revealed, visible, selected, partial, error, content: host.textContent };
   });
   expect(data.partial).toBeGreaterThan(0);
   expect(data.partial).toBeLessThan(430);
-  expect(data).toMatchObject({ revealed: true, visible: true, error: "AbortError", content: "New revision" });
+  expect(data).toMatchObject({ revealed: true, visible: true, selected: "Record 420", error: "AbortError", content: "New revision" });
 });
 
 test("a host retaining an old paragraph does not pin the closed revision", async ({ page }) => {
@@ -712,4 +717,82 @@ test("readers reuse complete models without a worker and reject previews or copi
   expect(result).toEqual({ workers: 0, same: true, sync: true, copy: "TypeError", partial: "TypeError", changed: "Error",
     canceled: "AbortError", stages: ["loading", "drawing", "ready"], intact: true });
   await expect(page.getByText(LAST_REFERENCE)).toBeInViewport();
+});
+
+test("updating a paragraph preserves both panes and moves selection and link ownership to the new revision", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, b, host, links, states }) => {
+    const text = "# Notes\n\nA short **sentence** about [a map][map].\n\n| Item |\n| --- |\n| Beacon |\n\n[map]: map.md";
+    const first = await a.open({ id: "draft", revision: "1", text });
+    await b.open(first);
+    const oldMatch = a.find("short").matches[0], place = a.location()!;
+    const p = host.querySelector("p")!, leaf = p.firstChild!, cell = host.querySelector("td")!.firstChild!;
+    const selection = document.getSelection()!;
+    selection.setBaseAndExtent(cell, 0, cell, 6);
+    const initial = a.selection()!;
+    states.length = 0;
+    const next = { id: "draft", revision: "2", text: text.replace("short", "much longer 🐦") };
+    const doc = await a.update(next);
+    const anchor = a.selection()!;
+    host.querySelector<HTMLElement>('[role="link"]')!.click();
+    const match = a.find("longer").matches[0];
+    const visible = a.reveal(match);
+    selection.setBaseAndExtent(leaf, 2, leaf, 6);
+    const edited = a.selection();
+    const other = document.querySelector("aside p")!.firstChild!;
+    selection.setBaseAndExtent(other, 2, other, 7);
+    return { same: leaf === host.querySelector("p")!.firstChild && cell.isConnected,
+      old: b.selection()?.quote, edited: edited?.quote, quote: anchor.quote, revision: anchor.revision,
+      offset: anchor.ranges[0].start === next.text.indexOf("Beacon"), previous: initial.ranges[0].start === text.indexOf("Beacon"),
+      stale: a.reveal(oldMatch) || a.restore(place), visible, links, stages: states.map(s => s.stage),
+      oldCount: a.find("short").matches.length, peer: b.document === first, current: a.document === doc };
+  });
+  expect(result).toEqual({ same: true, old: "short", edited: "much", quote: "Beacon", revision: "2",
+    offset: true, previous: true, stale: false, visible: true, stages: ["ready"], oldCount: 0, peer: true, current: true,
+    links: [expect.objectContaining({ href: "map.md", revision: "2", id: "draft" })] });
+});
+
+test("updates validate revisions, preserve canceled work and fully reopen structural changes", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, states }) => {
+    const input = { id: "draft", revision: "a", text: "First sentence." };
+    const first = await a.update(input);
+    const next = { ...input, revision: "b", text: "Another sentence." };
+    const error = await a.update({ ...next, revision: "a" }).catch(e => e.message);
+    const aborted = await a.update(next, AbortSignal.abort()).catch(e => e.name);
+    const preserved = a.document === first && await a.update(input) === first;
+    const obsolete = a.update(next);
+    const current = a.update({ ...next, revision: "c", text: "Final sentence." });
+    await Promise.all([obsolete, current]);
+    const p = host.querySelector("p")!;
+    const changed = await a.update({ ...input, revision: "d", text: "# New heading" });
+    a.dispose();
+    return { error, aborted, preserved, stale: states.some(s => s.revision === "b"),
+      stages: states.filter(s => s.revision === "d").map(s => s.stage),
+      heading: changed.headings[0]?.title, replaced: !p.isConnected,
+      disposed: await a.update(input).catch(e => e.message) };
+  });
+  expect(result).toEqual({ error: "Changed text requires a new revision", aborted: "AbortError", preserved: true,
+    stale: false, stages: ["loading", "ready"], heading: "New heading", replaced: true, disposed: "Reader has been disposed" });
+});
+
+test("updates keep an untouched phrase selected in the edited text node and rebuild image metadata", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host }) => {
+    const first = { id: "notes", revision: "1", text: "The old object in the harbour." };
+    await a.open(first);
+    const leaf = host.querySelector("p")!.firstChild!;
+    const at = first.text.indexOf("harbour");
+    document.getSelection()!.setBaseAndExtent(leaf, at, leaf, at + 7);
+    const next = { ...first, revision: "2", text: first.text.replace("old", "newly discovered") };
+    await a.update(next);
+    const selected = a.selection();
+    const withImage = { ...first, revision: "3", text: first.text + "\n\n![Chart](chart.png)" };
+    await a.open(withImage);
+    const image = host.querySelector(".scorro-image")!;
+    await a.update({ ...withImage, revision: "4", text: withImage.text.replace("old", "new") });
+    return { quote: selected?.quote, correct: selected?.ranges[0].start === next.text.indexOf("harbour"),
+      replaced: !image.isConnected && !!host.querySelector(".scorro-image") };
+  });
+  expect(result).toEqual({ quote: "harbour", correct: true, replaced: true });
 });

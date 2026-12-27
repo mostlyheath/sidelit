@@ -16,6 +16,7 @@ The [consumer](../packages/engine/scripts/consumer.ts) uses the public package i
 
 - A strict TypeScript build with NodeNext module resolution, including Markdown math types.
 - A DOM-free import, parse, anchor round trip and resolution of a moved passage from the ESM root in Node.
+- A DOM-free paragraph update and a browser update that keeps the original heading mounted without starting another worker.
 - A Vite production build with a relative base and a Vite development server, both exercised in Chromium with requests restricted to the local server.
 - A separate parser worker and a lazy diagram renderer. Vite may warn about the size of the Pele chunk, which loads on demand.
 - Worker parsing of HTML entities, a search and reveal, Plex Serif and KaTeX fonts, a rendered Pele diagram and reader disposal.

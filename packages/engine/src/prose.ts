@@ -20,7 +20,7 @@ export type ParsedBlock = Root["children"][number] | ProseLine;
 // Every accepted line is a complete top-level block between blank lines.
 // Leave escaping, HTML, entities, literal links and ambiguous delimiters to
 // remark. In particular a word start rules out all list and fence markers.
-function block(source: string, offset: number, line: number, links?: ReadonlySet<string>): ProseLine | undefined {
+export function proseLine(source: string, offset: number, line: number, links?: ReadonlySet<string>): ProseLine | undefined {
   const prefix = /^(#{1,6}) /.exec(source);
   const first = prefix?.[0].length ?? 0;
   if (!/\p{L}/u.test(source[first] ?? "")) return;
@@ -83,8 +83,11 @@ export function visitProse(line: ProseLine, visit: (kind: "text" | Mark[0], from
 
 export function expandBlock(input: string, block: ParsedBlock): Root["children"][number] {
   if (block.type !== "prose") return block;
-  const { line, offset, end, depth } = block;
-  const source = input.slice(offset, end);
+  return expandLine(input.slice(block.offset, block.end), block);
+}
+
+export function expandLine(source: string, block: ProseLine): Root["children"][number] {
+  const { line, offset, depth } = block;
   const point = (i: number) => ({ line, column: i + 1, offset: offset + i });
   // These nodes are frozen before publication. Adjacent siblings can
   // share the same UTF-16 boundary, including the edges of the line.
@@ -126,7 +129,7 @@ export function* leadingProse(text: string, offset: number, lines: number) {
     if (!match || row.lastIndex === text.length || text[row.lastIndex] === "\uFEFF") break;
     // Keep speculative delimiter work bounded even in a single huge line.
     if (match[1].length > 16384 && /[\[*]/.test(match[1])) break;
-    const node = block(match[1], offset, lines + 1, links);
+    const node = proseLine(match[1], offset, lines + 1, links);
     if (!node) break;
     batch.push(node);
     offset = row.lastIndex;
@@ -157,7 +160,7 @@ export function proseRun(text: string, start: number, lines: number, links: Read
     row.lastIndex = offset;
     const match = row.exec(text);
     if (!match || match[1].length > limit) break;
-    const node = block(match[1], offset, lines + 2 * children.length + 1, links);
+    const node = proseLine(match[1], offset, lines + 2 * children.length + 1, links);
     if (!node) break;
     children.push(node);
     offset = row.lastIndex;
@@ -187,7 +190,7 @@ export function prosePreview(input: string): Root | undefined {
     row.lastIndex = offset;
     const match = row.exec(prefix);
     if (!match) break;
-    const parsed = block(match[1], offset, line);
+    const parsed = proseLine(match[1], offset, line);
     if (!parsed || children.length >= 24) return;
     children.push(expandBlock(prefix, parsed));
     offset = row.lastIndex;

@@ -7,7 +7,7 @@ import "@sidelit/scorro/page.css";
 const input: ScorroInput = {
   id: "example",
   revision: "1",
-  text: "# Inputs &amp; outputs\n\nA needle and $x^2$.\n\n~~~mermaid\nflowchart LR\nA --> B\n~~~",
+  text: "# Inputs &amp; outputs\n\nA needle and $x^2$.\n\nFirst report.\n\n~~~mermaid\nflowchart LR\nA --> B\n~~~",
 };
 const host = document.querySelector("main")!;
 prepareParser();
@@ -19,6 +19,9 @@ const ready = reader.open(input).then(async doc => {
   if (paragraph.type !== "paragraph" || !paragraph.children.some(node => node.type === "inlineMath" && node.value === "x^2")) {
     throw Error("Missing inline math");
   }
+  const heading = host.querySelector("h1")!;
+  await reader.update({ ...input, revision: "2", text: input.text.replace("First report", "Revised report") });
+  if (!heading.isConnected || !reader.find("Revised").matches.length) throw Error("Incremental update failed");
   const [match] = reader.find("needle").matches;
   if (!match || !reader.reveal(match)) throw Error("Could not reveal a search result");
   if (!createRenderer(doc).renderBlock(match.block).textContent?.includes("needle")) {

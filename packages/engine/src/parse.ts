@@ -1,3 +1,4 @@
+import { paragraphEdit } from "./incremental";
 import type { Nodes, Root } from "mdast";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
@@ -6,7 +7,7 @@ import remarkMath from "remark-math";
 import { parseDataTable } from "./table";
 import { leadingProse, proseRun, type ParsedBlock } from "./prose";
 import { bodyOffset } from "./frontmatter";
-import { assemble, collectBlocks, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
+import { assemble, collectBlocks, freezeTree, requireComplete, snapshot, type ScorroDocument, type ScorroInput } from "./document";
 
 export { ReadError } from "./frontmatter";
 
@@ -284,4 +285,15 @@ export function parseDocument(source: ScorroInput): ScorroDocument {
     if (part.value === null) blocks.reset();
     else blocks.append(part.value);
   }
+}
+
+/** Parse a replacement snapshot, reusing verified unchanged blocks where possible. */
+export function updateDocument(previous: ScorroDocument, source: ScorroInput): ScorroDocument {
+  requireComplete(previous);
+  const input = snapshot(source);
+  if (previous.input.id === input.id && previous.input.revision === input.revision) {
+    if (previous.input.text !== input.text) throw new Error("Changed text requires a new revision");
+    return previous;
+  }
+  return paragraphEdit(previous, input)?.doc ?? parseDocument(input);
 }

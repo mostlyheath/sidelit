@@ -8,7 +8,7 @@ import { chromium } from "@playwright/test";
 import { build, preview } from "vite";
 import { parseTree } from "../../packages/engine/dist/parse.js";
 import { scorroReport, scorroManual, stationSections, LAST_REFERENCE } from "../scorro-report.ts";
-import { trial, router, split, lazy, delivery, opening, recordRoute } from "./plugin.mjs";
+import { trial, router, split, lazy, delivery, opening, recordRoute, overlap } from "./plugin.mjs";
 
 async function site(candidate) {
   const trialBuild = candidate || preparedPair || deliveryPair;
@@ -18,9 +18,9 @@ async function site(candidate) {
   await build({ configFile: false, root: "bench/wasm-parser", publicDir: false, logLevel: "error",
     resolve: { conditions: ["worker", "module", "browser", "production"] },
     build: { target: "es2022", outDir, emptyOutDir: true },
-    worker: { format: "es", plugins: () => trialBuild ? [trial(useSplit), packed && delivery()] : [] },
+    worker: { format: "es", plugins: () => trialBuild ? [trial(useSplit), packed && delivery(), candidate && overlap()] : [] },
     plugins: [trialBuild && router(useSplit), candidate && opening(), packed && delivery(),
-      recordRoute("counts")],
+      recordRoute("counts"), candidate && overlap()],
   });
   return preview({ configFile: false, build: { outDir }, preview: { host: "127.0.0.1", port: 0 } });
 }
@@ -41,6 +41,9 @@ const cases = [
   ["meridian", scorroReport(80), LAST_REFERENCE, broad ? "mixed" : "js"],
 ];
 if (process.env.VITE_WASM_PACK === "1") cases.push(["stations", scorroManual(), LAST_REFERENCE, "wasm"]);
+const overlapMode = process.env.VITE_WASM_OVERLAP;
+if (overlapMode) cases.push(["reset", manual.repeat(2) +
+  "\n\n## Appendix\n\nSee [this][fake].\n\n~~~\n[fake]: /not-a-definition\n~~~\n\nReset verified.\n", "Reset verified", "mixed"]);
 // Exercise the actual worker, including section overlap, rebasing, compact
 // prose, fallback and final assembly. Serialize away from any performance run.
 async function corpus(server) {
@@ -210,7 +213,7 @@ try {
   else if (checkWorkers) await workers();
   else for (const [sample, text, query, route] of cases) {
     const expected = parseTree(text);
-    let reference, referenceHeadings;
+    let reference, referenceHeadings, referenceDOM;
     for (let round = 0; round < (sample === "blocked" ? 1 : rounds); round++) {
       for (const candidate of round % 2 ? [1, 0] : [0, 1]) {
         const page = await browser.newPage({ viewport: {width: 1280, height: 860} });
@@ -222,7 +225,8 @@ try {
             return route.abort();
           });
           await page.goto("http://127.0.0.1:" + servers[candidate].httpServer.address().port);
-          const result = await page.evaluate(([text, query]) => window.measure(text, query), [text, query]);
+          const verifyDOM = !!overlapMode && round === 0 && (sample === "stations" || sample === "reset");
+          const result = await page.evaluate(args => window.measure(...args), [text, query, verifyDOM]);
           assert.equal(fetched, !!candidate && (broad || sample !== "meridian"), "Unexpected Wasm fetch on " + sample);
           assert.equal(blocked, !!candidate && sample === "blocked");
           assert.equal(result.route, candidate ? route : "js", sample);
@@ -236,8 +240,20 @@ try {
           reference ??= { hit, anchor };
           assert.deepEqual({ hit, anchor }, reference);
           if (round === 0) {
-            const { root, headings } = JSON.parse(await page.evaluate(() => JSON.stringify(window.evidence)));
+            const { root, headings, rendered } = JSON.parse(await page.evaluate(() => JSON.stringify(window.evidence)));
             assert.deepEqual(root, expected);
+            if (verifyDOM) {
+              assert.equal(rendered.anchors.length, 12);
+              if (!candidate) referenceDOM = rendered;
+              else {
+                assert.ok(result.counts.ahead);
+                if (overlapMode === "stage") {
+                  assert.ok(result.counts.staged > 0);
+                  assert.equal(result.counts.resets, sample === "reset" ? 1 : 0);
+                }
+                assert.ok(isDeepStrictEqual(rendered, referenceDOM), "DOM or anchor mismatch in " + sample);
+              }
+            }
             if (!candidate) referenceHeadings = headings;
             else assert.deepEqual(headings, referenceHeadings);
           }

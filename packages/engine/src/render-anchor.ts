@@ -1,17 +1,40 @@
 import type { Nodes } from "mdast";
 import { createAnchor, type ScorroAnchor } from "./anchors";
-import { childSeparator, type ScorroDocument } from "./document";
+import { childSeparator, plainText, type ScorroDocument } from "./document";
 import { activeRange } from "./render-selection";
 
 // A clone, stale preview or neighbouring reader must not supply an identity via data attributes.
 // A host can keep a detached element or range after closing the reader.
 // A surviving element must not keep its whole Markdown revision alive.
-const mounted = new WeakMap<ScorroDocument, WeakMap<HTMLElement, number>>();
-export function registerBlock(el: HTMLElement, doc: ScorroDocument, block: number) {
+const revisions = new WeakMap<ScorroDocument, object>();
+type Mount = { revision: object };
+const mounts = new WeakMap<HTMLElement, Mount>();
+const mounted = new WeakMap<HTMLElement, { mount: Mount; block: number }>();
+
+export function blockRegistry(doc: ScorroDocument, container?: HTMLElement) {
   if (doc.partial) return;
-  let blocks = mounted.get(doc);
-  if (!blocks) mounted.set(doc, blocks = new WeakMap());
-  blocks.set(el, block);
+  let revision = revisions.get(doc);
+  if (!revision) revisions.set(doc, revision = {});
+  const mount = { revision };
+  if (container) mounts.set(container, mount);
+  return (el: HTMLElement, block: number) => mounted.set(el, { mount, block });
+}
+
+// Transfer only the renderer that produced this paragraph. Sharing a
+// completed model between panes does not share a mutable mount.
+export function transferBlocks(previous: ScorroDocument, next: ScorroDocument, page: HTMLElement, el: HTMLElement, block: number) {
+  const mount = mounts.get(page), entry = mounted.get(el);
+  if (!mount || mount.revision !== revisions.get(previous) || entry?.mount !== mount || entry.block !== block) return false;
+  mount.revision = {};
+  revisions.set(next, mount.revision);
+  return true;
+}
+
+// Identical values can appear at multiple coordinates. Never recover a
+// selected cell's identity from its text or a mutable data attribute.
+const cells = new WeakMap<HTMLTableCellElement, { wrapper: HTMLElement; row: number; col: number }>();
+export function registerCell(element: HTMLTableCellElement, wrapper: HTMLElement, row: number, col: number) {
+  cells.set(element, { wrapper, row, col });
 }
 
 /** Verify the rendered block against the exact tree that produced it. Never guess by searching
@@ -32,8 +55,9 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
   }
   while (root.parentNode && root.parentNode !== page) root = root.parentNode;
   if (!(root instanceof HTMLElement)) return;
-  const block = mounted.get(doc)?.get(root);
-  if (block === undefined) return;
+  const entry = mounted.get(root);
+  if (!entry || entry.mount.revision !== revisions.get(doc)) return;
+  const { block } = entry;
 
   let offset = 0;
   let start = startContainer === page ? 0 : undefined;
@@ -102,7 +126,24 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
     }
     return true;
   }
-  if (!visit(doc.root.children[block], root)) return;
+  const node = doc.root.children[block];
+  if (node.type === "table") {
+    // The renderer adds a scroll wrapper, thead and tbody. A range inside
+    // one cell has a precise text offset even when other cells repeat it.
+    const common = range.commonAncestorContainer;
+    const td = (common instanceof Element ? common : common.parentElement)?.closest<HTMLTableCellElement>("th, td");
+    const tr = td?.parentElement, grid = tr?.parentElement?.parentElement;
+    if (!td || !(tr instanceof HTMLTableRowElement) || !(grid instanceof HTMLTableElement) ||
+        grid.parentElement !== root || grid.rows.length !== node.children.length || tr.hasAttribute("inert")) return;
+    const row = tr.rowIndex, col = td.cellIndex;
+    const line = node.children[row], cell = line?.children[col];
+    const identity = cells.get(td);
+    if (!cell || identity?.wrapper !== root || identity.row !== row || identity.col !== col ||
+        line.children.length !== tr.cells.length) return;
+    for (let i = 0; i < row; i++) offset += plainText(node.children[i]).length + childSeparator(node).length;
+    for (let i = 0; i < col; i++) offset += plainText(line.children[i]).length + childSeparator(line).length;
+    if (!visit(cell, td)) return;
+  } else if (!visit(node, root)) return;
   if (endContainer === page) end = offset;
   if (start === undefined || end === undefined) return;
   return createAnchor(doc, { block, start, end });

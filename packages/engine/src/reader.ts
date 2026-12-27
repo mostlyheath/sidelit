@@ -1,6 +1,8 @@
 import { resolveAnchor, type Resolution, type ScorroAnchor } from "./anchors";
 import { findMatches, readingInput, snapshot, validMatch, type ScorroDocument, type ScorroInput, type ScorroMatch } from "./document";
-import { selectionAnchor } from "./render-anchor";
+import { paragraphEdit } from "./incremental";
+import { hasFigures } from "./render";
+import { selectionAnchor, transferBlocks } from "./render-anchor";
 import { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, prepareReflow, reveal, scrollToMatch, type Place, type Stage } from "./surface";
 
 export { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, prepareReflow, prepareReader, reveal, scrollToMatch } from "./surface";
@@ -32,6 +34,8 @@ export interface ScorroReader {
   readonly document: ScorroDocument | undefined;
   /** Resolves after the final append. Pass a completed document to reuse its parse. A new open cancels a pending one. */
   open(input: ScorroInput | ScorroDocument, signal?: AbortSignal): Promise<ScorroDocument>;
+  /** Replace the current snapshot. Safe prose edits keep the mounted page. Other changes use open. */
+  update(input: ScorroInput, signal?: AbortSignal): Promise<ScorroDocument>;
   find(query: string, limit?: number): { matches: ReaderMatch[]; truncated: boolean; tooLong?: boolean };
   selection(): ScorroAnchor | undefined;
   goTo(block: number): boolean;
@@ -93,7 +97,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     view.removeAttribute("aria-busy");
   }
 
-  async function open(source: ScorroInput | ScorroDocument, signal?: AbortSignal) {
+  function checked(source: ScorroInput | ScorroDocument, signal?: AbortSignal) {
     if (disposed) throw new Error("Reader has been disposed");
     if (signal?.aborted) throw canceled();
     const { input: raw, prepared } = readingInput(source);
@@ -102,6 +106,42 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     if ([id, revision].some(s => typeof s !== "string" || !s.trim() || s.length > 4096) || typeof input.text !== "string")
       throw new TypeError("A document needs a nonempty ID and revision, and Markdown text");
     if (current(input) && doc!.input.text !== input.text) throw new Error("Changed text requires a new revision");
+    return { input, prepared };
+  }
+
+  async function update(source: ScorroInput, signal?: AbortSignal) {
+    const { input } = checked(source, signal);
+    if (!complete || !doc) return open(input, signal);
+    if (current(input)) return doc;
+    // Local image grants and metadata belong to the original renderer.
+    const edit = !hasFigures(doc) && paragraphEdit(doc, input);
+    if (!edit) return open(input, signal);
+    const elements = blocksOf(page);
+    const paragraph = elements[edit.block];
+    const leaf = paragraph?.childNodes[edit.child];
+    if (!(paragraph instanceof HTMLParagraphElement) || !page.contains(paragraph) ||
+        !(leaf instanceof Text) || leaf.data !== edit.before || !transferBlocks(doc, edit.doc, page, paragraph, edit.block))
+      return open(input, signal);
+
+    // Keep native ranges in the unchanged prefix and suffix of this leaf.
+    const { before, after } = edit;
+    const length = Math.min(before.length, after.length);
+    let start = 0, tail = 0;
+    while (start < length && before[start] === after[start]) start++;
+    while (tail < length - start && before.at(-1 - tail) === after.at(-1 - tail)) tail++;
+    leaf.replaceData(start, before.length - start - tail, after.slice(start, after.length - tail));
+    doc = edit.doc;
+    const { id, revision } = input;
+    const total = doc.root.children.length;
+    if (options.onState) queueMicrotask(() => {
+      if (doc === edit.doc) options.onState?.({ id, revision, stage: "ready", drawn: total, total, navigable: true });
+    });
+    return doc;
+  }
+
+  async function open(source: ScorroInput | ScorroDocument, signal?: AbortSignal) {
+    const { input, prepared } = checked(source, signal);
+    const { id, revision } = input;
     close();
     const request = generation;
     view.setAttribute("aria-busy", "true");
@@ -111,7 +151,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
       // Host callbacks may replace or dispose the reader. Keep them outside
       // the rendering transaction and suppress superseded notifications.
       queueMicrotask(() => {
-        if (request === generation) options.onState?.({ id, revision, stage, drawn, total, navigable });
+        if (request === generation && (!complete || current(input))) options.onState?.({ id, revision, stage, drawn, total, navigable });
       });
     }
     notify("loading");
@@ -145,7 +185,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
           reject(new Error(state.error));
         }
       }, !options.onLink ? undefined : (href, label, block) => {
-        if (request === generation && doc) options.onLink?.({ id, revision, href, label, block });
+        if (request === generation && doc) options.onLink?.({ id: doc.input.id, revision: doc.input.revision, href, label, block });
       });
       release = () => {
         settled();
@@ -178,7 +218,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
 
   return {
     get document() { return complete ? doc : undefined; },
-    open,
+    open, update,
     find(query, limit) {
       if (!doc) return { matches: [], truncated: true };
       if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw new RangeError("Invalid match limit");

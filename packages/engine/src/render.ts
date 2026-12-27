@@ -1,7 +1,7 @@
 import type { Definition, Nodes, Parents, Table } from "mdast";
 import { indexRichBlocks, visitParagraph, type ScorroDocument } from "./document";
 import { diagramRenderer, mathRenderer } from "./render-graphics";
-import { registerBlock } from "./render-anchor";
+import { blockRegistry, registerCell } from "./render-anchor";
 
 export { expandMedia } from "./render-zoom";
 export { installMathSelection } from "./render-selection";
@@ -46,6 +46,10 @@ export interface ImageSource {
 // The element must belong to this renderer and revision. Never take a file
 // reference from a DOM attribute. Retaining a detached element keeps no tree.
 const figures = new WeakMap<ScorroDocument, WeakMap<Element, ImageSource>>();
+
+export function hasFigures(doc: ScorroDocument) {
+  return figures.has(doc);
+}
 
 /** Local figure metadata only. The host must authorize any read. */
 export function imageSource(doc: ScorroDocument, element: Element): ImageSource | undefined {
@@ -140,6 +144,7 @@ interface Footnote {
 
 export function createRenderer(doc: ScorroDocument, options: RendererOptions = {}): ScorroRenderer {
   const blocks = doc.root.children;
+  const registerBlock = blockRegistry(doc, options.container);
   const link = linkRenderer(options);
   const drawDiagram = diagramRenderer(options.signal);
   const headings = new Map<number, string>();
@@ -199,6 +204,7 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
         if (!index) td.scope = "col";
         const align = node.align?.[col];
         if (align) td.style.textAlign = align;
+        registerCell(td, wrap, index, col);
         tr.append(children(td, cell));
       });
       return tr;
@@ -366,7 +372,7 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
       const drawn = block.type === "table" ? table(block, deferRows) : draw(block);
       const el = drawn instanceof Text ? element("p", undefined, drawn.data) : drawn;
       el.setAttribute("data-block", String(index));
-      registerBlock(el, doc, index);
+      registerBlock?.(el, index);
       const heading = headings.get(index);
       if (heading !== undefined) el.setAttribute("data-anchor", heading);
       return el;

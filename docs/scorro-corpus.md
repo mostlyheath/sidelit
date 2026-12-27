@@ -132,3 +132,28 @@ The [12 Chromium sessions](../bench/corpus/reopen.jsonl) compare `8b6ab5a` and t
 With Scorro Find and fast file changes, the updated reader avoided roughly 140–170 MiB of peak resident memory in these runs. Browser Find can force layout through the entire document immediately. Its highest peak stayed near 930 MiB. After five seconds of idle time, search results overlapped and the longest measured frame intervals during the wait were 40 and 35 ms before, 32 and 33 ms after.
 
 After replacing the report and collecting garbage, all sessions had 152 DOM nodes and 152–166 MiB of resident memory. The [embedding tests](../browser/scorro-embed.spec.ts) separately check that holding one detached paragraph cannot keep the original document object alive and that replacing a report cancels pending background layout. These measurements cover Chromium on Linux. Repeat on native devices before setting memory expectations for a phone or a Mac.
+
+## One-paragraph updates
+
+The [production reader benchmark](../bench/corpus/update.mjs) changes one sentence in an open document. It compares Scorro's `reader.update` and `reader.open` on identical full snapshots. This measures a revision of an existing page. Cold starts, initial Complete DOM and comparisons with other engines are separate workloads.
+
+```sh
+pnpm --silent bench:scorro:update 7 > /tmp/scorro-reopen.jsonl
+pnpm --silent bench:scorro:update 20 --find > /tmp/scorro-find.jsonl
+pnpm exec node bench/corpus/update/summary.mjs /tmp/scorro-reopen.jsonl /tmp/scorro-find.jsonl
+```
+
+Run the [summary](../bench/corpus/update/summary.mjs) without arguments to check the recorded samples. The local performance check targets at least a tenfold reduction in median time to ready. It flags a median same-page native Find slowdown above 10% for investigation. That tolerance accounts for timing noise. Inspect both Find comparisons before making performance claims.
+
+**Fresh pages** · [Seven pairs](../bench/corpus/update/reopen.jsonl) per input on headless Linux Chromium 159.0.8154.6. Each operation starts in a new page with the original document open, the fonts ready and a previous search for the last reference. The order alternates. Meridian changes a paragraph with emphasis and a reference link in chapter 640 of 1,280. The manual changes its introduction before 1,280 sections with tables, code and lists.
+
+| Median milliseconds | Meridian update | Meridian reopen | Manual update | Manual reopen |
+| --- | ---: | ---: | ---: | ---: |
+| Ready | 9.1 | 404.7 | 3.9 | 1,476.2 |
+| Elapsed through two animation frames | 32.3 | 428.8 | 31.3 | 1,502.9 |
+| Indexed Find for new text | 5.7 | 6.6 | 2.3 | 7.3 |
+| Native Find for last reference | 145.0 | 946.4 | 70.5 | 60.2 |
+
+Ready ends at promise resolution. The frame measurement includes that interval and gives the browser time for layout. It does not measure display hardware. The supplied strings are already in the browser. Each update kept the original heading mounted, started zero workers and found the changed text. Native Find uses Chromium's `window.find`. The reader must map its selection to the correct revision and source offset. A quick reopen of a large report can defer offscreen layout, which moves work into the first native search.
+
+**Settled pages** · Native Find on the manual took 10.3 ms longer after updating than after reopening in the fresh-page run. A [separate comparison](../bench/corpus/update/find.jsonl) holds the reader and DOM constant. After one warmup pair it alternates editing and leaving the document alone, starting each search at the first heading. Over 20 pairs, median native Find took 119.05 ms after editing Meridian and 124.65 ms without an edit. The manual took 64.15 ms and 65.70 ms respectively. These results cover two fixtures in one browser.
