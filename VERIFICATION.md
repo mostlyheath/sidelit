@@ -2067,3 +2067,9 @@ Small fixes after design steps 17 to 22, looked at only in the headless Chromium
 ## Known risk
 
 The hash check plus atomic replace protects against observed conflicts and partial saves, but is not an interprocess lock. A writer can race the final check. Recovery is on unless turned off, is not encrypted, and is not a backup. A crash can lose edits after the last successful checkpoint. Without recovery, unsaved drafts remain memory-only.
+
+## Sidelit iOS · 2026-12-27
+
+The host passed 120 unit and 78 integration tests, formatting and Clippy. A setup-message change also passed the focused tailnet tests and a static release build. Linux passed frontend type checks, 1,571 tests with five skipped, all 19 client tests, desktop formatting and locked check, and 417 desktop tests plus four manifest tests. Two desktop tests were ignored and four real Rex cases filtered out. The iOS web bundle passed continuous and section tests in both Linux Chromium and WebKit.
+
+Slarti ran 11 XCTest cases including all four private workloads on a dedicated simulator. A subsequent native view test loads a generated report, navigates, rebuilds the protected library and returns to the saved position with no host. Its original standalone UIKit window lacked an active SwiftUI scene environment, so the app withheld the opened receipt. The test now passes the actual window activation state into its SwiftUI hierarchy. The generated suite passed 11 cases with the private workload skipped on that run. See the [evidence and release record](docs/ios-progress.md). No physical-device results yet.

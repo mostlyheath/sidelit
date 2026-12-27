@@ -49,8 +49,27 @@ print("Sidelit iOS apps",apps.count)
 guard apps.count == 1, let id = apps.first?["id"] as? String else { exit(2) }
 let groupName = "Sidelit Internal"
 let setup = CommandLine.arguments.contains("--internal")
-let builds = try await api("builds?filter[app]=\(id)&sort=-uploadedDate&limit=3")
+let distribute = CommandLine.arguments.contains("--distribute")
+let checking = CommandLine.arguments.contains("--verify")
+let versionFilter: String
+if distribute || checking {
+    guard CommandLine.arguments.count == 3,
+          ["--distribute","--verify"].contains(CommandLine.arguments[1]),
+          CommandLine.arguments[2].range(of: #"^[0-9]+(\.[0-9]+){0,2}$"#, options:.regularExpression) != nil else {
+        print("Specify a single numeric build number")
+        exit(2)
+    }
+    versionFilter = "&filter[version]=" + CommandLine.arguments[2]
+} else { versionFilter = "" }
+let builds = try await api("builds?filter[app]=\(id)&sort=-uploadedDate&limit=3" + versionFilter)
+if !versionFilter.isEmpty && builds.count > 1 { print("Ambiguous build number"); exit(2) }
 print("App ID",id)
+if builds.isEmpty {
+    for upload in try await api("apps/\(id)/buildUploads?limit=5") {
+        let attributes = attrs(upload)
+        print("Upload",attributes["cfBundleVersion"] ?? "",(attributes["state"] as? Object)?["state"] ?? "pending")
+    }
+}
 for build in builds {
     let info = attrs(build)
     print("Build",info["version"] ?? "",info["processingState"] ?? "")
@@ -69,17 +88,39 @@ let holders = try await api("users").filter { (attrs($0)["roles"] as? [String])?
 guard holders.count == 1, let login = attrs(holders[0])["username"] as? String else { exit(3) }
 let testers = try await api("betaTesters?limit=200").filter { attrs($0)["email"] as? String == login }
 guard testers.count == 1, let tester = testers.first?["id"] as? String else { exit(3) }
+print("Internal group automatic distribution",attrs(groups[0])["hasAccessToAllBuilds"] ?? "unspecified")
 let memberPath = "betaGroups/\(group)/betaTesters"
-let members = try await api(memberPath)
-if setup && members.isEmpty {
+if setup, try await api(memberPath).isEmpty {
     _ = try await api("betaGroups/\(group)/relationships/betaTesters",body:["data":[["type":"betaTesters","id":tester]]])
 }
-let verified = try await api(memberPath)
-guard verified.count == 1, verified[0]["id"] as? String == tester else { print("Check group membership"); exit(4) }
-print("Only the account holder is in the internal group")
+let members = try await api(memberPath)
+guard members.allSatisfy({ $0["id"] as? String == tester }) else { print("Unexpected member"); exit(4) }
+print("Account holder in internal group",members.count == 1)
 if let build = builds.first, let bid = build["id"] as? String {
+    let info = attrs(build)
     let state = try await api("builds/\(bid)/buildBetaDetail")
-    print("Internal state", state.first.map {attrs($0)["internalBuildState"] ?? "unknown"} ?? "pending")
-    let assigned = try await api("betaGroups/\(group)/builds?limit=200")
-    print("Newest build in group", assigned.contains { $0["id"] as? String == bid })
-}
+    let internalState = state.first.map {attrs($0)["internalBuildState"] as? String ?? "unknown"} ?? "pending"
+    print("Internal state",internalState)
+    let buildPath = "betaGroups/\(group)/builds?limit=200"
+    func assigned() async throws -> Bool {
+        try await api(buildPath).contains { $0["id"] as? String == bid }
+    }
+    if distribute &&
+        info["version"] as? String == CommandLine.arguments[2] && info["processingState"] as? String == "VALID" {
+        if try await api("builds/\(bid)/betaBuildLocalizations").isEmpty {
+            let overview = "Pair a private host and send a Markdown report to your iPhone. Try searching near the end, following a citation, highlighting a passage and reopening offline. Check both continuous and section reading. Please omit private documents and screenshots from feedback."
+            _ = try await api("betaBuildLocalizations",body:["data":["type":"betaBuildLocalizations",
+                "attributes":["locale":"en-US","whatsNew":overview],"relationships":["build":["data":["id":bid,"type":"builds"]]]]])
+        }
+        if try await !assigned() {
+            _ = try await api("betaGroups/\(group)/relationships/builds",body:["data":[["type":"builds","id":bid]]])
+        }
+    }
+    let inGroup = try await assigned()
+    print("Build in group",inGroup)
+    let localized = try await api("builds/\(bid)/betaBuildLocalizations")
+    print("Test instructions available",localized.contains { !(attrs($0)["whatsNew"] as? String ?? "").isEmpty })
+    if members.count == 1 && inGroup && internalState == "IN_BETA_TESTING" && info["processingState"] as? String == "VALID" {
+        print("Verified internal availability")
+    } else { exit(5) }
+} else { print("Awaiting build"); exit(6) }
