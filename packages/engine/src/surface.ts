@@ -4,6 +4,7 @@ import { patchRows, reindexBlocks } from "./render-anchor";
 import { type BlockEdit, assemble, blockOffset, blockText, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
 import { prosePreview } from "./prose";
 import { loadDocument, prepareParser } from "./loader";
+import { appendCode } from "./render-code";
 import { createPatchRenderer, createRenderer, installMathSelection, type ScorroRenderer } from "./render";
 
 /** Optional. Overlap parser and font startup with opening a reading surface. */
@@ -49,6 +50,12 @@ export function patchPage(page: HTMLElement, view: HTMLElement, previous: Scorro
   if (!parent || (parent !== page && (parent.parentElement !== page || !parent.classList.contains("sc-batch")))) return false;
   const removed = blocks.slice(first, first + remove);
   if (removed.some(el => !page.contains(el))) return false;
+  // No later block can move on a final code append. Avoid a layout read.
+  if (remove === 1 && first === blocks.length - 1 && anchor.tagName === "PRE" &&
+      fragment.root.children.length === 1 && appendCode(page, previous, next, first, anchor)) {
+    layoutRevision.get(page)?.(next);
+    return true;
+  }
   function renderRows(start?: number, tail = 0) {
     const node = fragment.root.children[0];
     if (start === undefined || node.type !== "table") return createPatchRenderer(fragment, page).renderBlock(0);

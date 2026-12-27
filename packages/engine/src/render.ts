@@ -306,6 +306,7 @@ function renderer(doc: ScorroDocument, options: RendererOptions, link: LinkFacto
         if (node.lang) code.dataset.language = node.lang;
         pre.append(code);
         if (node.lang?.toLowerCase() === "mermaid") return drawDiagram(node.value, pre);
+        if (!doc.partial && node === blocks.at(-1)) syntax.register(pre, code);
         if (node.lang && !doc.partial) syntax.observe(code, node.lang, node.value.length);
         return pre;
       }

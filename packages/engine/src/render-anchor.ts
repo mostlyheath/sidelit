@@ -96,11 +96,29 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
     if (node.type === "definition") return !range!.intersectsNode(el);
     if (node.type === "text" || node.type === "inlineCode" || node.type === "code" || node.type === "html") {
       const value = node.value;
-      if (node.type === "code" && el.nodeName !== "PRE") return false;
       if (node.type === "html" && (!(el instanceof HTMLElement) || !el.matches("code.scorro-source") ||
           el.firstChild?.nodeType !== Node.TEXT_NODE)) return false;
       if (el.textContent !== value) return false;
-      // Code has one or two wrappers. Element boundaries count children, text boundaries count UTF-16.
+      // A streamed sample can contain several direct text leaves. Verify
+      // the complete sample before translating any endpoint within it.
+      if (node.type === "code") {
+        const code = el.firstChild;
+        if (el.nodeName !== "PRE" || code?.nodeName !== "CODE" || code.nextSibling) return false;
+        if (el === startContainer) start = offset + (startOffset ? value.length : 0);
+        if (el === endContainer) end = offset + (endOffset ? value.length : 0);
+        for (let i = 0; i <= code.childNodes.length; i++) {
+          if (code === startContainer && i === startOffset) start = offset;
+          if (code === endContainer && i === endOffset) end = offset;
+          if (i === code.childNodes.length) break;
+          const child = code.childNodes[i];
+          if (!(child instanceof Text)) return false;
+          if (child === startContainer) start = offset + startOffset;
+          if (child === endContainer) end = offset + endOffset;
+          offset += child.length;
+        }
+        return true;
+      }
+      // Element boundaries count children, text boundaries count UTF-16.
       let leaf = el;
       while (leaf.nodeType === Node.ELEMENT_NODE) {
         if (leaf.childNodes.length !== 1) return false;
