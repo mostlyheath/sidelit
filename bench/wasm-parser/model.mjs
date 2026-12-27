@@ -2,9 +2,27 @@
 const names = ["", "paragraph", "heading", "text", "inlineCode", "code", "link",
   "strong", "emphasis", "list", "listItem", "table", "tableRow", "tableCell",
   "blockquote", "thematicBreak", "softBreak", "delete", "image", "display", "html", "tableCode", "raggedRow",
-  "escaped", "entity"];
+  "escaped", "entity", "checkedItem", "uncheckedItem", "autolink", "email",
+  "definition", "reference", "collapsed", "shortcut"];
 const entities = { "&amp;": "&", "&gt;": ">", "&lt;": "<", "&quot;": '"', "&apos;": "'" };
 const unsupported = Symbol("unsupported");
+
+// Pulldown has validated the syntax. Only reconstruct values that can
+// be sliced verbatim, without decoding escapes, entities or continuations.
+function destination(node, source) {
+  const value = source.replace(/^ +| +$/g, "");
+  if (/[\\\n]|&(?:#\w+|[a-zA-Z]\w*);/.test(value)) throw unsupported;
+  const match = /^(?:<([^<>]*)>|([^\s<>]*))(?: +(?:"([^"]*)"|'([^']*)'|\(([^()]*)\)))?$/.exec(value);
+  if (!match) throw unsupported;
+  node.url = match[1] ?? match[2];
+  node.title = (match[3] ?? match[4] ?? match[5]) || null;
+}
+
+function label(node, value) {
+  if (!/^[a-zA-Z0-9*._ -]+$/.test(value) || !value.trim()) throw unsupported;
+  node.label = value;
+  node.identifier = value.trim().replace(/ +/g, " ").toLowerCase();
+}
 
 export function decode(text, words, parseRow) {
   const repaired = new Set();
@@ -52,6 +70,11 @@ export function decode(text, words, parseRow) {
         repaired.add(row);
         result.push(row);
         continue;
+      } else if (type === "definition") {
+        const split = raw.indexOf("]:");
+        if (split < 2 || raw[0] !== "[") throw unsupported;
+        label(node, raw.slice(1, split));
+        destination(node, raw.slice(split + 2));
       } else if (type === "html") {
         node.value = raw;
       } else if (type === "tableCode") {
@@ -85,17 +108,33 @@ export function decode(text, words, parseRow) {
             }
             break;
           case "heading": {
-            const prefix = /^#{1,6} /.exec(raw);
-            if (!prefix || !items.length) throw unsupported;
-            node.depth = prefix[0].length - 1;
+            const underline = /\n {0,3}(=+|-+)$/.exec(raw);
+            const prefix = /^(#{1,6})(?: |$)/.exec(raw);
+            if (underline) node.depth = underline[1][0] === "=" ? 1 : 2;
+            else if (prefix) node.depth = prefix[1].length;
+            else throw unsupported;
             break;
           }
+          case "email":
+          case "autolink":
+            if (items.length !== 1 || items[0].value !== raw.slice(1, -1)) throw unsupported;
+            node.type = "link";
+            node.url = (type === "email" ? "mailto:" : "") + items[0].value;
+            node.title = null;
+            break;
+          case "reference":
+          case "shortcut":
+          case "collapsed":
+            node.type = "linkReference";
+            node.referenceType = type === "reference" ? "full" : type;
+            label(node, type === "reference" ? raw.slice(raw.lastIndexOf("[") + 1, -1)
+              : raw.slice(1, type === "collapsed" ? -3 : -1));
+            break;
           case "image":
           case "link": {
-            const dest = /\]\(([^\s()<>\\&]+)\)$/.exec(raw);
-            if (!dest) throw unsupported;
-            node.url = dest[1];
-            node.title = null;
+            const split = items.at(-1)?.position.end.offset - from || (type === "image" ? 2 : 1);
+            if (!raw.startsWith("](", split) || !raw.endsWith(")")) throw unsupported;
+            destination(node, raw.slice(split + 2, -1));
             if (type === "image") {
               if (items.length > 1 || (items.length && items[0].type !== "text")) throw unsupported;
               node.alt = items[0]?.value ?? "";
@@ -112,19 +151,33 @@ export function decode(text, words, parseRow) {
             node.spread = separated(items);
             break;
           }
+          case "checkedItem":
+          case "uncheckedItem":
           case "listItem": {
             if (!/^(?:[-+*]|\d{1,9}[.)]) /.test(raw) || !items.length) throw unsupported;
             // Tight lists omit paragraph events. Restore the source range
             // from the first and last inline, leaving nested blocks intact.
-            let n = 0;
-            while (n < items.length && ["text","strong","emphasis","inlineCode","link","delete","image"].includes(items[n].type)) n++;
-            if (n) {
-              const inline = items.splice(0, n);
-              items.unshift({ type: "paragraph", children: inline, position: {
-                start: { ...inline[0].position.start }, end: { ...inline.at(-1).position.end },
+            const inline = child => ["text","strong","emphasis","inlineCode","link","linkReference","delete","image"].includes(child.type);
+            for (let j = 0; j < items.length; j++) {
+              if (!inline(items[j])) continue;
+              let n = j + 1;
+              while (n < items.length && inline(items[n])) n++;
+              const run = items.slice(j, n);
+              items.splice(j, n - j, { type: "paragraph", children: run, position: {
+                start: { ...run[0].position.start }, end: { ...run.at(-1).position.end },
               } });
             }
-            node.checked = null;
+            node.type = "listItem";
+            node.checked = type === "listItem" ? null : type === "checkedItem";
+            if (node.checked !== null) {
+              const marker = /^(?:[-+*]|\d{1,9}[.)]) +\[[ xX]\] /.exec(raw);
+              const first = items[0];
+              if (!marker || first.type !== "paragraph" || !first.children.length ||
+                  first.position.start.offset !== from + marker[0].length) throw unsupported;
+              // mdast removes the marker from a leading text leaf. With
+              // leading formatting the paragraph still starts at the '['.
+              if (first.children[0].type !== "text") first.position.start = point(first.position.start.offset - 4);
+            }
             node.spread = separated(items);
             break;
           }

@@ -185,6 +185,8 @@ The largest increase in median settled Find time was 9.6 ms for paragraph insert
 
 The [48-row table editing comparison](../bench/wasm-parser/session/tables.md) measures repeated cell and row changes with live search. It includes results for the standard reader and the experimental Rust index.
 
+The [session compatibility checks](../bench/wasm-parser/session/README.md#task-lists-links-and-emphasis) compare task lists, links, references and emphasis with a fresh Scorro parse. They also verify search results, checkbox selections and navigation after edits.
+
 Run the two manual cases with the same fixture and search target as the [structural update comparison](#structural-updates).
 
 ```sh

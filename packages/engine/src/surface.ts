@@ -4,7 +4,7 @@ import { patchRows, reindexBlocks } from "./render-anchor";
 import { type BlockEdit, assemble, blockOffset, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
 import { prosePreview } from "./prose";
 import { loadDocument, prepareParser } from "./loader";
-import { createRenderer, installMathSelection, type ScorroRenderer } from "./render";
+import { createPatchRenderer, createRenderer, installMathSelection, type ScorroRenderer } from "./render";
 
 /** Optional. Overlap parser and font startup with opening a reading surface. */
 export function prepareReader() {
@@ -47,10 +47,10 @@ export function patchPage(page: HTMLElement, view: HTMLElement, previous: Scorro
   if (removed.some(el => !page.contains(el))) return false;
   function renderRows(start?: number, tail = 0) {
     const node = fragment.root.children[0];
-    if (start === undefined || node.type !== "table") return createRenderer(fragment).renderBlock(0);
+    if (start === undefined || node.type !== "table") return createPatchRenderer(fragment, page).renderBlock(0);
     const children = [node.children[0], ...node.children.slice(1 + start, node.children.length - tail)];
     const root = { ...fragment.root, children: [{ ...node, children }] };
-    return createRenderer({ ...fragment, root }).renderBlock(0);
+    return createPatchRenderer({ ...fragment, root }, page).renderBlock(0);
   }
   const spot = view.scrollTop > 0 ? place(view, page) : undefined;
   if (remove === 1 && (isRowFragment(fragment) || sameTableHeader(previous, first, fragment)) &&
@@ -59,7 +59,7 @@ export function patchPage(page: HTMLElement, view: HTMLElement, previous: Scorro
     if (spot && spot.block > first) reveal(view, page, spot);
     return true;
   }
-  const renderer = createRenderer(fragment);
+  const renderer = createPatchRenderer(fragment, page);
   const added = fragment.root.children.map((_, i) => renderer.renderBlock(i));
   const shift = added.length - remove;
   if (!reindexBlocks(previous, next, page, blocks, first, remove, added)) return false;

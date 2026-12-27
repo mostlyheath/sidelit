@@ -65,7 +65,7 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
 
   // The renderer emits one direct child per AST child in ordinary prose. Reject unsupported
   // structures instead of attempting to infer offsets from KaTeX glyphs or chrome.
-  function visit(node: Nodes, el: Node): boolean {
+  function visit(node: Nodes, el: Node, task?: boolean): boolean {
     if (node.type === "math" || node.type === "inlineMath") {
       if (!(el instanceof HTMLElement) || el.dataset.tex !== node.value) return false;
       if (el.contains(startContainer)) start = offset;
@@ -113,8 +113,14 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
       return true;
     }
     if (!("children" in node)) return false;
-    const skip = node.type === "footnoteDefinition" ? 1 : 0;
-    if (skip && (!(el.firstChild instanceof HTMLElement) || !el.firstChild.matches("sup.scorro-reference"))) return false;
+    const check = node.type === "listItem" ? node.checked : undefined;
+    const paragraph = check != null && node.children[0]?.type === "paragraph";
+    const marker = paragraph ? undefined : check ?? task;
+    const footnote = node.type === "footnoteDefinition";
+    const skip = footnote || marker != null ? 1 : 0;
+    if (footnote && (!(el.firstChild instanceof HTMLElement) || !el.firstChild.matches("sup.scorro-reference"))) return false;
+    if (marker != null && (!(el.firstChild instanceof HTMLInputElement) ||
+        !el.firstChild.matches("input.scorro-task[type=checkbox]:disabled") || el.firstChild.checked !== marker)) return false;
     if (node.children.length + skip !== el.childNodes.length) return false;
     if (skip && el === startContainer && !startOffset) start = offset;
     const gap = childSeparator(node).length;
@@ -122,7 +128,8 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
       if (el === endContainer && i + skip === endOffset) end = offset;
       if (i && i < node.children.length) offset += gap;
       if (el === startContainer && i + skip === startOffset) start = offset;
-      if (i < node.children.length && !visit(node.children[i], el.childNodes[i + skip])) return false;
+      if (i < node.children.length && !visit(node.children[i], el.childNodes[i + skip],
+        paragraph && !i ? check : undefined)) return false;
     }
     return true;
   }

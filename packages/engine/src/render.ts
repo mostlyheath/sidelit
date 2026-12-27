@@ -36,7 +36,8 @@ function permitted(link: string) {
   return !/^[^/?#]*:/.test(link) || /^(https?:\/\/|mailto:)/i.test(link);
 }
 
-const bindings = new WeakMap<HTMLElement, () => void>();
+type LinkFactory = (url: string, title?: string | null) => HTMLElement;
+const bindings = new WeakMap<HTMLElement, { detach: () => void; link: LinkFactory }>();
 
 export interface ImageSource {
   readonly reference: string;
@@ -64,7 +65,7 @@ function registerImage(doc: ScorroDocument, image: HTMLElement, reference: strin
   registry.set(image, Object.freeze({ reference, ...(title && { title }) }));
 }
 
-function linkRenderer({ container, signal, onLink }: RendererOptions) {
+function linkRenderer({ container, signal, onLink }: RendererOptions): LinkFactory {
   // Only original elements from this renderer can activate a destination. Never read it back from the DOM.
   const urls = new WeakMap<Element, string>();
   function activate(event: MouseEvent | KeyboardEvent) {
@@ -91,14 +92,14 @@ function linkRenderer({ container, signal, onLink }: RendererOptions) {
   }
 
   if (container && !signal?.aborted) {
-    bindings.get(container)?.();
+    bindings.get(container)?.detach();
     const detach = () => {
       container.removeEventListener("click", activate);
       container.removeEventListener("keydown", activate);
       signal?.removeEventListener("abort", detach);
       bindings.delete(container);
     };
-    bindings.set(container, detach);
+    bindings.set(container, { detach, link });
     signal?.addEventListener("abort", detach, { once: true });
     if (onLink) {
       container.addEventListener("click", activate);
@@ -109,7 +110,7 @@ function linkRenderer({ container, signal, onLink }: RendererOptions) {
   // A host can modify any live link without affecting the next one.
   let shell: HTMLAnchorElement | undefined;
   let lastAllowed: string | undefined;
-  return (url: string, title?: string | null) => {
+  function link(url: string, title?: string | null) {
     if (!onLink || signal?.aborted) return element("span");
     if (!lastAllowed || url !== lastAllowed) {
       if (!permitted(url)) return element("span");
@@ -128,7 +129,8 @@ function linkRenderer({ container, signal, onLink }: RendererOptions) {
       a.onkeydown = activate;
     }
     return a;
-  };
+  }
+  return link;
 }
 
 function destination(raw: string) {
@@ -142,11 +144,20 @@ interface Footnote {
   number?: number;
 }
 
+// Staged fragments must register new anchors with the mounted page's
+// private URL map without replacing its listener or destination index.
+export function createPatchRenderer(doc: ScorroDocument, page: HTMLElement): ScorroRenderer {
+  return renderer(doc, {}, bindings.get(page)?.link ?? linkRenderer({}));
+}
+
 export function createRenderer(doc: ScorroDocument, options: RendererOptions = {}): ScorroRenderer {
+  return renderer(doc, options, linkRenderer(options));
+}
+
+function renderer(doc: ScorroDocument, options: RendererOptions, link: LinkFactory): ScorroRenderer {
   const blocks = doc.root.children;
   const targets = new Map<string, number>();
   const registerBlock = blockRegistry(doc, targets, options.container);
-  const link = linkRenderer(options);
   const drawDiagram = diagramRenderer(options.signal);
   const headings = new Map<number, string>();
   for (const { block, id } of doc.headings) {

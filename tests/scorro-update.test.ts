@@ -216,7 +216,9 @@ describe("edits inside a previously verified list or table", () => {
 });
 
 describe("local Markdown and table source positions", () => {
-  it.each(["> ab\n> continued ab", "> ~~ab~~\n>\n> **ab**", "***", "A &amp; ab and \\*ab\\*"])(
+  it.each(["> ab\n> continued ab", "> ~~ab~~\n>\n> **ab**", "***", "A &amp; ab and \\*ab\\*",
+    "- [x] **ab**\n  - [ ] 東京 ab", "1. [ ] ab\n\n2. [X] ab", "ab\n===", "[**ab**](/ab \"ab\")",
+    "> [ab](<file name>)", "<ab@example.org>", "| A |\n| - |\n| [ab](#title) |"])(
     "keeps the mounted prefix and matches a new parse for %j", replacement => {
       const start = "# Title\n\n";
       const end = "\n\nTail.";
@@ -229,6 +231,14 @@ describe("local Markdown and table source positions", () => {
         expect(next.input.text.slice(range.start, range.end)).toBe("ab");
         expect(matchSourceText(next, range)).toEqual(hit);
       }
+    });
+
+  it.each(["[ref]", "[ref][]", "[ab][ref]", "- [x] [ref]", "[ab](/x) [ref]", "See [[ref]](/x)"])(
+    "rechecks remote definitions in %j", replacement => {
+      const doc = parseDocument(input("# Title\n\nBefore\n\n[ref]: /ab", "1"));
+      const next = updateDocument(doc, input(doc.input.text.replace("Before", replacement)));
+      expect(next.root).toEqual(parseTree(next.input.text));
+      expect(next.root.children[0]).not.toBe(doc.root.children[0]);
     });
 
   it("maps escaped inline code pipes without decoding other code punctuation", () => {

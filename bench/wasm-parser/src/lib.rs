@@ -36,6 +36,14 @@ enum Kind {
     RaggedRow,
     Escaped,
     Entity,
+    CheckedItem,
+    UncheckedItem,
+    Autolink,
+    Email,
+    Definition,
+    Reference,
+    Collapsed,
+    Shortcut,
 }
 
 // Most bytes are ASCII. Store only changes to the byte-to-UTF-16 delta.
@@ -56,13 +64,14 @@ fn offsets(text: &str) -> impl Fn(usize) -> u32 {
 
 // A literal event may start *after* an escape. Inspect its neighbors in
 // the source and check possible GFM constructs in one pass over the bytes.
-fn plain_text(source: &[u8], start: usize, raw: &[u8]) -> bool {
+fn plain_text(source: &[u8], start: usize, raw: &[u8], literal_emphasis: bool) -> bool {
     if start > 0 && source[start - 1] == b'\\' {
         return false;
     }
     for (i, byte) in raw.iter().enumerate() {
         let at = start + i;
         match byte {
+            b'*' | b'_' if literal_emphasis => continue,
             b'$' | b'[' | b']' | b'>' | b'~' | b'\\' | b'*' | b'`' => return false,
             b':' if raw[i..].starts_with(b"://") => return false,
             b'w' | b'W'
@@ -86,6 +95,48 @@ fn plain_text(source: &[u8], start: usize, raw: &[u8]) -> bool {
     true
 }
 
+// Runs that can both open and close can group differently under the
+// two parsers' multiple-of-three rules. For mixed widths, require all
+// such markers to be consumed. Long interior runs can differ even then.
+fn allow_literal_emphasis(bytes: &[u8]) -> Option<bool> {
+    let mut widths = [0, 0];
+    let mut mixed = [false; 2];
+    let mut interior = [0, 0];
+    let mut i = 0;
+    while i < bytes.len() {
+        let marker = bytes[i];
+        if !matches!(marker, b'*' | b'_' | b'~') {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while bytes.get(i) == Some(&marker) {
+            i += 1;
+        }
+        // JS classifies individual UTF-16 units beside non-BMP symbols.
+        if bytes.get(i).is_some_and(|&c| c >= 0xf0) || (start >= 4 && bytes[start - 4] >= 0xf0) {
+            return None;
+        }
+        if marker != b'~' {
+            let n = usize::from(marker == b'_');
+            let width = i - start;
+            mixed[n] |= widths[n] != 0 && widths[n] != width;
+            widths[n] = width;
+            if start > 0
+                && i < bytes.len()
+                && !bytes[start - 1].is_ascii_whitespace()
+                && !bytes[i].is_ascii_whitespace()
+            {
+                interior[n] = interior[n].max(width);
+            }
+            if mixed[n] && interior[n] >= 3 {
+                return None;
+            }
+        }
+    }
+    Some(!(0..2).any(|n| mixed[n] && interior[n] > 0))
+}
+
 fn parse_into(text: &str, out: &mut Vec<u32>) -> Option<()> {
     parse_records(text, out, false)
 }
@@ -100,13 +151,30 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
     {
         return None;
     }
-    let parser = Parser::new_ext(
-        text,
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_MATH,
-    );
-    if parser.reference_definitions().iter().next().is_some() {
-        return None;
+    let mut options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_MATH;
+    if session {
+        options |= Options::ENABLE_TASKLISTS;
     }
+    let mut literal_emphasis = false;
+    let parser = Parser::new_ext(text, options);
+    // Pulldown resolves references but omits their definitions from the
+    // event stream. Restore only isolated, single-line top-level records.
+    let mut definitions = Vec::new();
+    for (_, def) in parser.reference_definitions().iter() {
+        let span = def.span.clone();
+        let raw = text.get(span.clone())?;
+        if !session
+            || raw.starts_with("[^")
+            || raw.contains('\n')
+            || (span.start != 0 && !text[..span.start].ends_with("\n\n"))
+            || (!matches!(&text[span.end..], "" | "\n") && !text[span.end..].starts_with("\n\n"))
+        {
+            return None;
+        }
+        definitions.push(span);
+    }
+    definitions.sort_unstable_by_key(|s| s.start);
+    let mut definitions = definitions.into_iter().peekable();
     let utf16 = offsets(text);
     let mut stack = Vec::new();
     let mut fence = false;
@@ -114,7 +182,24 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
     let mut cell = false;
     let mut columns = 0;
     let mut skip_row = false;
-    for (event, range) in parser.into_offset_iter() {
+    let mut events = parser.into_offset_iter();
+    loop {
+        let next = events.next();
+        if stack.is_empty() {
+            let boundary = next.as_ref().map_or(text.len(), |(_, range)| range.start);
+            while let Some(span) = definitions.next_if(|s| s.end <= boundary) {
+                if out.len() >= MAX_WORDS {
+                    return None;
+                }
+                out.extend([
+                    Kind::Definition as u32,
+                    utf16(span.start),
+                    utf16(span.end),
+                    (out.len() + 4) as u32,
+                ]);
+            }
+        }
+        let Some((event, range)) = next else { break };
         if skip_row {
             if matches!(event, Event::End(TagEnd::TableRow)) {
                 skip_row = false;
@@ -123,6 +208,9 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
         }
         let mut start = range.start;
         let raw = text.get(range)?;
+        if session && stack.is_empty() && matches!(event, Event::Start(_)) {
+            literal_emphasis = allow_literal_emphasis(raw.as_bytes())?;
+        }
         let mut end = start + raw.trim_end_matches('\n').len();
         let mut container = false;
         let kind = match event {
@@ -153,11 +241,16 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                         Kind::Comment
                     }
                     Tag::Paragraph => Kind::Paragraph,
-                    Tag::Heading { .. } if raw.starts_with('#') => Kind::Heading,
+                    Tag::Heading { .. } if session || raw.starts_with('#') => Kind::Heading,
                     Tag::List(_) => Kind::List,
                     // A final quote marker can belong to the container
                     // rather than the last item in the list.
-                    Tag::Item if !text[start..end].ends_with('>') => Kind::Item,
+                    Tag::Item
+                        if !text[start..end].ends_with('>')
+                            || (session && text[start..end].rsplit('\n').next()?.contains('<')) =>
+                    {
+                        Kind::Item
+                    }
                     Tag::BlockQuote(None) => Kind::Blockquote,
                     Tag::Strikethrough => Kind::Deleted,
                     Tag::CodeBlock(CodeBlockKind::Fenced(_)) if raw.starts_with("```") => {
@@ -168,7 +261,20 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                         link_type: LinkType::Inline,
                         title,
                         ..
-                    } if title.is_empty() => Kind::Link,
+                    } if session || title.is_empty() => Kind::Link,
+                    Tag::Link { link_type, .. } if session => match link_type {
+                        LinkType::Autolink => Kind::Autolink,
+                        LinkType::Email => Kind::Email,
+                        LinkType::Reference => Kind::Reference,
+                        LinkType::Collapsed => {
+                            // Pulldown's span excludes the empty second label.
+                            text.get(end..)?.strip_prefix("[]")?;
+                            end += 2;
+                            Kind::Collapsed
+                        }
+                        LinkType::Shortcut => Kind::Shortcut,
+                        _ => return None,
+                    },
                     Tag::Image {
                         link_type: LinkType::Inline,
                         title,
@@ -219,6 +325,25 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                     _ => return None,
                 }
             }
+            Event::TaskListMarker(checked) if session => {
+                // In loose lists the paragraph is already on the stack.
+                let item = stack
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|&i| out[i] == Kind::Item as u32)?;
+                if text.as_bytes().get(end) != Some(&b' ')
+                    || matches!(text.as_bytes().get(end + 1), None | Some(b' ' | b'\n'))
+                {
+                    return None;
+                }
+                out[item] = if checked {
+                    Kind::CheckedItem
+                } else {
+                    Kind::UncheckedItem
+                } as u32;
+                continue;
+            }
             Event::DisplayMath(_)
                 if stack.len() == 1 && raw.starts_with("$$\n") && raw.ends_with("\n$$") =>
             {
@@ -244,7 +369,12 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                         .is_some_and(|c| b"*_|~()".contains(c)) =>
             {
                 if (start > 1 && text.as_bytes()[start - 2] == b'\\')
-                    || !plain_text(text.as_bytes(), start + 1, &raw.as_bytes()[1..])
+                    || !plain_text(
+                        text.as_bytes(),
+                        start + 1,
+                        &raw.as_bytes()[1..],
+                        literal_emphasis,
+                    )
                 {
                     return None;
                 }
@@ -265,7 +395,12 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                 Kind::Entity
             }
             Event::Text(value) if value.as_ref() == raw => {
-                if !plain_text(text.as_bytes(), start, raw.as_bytes()) {
+                let autolink = stack.last().is_some_and(|&i| {
+                    out[i] == Kind::Autolink as u32 || out[i] == Kind::Email as u32
+                });
+                if !autolink
+                    && !plain_text(text.as_bytes(), start, raw.as_bytes(), literal_emphasis)
+                {
                     return None;
                 }
                 Kind::Text

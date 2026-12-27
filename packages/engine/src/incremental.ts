@@ -71,14 +71,29 @@ function difference(old: string, text: string) {
 
 // A fragment parsed without the rest of the file must neither supply nor
 // consume definitions, nor leave an open construct at either boundary.
-function local(node: Nodes): boolean {
+export function isLocalBlock(node: Nodes): boolean {
   switch (node.type) {
     case "text": case "inlineCode": case "break": case "thematicBreak": return true;
-    case "heading": case "paragraph": case "emphasis": case "strong": case "delete":
+    case "heading": case "paragraph": case "emphasis": case "strong": case "delete": case "link":
     case "blockquote": case "list": case "listItem": case "table": case "tableRow": case "tableCell":
-      return node.children.every(local);
+      return node.children.every(isLocalBlock);
     default: return false;
   }
+}
+
+// Unresolved labels can become links against a definition outside the
+// fragment. Account for each opening bracket using the parsed syntax.
+function independentLabels(fragment: ScorroDocument) {
+  const { text } = fragment.input;
+  if (!text.includes("[")) return true;
+  let remaining = text.split("[").length - 1;
+  function visit(node: Nodes) {
+    if (node.type === "listItem" && node.checked != null) remaining--;
+    if (node.type === "link" && text[node.position!.start.offset!] === "[") remaining--;
+    if ("children" in node) node.children.forEach(visit);
+  }
+  visit(fragment.root);
+  return remaining === 0;
 }
 
 const blank = /\r?\n\r?\n$/;
@@ -118,11 +133,10 @@ function blockPlan(previous: ScorroDocument, input: ScorroInput, change: number)
     // though its mdast position starts at column one.
     if ((!first && end === count) || (boundary && /[ \t]/.test(old[to]))) return;
     const fragment = text.slice(offset, next), removed = old.slice(offset, to);
-    // A bracket can resolve against a remote definition. A BOM or metadata
-    // delimiter can change meaning when parsed at a synthetic file start.
+    // A BOM or metadata delimiter can change meaning at a synthetic file start.
     if (/^[\uFEFF]|^(?:---|\+\+\+)[ \t]*(?:\r?\n|$)/.test(text.slice(offset)) ||
-        /\[|\r(?!\n)/.test(fragment) || /\r(?!\n)/.test(removed)) return;
-    for (let i = first; i < end; i++) if (!local(blockAt(previous, i))) return;
+        /\r(?!\n)/.test(fragment) || /\r(?!\n)/.test(removed)) return;
+    for (let i = first; i < end; i++) if (!isLocalBlock(blockAt(previous, i))) return;
     const breaks = (value: string) => value.split("\n").length - 1;
     return { first, remove: end - first, offset, line: start.line, lineDelta: breaks(fragment) - breaks(removed),
       source: Object.freeze({ ...input, text: fragment.split("").join("") }) };
@@ -160,7 +174,8 @@ export function simpleFragment(previous: ScorroDocument, { first, remove, source
 
 export function finishBlocks(previous: ScorroDocument, input: ScorroInput, plan: Plan, fragment: ScorroDocument) {
   const added = fragment.root.children;
-  if (added.length > 16 || added.some(n => n.position?.start.column !== 1 || !local(n))) return;
+  if (added.length > 16 || added.some(n => n.position?.start.column !== 1 || !isLocalBlock(n)) ||
+      !independentLabels(fragment)) return;
   const { first, remove } = plan;
   const before = blockAt(previous, first - 1), after = blockAt(previous, first + remove);
   // Lists of the same kind can merge even across blank lines.

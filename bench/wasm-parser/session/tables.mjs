@@ -84,6 +84,14 @@ export async function compatibility(index) {
     ["rule", "***"],
     ["nested", "- **ab** and ~~old~~\n- Next ab"],
     ["numbered", "1. ~~ab~~\n2. Second **ab**"],
+    ["tasks", "- [x] **ab** 😀\n  - [ ] ab\n- [X] 東京 ab"],
+    ["loose tasks", "1. [ ] ab\n\n2. [x] *ab* text"],
+    ["setext", "Title *ab*\n==="],
+    ["heading in item", "- # Foo\n- Bar\n  ---\n  ab"],
+    ["inline links", "[**ab**](/ab \"ab\") and [ab](<folder/a b>)"],
+    ["autolinks", "<ab@example.org> and <https://example.org/ab>"],
+    ["quoted links", "> Visit [ab](https://example.org/ab 'ab')"],
+    ["table link", "| ab | [ab](#notes) | **ab** | c |"],
     ["escape", "Use \\*ab\\* and \\_ab\\_."],
     ["entities", "東京 😀 &amp; ab &lt;ab&gt; &quot;ab&quot; &apos;"],
     ["table code", "| `a\\|ab` | ~~ab~~ | ab | 東京 😀 |"],
@@ -92,7 +100,8 @@ export async function compatibility(index) {
     ["table entities", "| a &amp; ab | ~~ab~~ | `ab` | *ab* |"],
   ];
   const passed = [];
-  const reader = createReader(document.querySelector("main"));
+  const links = [];
+  const reader = createReader(document.querySelector("main"), { onLink: link => links.push(link) });
   const canonical = value => JSON.stringify(value, (_, v) => v && typeof v === "object" && !Array.isArray(v)
     ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
   const failures = [];
@@ -112,6 +121,18 @@ export async function compatibility(index) {
         check(session.patches === rev + 1 && title.isConnected && (!grid || grid.isConnected), "remount or fallback");
         check(canonical(doc.root) === canonical(expected.root) &&
           canonical(doc.headings) === canonical(expected.headings), "tree");
+        if (!rev && name === "tasks") {
+          const tasks = [...document.querySelectorAll("input.scorro-task")];
+          check(tasks.length === 3 && tasks.every((el, i) => el.disabled && el.checked === (i !== 1)), "task state");
+          const leaf = document.querySelector("li strong").firstChild;
+          document.getSelection().setBaseAndExtent(leaf, 0, leaf, 2);
+          const selected = reader.selection();
+          check(selected?.quote === "ab" && selected.ranges[0].start === doc.input.text.indexOf("ab"), "task selection");
+        }
+        if (!rev && name === "table link") {
+          document.querySelector("td a").click();
+          check(links.at(-1)?.block === 0 && links.at(-1).revision === "1", "table navigation");
+        }
         const hits = reader.find("ab").matches;
         const oracle = findMatches(expected, "ab").matches;
         check(hits.length === oracle.length && hits.every(({ block, start, end }, i) =>
@@ -125,6 +146,28 @@ export async function compatibility(index) {
       passed.push(name);
     } catch (error) {
       failures.push([name, error.message]);
+    } finally {
+      session.close();
+      reader.close();
+    }
+  }
+  for (const [before, after] of [["[ref]: /old", "[ref]: /new"], ["[ref]: /old", "ab"], ["ab", "[ref]: /new"]]) {
+    const prefix = "# Notes\n\n[ab][ref]\n\n";
+    // A full Rust session cannot open an unresolved reference.
+    if (!index && before === "ab") continue;
+    await reader.open({ text: prefix + before, revision: "0", id: "global" });
+    const session = await attach(reader, index);
+    try {
+      const doc = await session.apply({ from: prefix.length, to: prefix.length + before.length, insert: after }, 0);
+      check(session.fallback === 1 && canonical(doc.root) === canonical(parseDocument(doc.input).root), "definition fallback");
+      const link = document.querySelector("article a");
+      if (after === "ab") check(!link, "removed definition");
+      else {
+        link.click();
+        check(links.at(-1)?.href === "/new" && links.at(-1).revision === "1", "definition navigation");
+      }
+      check(canonical(reader.find("ab").matches.map(({ block, start, end }) => ({ block, start, end }))) ===
+        canonical(findMatches(parseDocument(doc.input), "ab").matches), "definition search");
     } finally {
       session.close();
       reader.close();

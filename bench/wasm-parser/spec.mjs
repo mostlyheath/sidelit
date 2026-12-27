@@ -14,7 +14,8 @@ const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--offline", "--l
 const crate = metadata.packages.find(pkg => pkg.name === "pulldown-cmark");
 const dir = join(dirname(crate.manifest_path), "tests/suite");
 const session = process.argv[2] === "--session";
-const path = session ? process.argv[3] ?? "test-results/scorro-session/cargo/wasm32-unknown-unknown/release/scorro_wasm_trial.wasm"
+const path = session ? process.argv.slice(3).find(arg => !arg.startsWith("--")) ??
+  "test-results/scorro-session/cargo/wasm32-unknown-unknown/release/scorro_wasm_trial.wasm"
   : new URL("./target/wasm32-unknown-unknown/release/scorro_wasm_trial.wasm", import.meta.url);
 const wasm = readFileSync(path);
 const { instance } = await WebAssembly.instantiate(wasm);
@@ -40,18 +41,57 @@ function editedRegion(text, name) {
     if (typeof error !== "symbol") throw error;
     return;
   }
+  const hits = w.index_hits(1);
+  const indexed = [...new Uint32Array(w.memory.buffer, w.nodes(), hits)];
+  const expected = [];
   assert(w.session_open(send(text)));
   const size = w.session_inspect();
   const view = new Uint32Array(w.memory.buffer, w.nodes(), size);
   let pos = 0;
-  for (const block of root.children) {
+  for (const [i, block] of root.children.entries()) {
     const end = pos + 4 + view[pos + 3];
     const visible = String.fromCharCode(...view.subarray(pos + 4, end));
     assert.equal(visible, plainText(block), "Visible text mismatch in " + name);
+    for (const { index } of visible.matchAll(/a/gi)) expected.push(i, index, index + 1);
     pos = end;
   }
   assert.equal(pos, size);
+  assert.deepEqual(indexed, expected, "Indexed hits mismatch in " + name);
   return root;
+}
+
+// Deterministic stress cases. Keep synthetic totals separate from the
+// pinned suites and the browser's edit/undo checks.
+function* generated() {
+  const tokens = ["*", "**", "***", "_", "__", "___", "~~", "a_", "*b", "東京", "😀", "€", ".", " "];
+  for (const a of tokens) for (const b of tokens) for (const c of tokens)
+    for (const middle of [" ", "a", "", "😀"]) yield a + "ab" + b + middle + c;
+  for (const prefix of ["- ", "* ", "+ ", "1. ", "> - ", "- outer\n  - "])
+    for (const marker of ["[x] ", "[ ] ", "[X] ", "[x]  ", "[x]\n  "])
+      for (const body of ["ab", "**ab**", "*ab* ab", "&amp; ab", "\\*ab", "- ab", "# ab", "~~ab~~",
+        "[ab](foo)", "ab\n  continued", "<a@b.org>", "ab\n  - [ ] ab", "ab\n\n- [x] ab", "ab\n  ==="])
+        yield prefix + marker + body;
+  for (const label of ["ab", "**ab**", "ab ab", "", "ab  ab", "AB", " ab ", "é", "ab\nb"])
+    for (const url of ["<foo>", "<a b>", "< x >", "<>", "", "https://example.com/ab?a=ab&b=c",
+      "a(b)c", "abc", "x&copy;", "x\\*", "/ab", "foo\u00a0"])
+      for (const title of ["", ' "hi"', " 'hi'", " (hi)", ' ""', "  (a b)  "]) {
+        yield "[" + label + "](" + url + title + ")";
+        for (const ref of ["[ab][" + label + "]", "[" + label + "]", "[" + label + "][]"])
+          yield ref + "\n\n[" + label + "]: " + url + title;
+      }
+
+  // Weight letters and single markers to exercise ambiguous runs inside words.
+  const pieces = ["*", "**", "_", "__", "a", "b", " ", " . ", "_", "€", "**", "*", "*", "a", "b", "ab",
+    "_", ".", "東", "!", "/", "!", "*", "a", "b", "a", "b", "a", "b", "a", "b", "**"];
+  let seed = 30918;
+  for (let i = 0; i < 40000; i++) {
+    let text = "a";
+    for (let j = 0; j < 10; j++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      text += pieces[seed >>> 27];
+    }
+    yield text + "a";
+  }
 }
 
 for (const suite of ["spec", "gfm_table", "table", "gfm_strikethrough", "gfm_tasklist"]) {
@@ -77,4 +117,16 @@ for (const suite of ["spec", "gfm_table", "table", "gfm_strikethrough", "gfm_tas
   }
   console.log(JSON.stringify({ version: crate.version, suite, total: inputs.length, accepted,
     ...(mismatches.length && { mismatches }) }));
+}
+
+if (session && process.argv.includes("--generated")) {
+  let total = 0, accepted = 0;
+  for (const text of generated()) {
+    total++;
+    const root = editedRegion(text, JSON.stringify(text));
+    if (!root) continue;
+    assert.deepEqual(root, parseTree(text), "Tree mismatch in " + JSON.stringify(text));
+    accepted++;
+  }
+  console.log(JSON.stringify({ version: crate.version, suite: "generated", total, accepted }));
 }

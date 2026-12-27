@@ -55,6 +55,8 @@ await reader.update({
 
 A verified change emits a single `ready` event. A text edit in an isolated paragraph can preserve even the text node. Scorro can also insert, remove or replace isolated paragraphs, headings, blockquotes, thematic breaks, lists and tables. It keeps unaffected blocks mounted and adjusts the outline, fragment links, search index and source positions. Keep the reader's DOM under its control.
 
+Local changes can include task checkboxes and inline links. Task markers stay out of searchable text and selections. Edited links use the same `onLink` callback and destination checks as the original page. If a label might resolve to a definition elsewhere, Scorro reparses the document so a distant link cannot keep a stale destination.
+
 After an incremental update, the first read of `doc.root.children` builds the frozen block array for that revision. Individual blocks with shifted source positions are translated as you read them. For a live preview, use `doc.headings`, `reader.find()` and the `total` from the ready event when those give you what you need. They can skip building the array entirely.
 
 To keep a search open across edits, call `reader.find(query)` again after each update. Scorro retains one complete literal search per document and rescans changed blocks when that query runs again. It shifts later matches as blocks move. The index holds up to 1,000 matches and pending blocks combined. New queries, incomplete results and work beyond that budget can require a full scan. Always use the new matches for navigation. The same optimization applies to `findMatches` after `updateDocument`.

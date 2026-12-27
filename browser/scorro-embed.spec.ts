@@ -833,6 +833,38 @@ test("structural edits preserve untouched nodes, move links and reindex a later 
   expect(result).toEqual({ jumps: [4, 2, 4, 4, 3, 2, 3], stages: Array(7).fill("ready"), old: 1, stale: false, final: 1 });
 });
 
+test("edited tasks retain exact selections and links use only their own page's navigation", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, b, host, links }) => {
+    const input = (body: string, revision: string) => ({ id: "tasks", revision, text:
+      "# Notes\n\n[Keep](/old)\n\n" + body + "\n\n## End" });
+    const first = await a.open(input("Before.", "0"));
+    await b.open(first);
+    const keep = host.querySelector("a")!;
+    const tasks = "- [x] **東京** [Jump](#end \"go\")\n- [ ] [blocked](javascript:alert)\n- [X] [Mail](mailto:x@example.org)";
+    await a.update(input(tasks, "1"));
+    await b.update(input(tasks, "1"));
+    const jump = host.querySelector("li a") as HTMLAnchorElement;
+    const leaf = host.querySelector("li strong")!.firstChild!;
+    document.getSelection()!.setBaseAndExtent(leaf, 0, leaf, 2);
+    const selected = a.selection();
+    jump.click();
+    const second = await a.update(input(tasks.replace("[x]", "[ ]").replace("#end", "/new"), "2"));
+    jump.click();
+    host.querySelector("li a")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    keep.click();
+    const checks = Array.from(host.querySelectorAll<HTMLInputElement>("li input"));
+    return { active: keep.isConnected, quote: selected?.quote, from: selected?.ranges[0].start,
+      expected: second.input.text.indexOf("東京"), oldTitle: jump.title,
+      checked: checks.map(c => c.disabled && c.checked), links: links.map(l => [l.href, l.revision, l.block ?? null]),
+      actions: host.querySelectorAll("li a").length, hrefs: document.querySelectorAll("[href]:not(link)").length,
+      other: document.querySelectorAll("aside a").length };
+  });
+  expect(result).toEqual({ active: true, quote: "東京", from: result.expected, expected: result.expected,
+    oldTitle: "go", checked: [false, false, true], links: [["#end", "1", 3], ["/new", "2", null], ["/old", "2", null]],
+    actions: 2, hrefs: 0, other: 0 });
+});
+
 test("bounded worker edits abort without displacing a newer revision", async ({ page }) => {
   const harness = await embed(page);
   const result = await harness.evaluate(async ({ a, host, states }) => {

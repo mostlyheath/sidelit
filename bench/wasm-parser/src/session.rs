@@ -73,7 +73,7 @@ impl Block {
             }
             return Some(());
         }
-        if kind == Kind::Rule as u32 {
+        if kind == Kind::Rule as u32 || kind == Kind::Definition as u32 {
             return Some(());
         }
         if kind == Kind::InlineCode as u32 {
@@ -87,21 +87,24 @@ impl Block {
             let start = raw.iter().position(|&u| u == 10)? + 1;
             return self.append(source, from + start, to - 4);
         }
-        let separate = [
-            Kind::List,
-            Kind::Table,
-            Kind::Row,
-            Kind::Blockquote,
-            Kind::Item,
-        ]
-        .into_iter()
-        .any(|k| k as u32 == kind);
+        let item = [Kind::Item, Kind::CheckedItem, Kind::UncheckedItem]
+            .into_iter()
+            .any(|k| k as u32 == kind);
+        let separate = item
+            || [Kind::List, Kind::Table, Kind::Row, Kind::Blockquote]
+                .into_iter()
+                .any(|k| k as u32 == kind);
         if !separate
             && ![
                 Kind::Paragraph,
                 Kind::Deleted,
                 Kind::Heading,
                 Kind::Link,
+                Kind::Autolink,
+                Kind::Email,
+                Kind::Reference,
+                Kind::Collapsed,
+                Kind::Shortcut,
                 Kind::Strong,
                 Kind::Emphasis,
                 Kind::Cell,
@@ -112,24 +115,26 @@ impl Block {
             return None;
         }
         let mut child = at + 4;
+        let mut inline = false;
         while child < end {
-            if separate
-                && child > at + 4
-                && (kind != Kind::Item as u32
-                    || [
-                        Kind::List,
-                        Kind::Paragraph,
-                        Kind::Blockquote,
-                        Kind::Code,
-                        Kind::Heading,
-                        Kind::Rule,
-                    ]
-                    .into_iter()
-                    .any(|k| self.tree[child] == k as u32))
-            {
+            // Tight list items can omit a paragraph after a heading, too.
+            let next_inline = item
+                && ![
+                    Kind::List,
+                    Kind::Paragraph,
+                    Kind::Blockquote,
+                    Kind::Code,
+                    Kind::Heading,
+                    Kind::Rule,
+                    Kind::Table,
+                ]
+                .into_iter()
+                .any(|k| self.tree[child] == k as u32);
+            if separate && child > at + 4 && !(inline && next_inline) {
                 self.visible.push(10);
                 self.positions.push(u32::MAX);
             }
+            inline = next_inline;
             self.read(source, child)?;
             child = self.tree[child + 3] as usize;
         }
@@ -303,6 +308,15 @@ impl Session {
             return None;
         }
         let replacement = blocks(&region)?;
+        // Adding, removing or changing a definition can alter arbitrary
+        // blocks outside this patch, including previously literal labels.
+        if self.blocks[first..=last]
+            .iter()
+            .chain(&replacement)
+            .any(|b| b.tree[0] == Kind::Definition as u32)
+        {
+            return None;
+        }
         let count = replacement.len();
         let words = self.words
             - self.blocks[first..=last]
@@ -582,6 +596,40 @@ mod tests {
         DOC.with_borrow_mut(|slot| *slot = Some(doc));
         assert_eq!(session_hits(), usize::MAX);
         session_close();
+    }
+
+    #[test]
+    fn task_toggles_preserve_nested_text_and_search_ranges() {
+        let source = "- [ ] **東京 ab**\n  - [X] [ab](/ab \"ab\")\n- [x] <ab@ab.org>";
+        let mut doc = Session::open(units(source)).unwrap();
+        assert_eq!(doc.blocks[0].visible, units("東京 ab\nab\nab@ab.org"));
+        doc.find(&units("ab")).unwrap();
+        assert_eq!(doc.hits.len(), 4);
+        doc.edit(0, 3, 4, &units("x")).unwrap();
+        check_rebuild(&doc, &source.replace("[ ]", "[x]"));
+        for hit in &doc.hits {
+            assert_eq!(doc.source[hit[3] as usize..hit[4] as usize], units("ab"));
+        }
+        doc.edit(1, 3, 4, &units(" ")).unwrap();
+        check_rebuild(&doc, source);
+    }
+
+    #[test]
+    fn remote_labels_are_visible_but_definitions_must_be_reparsed_globally() {
+        let source = "[ab][id] [Id][] [ID]\n\n[id]: /ab \"ab\"\n\nTail";
+        let mut doc = Session::open(units(source)).unwrap();
+        assert_eq!(doc.blocks[0].visible, units("ab Id ID"));
+        assert!(doc.blocks[1].visible.is_empty());
+        doc.find(&units("ab")).unwrap();
+        assert_eq!(doc.hits, [[0, 0, 2, 1, 3]]);
+        assert!(doc
+            .edit(0, doc.starts[1], doc.starts[2] - 2, &units("ab"))
+            .is_none());
+        assert!(doc.edit(0, 1, 3, &units("new")).is_none());
+        check_rebuild(&doc, source);
+        doc.edit(0, doc.starts[2], doc.source.len(), &units("ab"))
+            .unwrap();
+        check_rebuild(&doc, &source.replace("Tail", "ab"));
     }
 
     #[test]

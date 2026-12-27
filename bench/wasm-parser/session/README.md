@@ -68,6 +68,25 @@ The [single-document follow-up](index-reader.md) keeps just the active search in
 
 The [table editing and compatibility trial](tables.md) measures changing individual cells and rows, checks the lifetime of selections and compares the session parser with Scorro on pinned Markdown fixtures.
 
+## Task lists, links and emphasis
+
+The [expanded check](../results/links-spec.jsonl) matched **274 of 694** isolated inputs, including all [153 previously accepted](../results/table-new-spec.jsonl). Rust declined the remaining 420 inputs or the decoder could not recover exact values. The check compares the entire tree with Scorro, including UTF-16 positions, visible block text and the index's hits for `a`. It removes one trailing newline to simulate a replacement. These counts describe the experimental session's coverage on this sample. The public package still uses JavaScript.
+
+The session now recognizes nested and loose tasks, underlined headings, titled links, angle-bracket autolinks and more literal emphasis markers. It can read full, collapsed and shortcut references when their single-line definitions are in the same input. Definitions contribute no searchable text. Editing a definition or an unresolved label hands control back to Scorro so links in untouched blocks can change. Ambiguous delimiter runs, unsupported label syntax and unsafe source boundaries also trigger fallback.
+
+The [comparison script](../spec.mjs) separately generates 53,988 combinations of delimiters, task prefixes, titles, destinations and reference labels, including a seeded run of punctuation inside words. All 25,920 accepted cases matched. The [mounted browser checks](../results/links-compat.jsonl) require 21 replacements and their reversals in each Rust mode to preserve the surrounding DOM. They also check task selections, table link navigation and separate handoffs after definition changes.
+
+In a [1,000-edit Chromium check](../results/links-manual.jsonl) the Rust index handled every patch and search. Both readers returned 5,860 cumulative hits and matched checksums. Search p99 was 0.1 ms in each. Two Rust-assisted edits exceeded 16 ms, with a maximum of 25.2 ms. The standard reader's maximum was 11 ms. This single pair also varies DOM bookkeeping and cannot establish a speedup or a latency bound.
+
+After building the session module below, run these checks from the repository root.
+
+```sh
+pnpm --dir packages/engine build
+pnpm exec node bench/wasm-parser/spec.mjs --session --generated
+pnpm exec node bench/wasm-parser/session/run-reader.mjs 100 1 --compatibility --guards --index --registry
+pnpm exec node bench/wasm-parser/session/run-reader.mjs 1000 1 --index --candidate-registry
+```
+
 ## Reproduce
 
 Run serially from the repository root with the workspace dependencies, Playwright Chromium and the `wasm32-unknown-unknown` Rust target installed.

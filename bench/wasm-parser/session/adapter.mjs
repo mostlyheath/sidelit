@@ -125,10 +125,17 @@ function indexOnly(w, doc) {
       }
       const raw = old.slice(0, op.from - offset) + op.insert + old.slice(op.to - offset);
       if (!raw.length || raw.length > 8192 || !raw.isWellFormed()) return;
+      // The index doesn't own the old tree. Removing a definition can
+      // change distant links even when the replacement is plain text.
+      if (old.includes("[")) {
+        for (let i = first; i <= last; i++)
+          if (!incremental.isLocalBlock(documents.blockAt(previous, i))) return;
+      }
       const remove = last - first + 1;
       const n = w.index_edit(revision, first, remove, send(raw));
       if (!n) return;
       const root = decode(raw, words(n));
+      if (root.children.some(n => n.type === "definition")) return;
       if ((first && root.children[0].type === "list" && documents.blockKind(previous, first - 1) === "list") ||
           (last + 1 < documents.blockCount(previous) && root.children.at(-1).type === "list" &&
            documents.blockKind(previous, last + 1) === "list")) return;

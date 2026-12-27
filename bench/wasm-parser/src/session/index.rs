@@ -1,6 +1,6 @@
 //! The mounted reader owns the source and immutable tree. Keep only an
 //! active query and block-local matches between edits in this variant.
-use super::{input, Session, BUFFERS, MAX_HITS};
+use super::{input, Kind, Session, BUFFERS, MAX_HITS};
 use std::cell::RefCell;
 
 #[derive(Debug, PartialEq)]
@@ -43,6 +43,16 @@ impl Index {
             return None;
         }
         let mut fragment = Session::open(source)?;
+        // A definition may resolve references in untouched blocks. Only
+        // a whole document replacement has all the necessary context.
+        if remove != self.blocks
+            && fragment
+                .blocks
+                .iter()
+                .any(|b| b.tree[0] == Kind::Definition as u32)
+        {
+            return None;
+        }
         let added = fragment.blocks.len();
         let count = self.blocks - remove + added;
         if added > 16 || count > 32768 {
@@ -251,6 +261,9 @@ mod tests {
             (2, 1, 2, "a"),
             (2, 0, 0, "b"),
             (2, 0, 1, "[[x"),
+            (2, 0, 1, "[ref]: /ab"),
+            (2, 0, 1, "*ab**😀*"),
+            (2, 0, 1, "a*ab***a*"),
             (2, 0, 1, &"ab".repeat(MAX_HITS)),
         ] {
             assert!(i.splice(rev, at, n, units(s)).is_none());
