@@ -1,0 +1,83 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MATKZ0Y9NS0EWW13PQMWA5DG",
+  "session_id": "01a2b313-46b6-7a30-9e21-325b8fa8d5b5",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-27T02:06:11.454767274Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "save_step_count": 2,
+  "files_touched": [
+    "bench/wasm-parser/model.mjs",
+    "bench/wasm-parser/results/table-base.jsonl",
+    "bench/wasm-parser/results/table-compat.jsonl",
+    "bench/wasm-parser/results/table-final.jsonl",
+    "bench/wasm-parser/results/table-manual.jsonl",
+    "bench/wasm-parser/results/table-new-spec.jsonl",
+    "bench/wasm-parser/results/table-prior-spec.jsonl",
+    "bench/wasm-parser/results/table-profile-final.jsonl",
+    "bench/wasm-parser/results/table-profile.jsonl",
+    "bench/wasm-parser/session/README.md",
+    "bench/wasm-parser/session/adapter.mjs",
+    "bench/wasm-parser/session/profile.mjs",
+    "bench/wasm-parser/session/reader.mjs",
+    "bench/wasm-parser/session/run-reader.mjs",
+    "bench/wasm-parser/session/tables.md",
+    "bench/wasm-parser/session/tables.mjs",
+    "bench/wasm-parser/spec.mjs",
+    "bench/wasm-parser/src/lib.rs",
+    "bench/wasm-parser/src/session.rs",
+    "browser/scorro-embed.spec.ts",
+    "docs/scorro-corpus.md",
+    "packages/engine/README.md",
+    "packages/engine/src/anchors.ts",
+    "packages/engine/src/incremental.ts",
+    "packages/engine/src/render-anchor.ts",
+    "packages/engine/src/row-fragment.ts",
+    "packages/engine/src/surface.ts",
+    "tests/scorro-update.test.ts"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "714883323bbb",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 67491,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 13317588,
+    "output_tokens": 26769,
+    "api_call_count": 62
+  },
+  "session_token_usage": {
+    "input_tokens": 2430491,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 276480627,
+    "output_tokens": 613567,
+    "api_call_count": 1947,
+    "subagent_tokens": {
+      "input_tokens": 132379,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 10216032,
+      "output_tokens": 17660,
+      "api_call_count": 68
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 13,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 1,
+      "credentialed_uri": 0,
+      "entropy": 12,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 36
+  }
+}
