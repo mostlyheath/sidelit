@@ -13,7 +13,7 @@ type Open = ScorroInput & {
   type: "open"; settings?: Settings; position?: string; find?: string; marks?: string[]; sections?: boolean;
 };
 type Command = Open | { type: "find"; query: string } | { type: "jump"; block: number }
-  | { type: "next" | "previous" | "nextSection" | "previousSection" | "back" | "flush" }
+  | { type: "next" | "previous" | "nextSection" | "previousSection" | "back" | "flush" | "clearSelection" }
   | { type: "settings"; settings: Settings } | { type: "restore"; position: string }
   | { type: "marks"; marks: string[] } | { type: "reveal"; anchor: string };
 
@@ -47,6 +47,7 @@ class Session {
   private doc?: ScorroDocument;
   private settings: Settings = {};
   private marks: string[] = [];
+  private painted = new Map<Range, string>();
   private history: ReaderPlace[] = [];
   private results: ReaderMatch[] = [];
   private truncated = false;
@@ -80,7 +81,7 @@ class Session {
   }
 
   async open(input: Open) {
-    this.settings = input.settings ?? {};
+    this.settings = { font: "sans", ...input.settings };
     this.marks = input.marks ?? [];
     this.pending = input.position ? undefined : input.find;
     const { signal } = this.controller;
@@ -115,6 +116,17 @@ class Session {
     host.addEventListener("click", event => {
       if (event.defaultPrevented || !getSelection()?.isCollapsed || !(event.target instanceof Element) ||
           event.target.closest("a, button, input, details, dialog")) return;
+      // Use the live rects so taps follow reflow, zoom and horizontal scrolling.
+      for (const [range, anchor] of this.painted) {
+        if (!range.intersectsNode(event.target)) continue;
+        for (const rect of range.getClientRects()) {
+          if (event.clientX >= rect.left && event.clientX <= rect.right &&
+              event.clientY >= rect.top && event.clientY <= rect.bottom) {
+            this.send("highlight", { anchor });
+            return;
+          }
+        }
+      }
       this.send("tap");
     }, { signal });
 
@@ -224,12 +236,16 @@ class Session {
   }
 
   private paintMarks() {
+    this.painted.clear();
     if (!CSS.highlights) return;
     const layer = new Highlight();
     for (const value of this.marks) {
       const match = this.verified(value);
       const range = match && this.range(match);
-      if (range) layer.add(range);
+      if (range) {
+        layer.add(range);
+        this.painted.set(range, value);
+      }
     }
     CSS.highlights.set("sidelit-mark", layer);
   }
@@ -282,6 +298,7 @@ class Session {
     }
     switch (message.type) {
       case "settings": this.appearance(); return;
+      case "clearSelection": getSelection()?.removeAllRanges(); return;
       case "flush": this.report(); return;
       case "restore": this.restore(decode(message.position)); return;
       case "back":

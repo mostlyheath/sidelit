@@ -14,7 +14,7 @@ struct ReadingView: View {
     @Environment(\.openURL) private var openURL
     @ScaledMetric private var scale: CGFloat = 1
     @AppStorage("reader.theme") private var theme = "auto"
-    @AppStorage("reader.font") private var font = "serif"
+    @AppStorage("reader.font") private var font = "sans"
     @AppStorage("reader.size") private var size = 19.0
     @AppStorage("reader.leading") private var leading = 1.58
     @AppStorage("reader.margin") private var margin = 22.0
@@ -28,10 +28,34 @@ struct ReadingView: View {
     @FocusState private var focused: Bool
 
     private var paper: String { theme == "auto" ? (scheme == .dark ? "deep" : "white") : theme }
+    // Match --sc-paper and --sc-link in Scorro's page.css, including the safe areas.
+    private var pageColor: Color {
+        switch paper {
+        case "deep": Color(red:23/255, green:26/255, blue:36/255)
+        case "paper": Color(red:250/255, green:248/255, blue:242/255)
+        default: .white
+        }
+    }
+    private var linkColor: Color {
+        paper == "deep" ? Color(red:131/255, green:216/255, blue:209/255)
+                        : Color(red:26/255, green:101/255, blue:94/255)
+    }
     private var settings: [String:Any] {
         ["theme":paper, "font":font, "fontSize":min(56, size * scale), "lineHeight":leading, "margin":margin]
     }
-    private var marks: [String] { item.marks.compactMap(\.anchor) }
+    private var entries: [Mark] { library.reports.first { $0.id == item.id }?.marks ?? [] }
+    private var marks: [String] { entries.compactMap(\.highlight) }
+    private var tapped: Mark? {
+        guard let anchor = page.tappedAnchor else { return nil }
+        return entries.first { $0.highlight == anchor }
+    }
+    private func clearSelection() {
+        page.selection = nil
+        page.send("clearSelection")
+    }
+    private func removeHighlight(_ anchor: String) {
+        library.update(item.id) { $0.removeHighlight(at:anchor) }
+    }
 
     private func snapshot() throws -> [String:Any] {
         var input: [String:Any] = ["id":item.id.uuidString, "revision":item.revision, "text":try library.text(item),
@@ -53,6 +77,7 @@ struct ReadingView: View {
         page.failed = false
         page.ready = false
         page.selection = nil
+        page.tappedAnchor = nil
         page.back = false
         epoch = UUID()
     }
@@ -87,7 +112,8 @@ struct ReadingView: View {
                 }
             if page.ready && (page.selection != nil || !page.hidden || page.back || sections) { controls }
         }
-        .background(paper == "paper" ? Color(red:0.97,green:0.94,blue:0.86) : Color(uiColor:.systemBackground))
+        .background(pageColor.ignoresSafeArea())
+        .toolbarBackground(.hidden, for:.navigationBar)
         .preferredColorScheme(theme == "auto" ? nil : theme == "deep" ? .dark : .light)
         .navigationTitle(page.title.isEmpty ? item.title : page.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -109,7 +135,7 @@ struct ReadingView: View {
                 $0.opened = Date()
                 $0.unread = false
             }
-            if let entry = item.marks.first(where: { $0.id == mark }) { reveal(entry) }
+            if let entry = entries.first(where: { $0.id == mark }) { reveal(entry) }
             else if item.position.isEmpty, let find = item.find { query = find; search = true }
             remember(true)
         }
@@ -134,11 +160,20 @@ struct ReadingView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         Button(sheet == .edit ? "Save" : "Done") {
-                            if sheet == .edit { save(draft) }
+                            if sheet == .edit { save(draft); clearSelection() }
                             panel = nil
                         }
                     }
             }.presentationDetents([.medium,.large])
+        }
+        .confirmationDialog("Highlight", isPresented: Binding(get:{ tapped != nil },set:{ if !$0 { page.tappedAnchor = nil } }),
+                            titleVisibility:.visible, presenting:tapped) { entry in
+            if let anchor = entry.highlight {
+                Button("Remove Highlight", role:.destructive) { removeHighlight(anchor) }
+            }
+            Button("Cancel", role:.cancel) {}
+        } message: { entry in
+            Text(verbatim:String(entry.title.prefix(120)) + (entry.note.isEmpty ? "" : "\n\nYour note will be kept."))
         }
         .confirmationDialog("Open in your browser?", isPresented: Binding(get:{ page.link != nil },set:{ if !$0 { page.link = nil } }),
                             titleVisibility:.visible, presenting:page.link) { url in
@@ -159,21 +194,26 @@ struct ReadingView: View {
             Button("Previous match", systemImage:"chevron.up") { page.send("previous") }
             Button("Next match", systemImage:"chevron.down") { page.send("next") }
             Button("Close search", systemImage:"xmark.circle.fill") { search = false; page.send("find",["query":""]) }
-        }.labelStyle(.iconOnly).padding(12).background(.bar)
+        }.labelStyle(.iconOnly).padding(12).tint(linkColor)
     }
 
     private var controls: some View {
         VStack(spacing:0) {
-            ProgressView(value:page.progress).accessibilityLabel("Reading progress")
+            ProgressView(value:page.progress)
+                .scaleEffect(x:1, y:0.5)
+                .accessibilityLabel("Reading progress")
             HStack {
                 if let entry = page.selection {
-                    Button("Highlight", systemImage:"highlighter") { save(entry); page.selection = nil }
+                    Button("Highlight", systemImage:"highlighter") {
+                        if let anchor = entry.anchor, !marks.contains(anchor) { save(entry) }
+                        clearSelection()
+                    }
                     Spacer()
                     Button("Note", systemImage:"square.and.pencil") { draft = entry; panel = .edit }
                     Spacer()
                     ShareLink(item:entry.title)
                     Spacer()
-                    Button("Dismiss", systemImage:"xmark") { page.selection = nil }
+                    Button("Dismiss", systemImage:"xmark") { clearSelection() }
                 } else {
                     if page.back {
                         Button("Return",systemImage:"arrow.uturn.backward") { page.send("back") }
@@ -187,7 +227,7 @@ struct ReadingView: View {
                     Spacer()
                     Button("Find",systemImage:"magnifyingglass") { search = true; focused = true }
                     Spacer()
-                    let existing = item.marks.first { $0.anchor == nil && $0.position == page.position }
+                    let existing = entries.first { $0.anchor == nil && $0.position == page.position }
                     Button("Bookmark",systemImage:existing == nil ? "bookmark" : "bookmark.fill") {
                         if let existing { library.update(item.id) { $0.marks.removeAll { $0.id == existing.id } } }
                         else { save(Mark(position:page.position,title:page.title.isEmpty ? item.title : page.title)) }
@@ -200,7 +240,7 @@ struct ReadingView: View {
                     }
                 }
             }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.title3).padding(.horizontal,22).frame(minHeight:50)
-        }.background(.bar)
+        }.tint(linkColor)
     }
 
     @ViewBuilder
@@ -214,7 +254,10 @@ struct ReadingView: View {
                     Text("Paper").tag("paper")
                     Text("Dark").tag("deep")
                 }.pickerStyle(.segmented)
-                Picker("Typeface",selection:$font) { Text("Serif").tag("serif"); Text("Sans").tag("sans") }
+                Picker("Typeface",selection:$font) {
+                    Text("IBM Plex Sans").tag("sans")
+                    Text("IBM Plex Serif").tag("serif")
+                }
                 Stepper("Text size · \(Int(size))",value:$size,in:14...34)
                 Text("Line spacing")
                 Slider(value:$leading,in:1.25...2.1,step:0.05).accessibilityLabel("Line spacing")
@@ -240,20 +283,23 @@ struct ReadingView: View {
                 }
             }
         case .notes:
-            List(item.marks) { entry in
+            List(entries) { entry in
                 Button { reveal(entry) } label: {
                     VStack(alignment:.leading) {
-                        Label(entry.title,systemImage:entry.anchor == nil ? "bookmark" : "highlighter").lineLimit(4)
+                        Label(entry.title,systemImage:entry.anchor == nil ? "bookmark" : entry.noteOnly == true ? "note.text" : "highlighter").lineLimit(4)
                         if !entry.note.isEmpty { Text(entry.note).foregroundStyle(.secondary) }
                     }
                 }.swipeActions {
                     Button("Delete",role:.destructive) { library.update(item.id) { $0.marks.removeAll { $0.id == entry.id } } }
                 }.contextMenu {
+                    if let anchor = entry.highlight {
+                        Button("Remove Highlight", systemImage:"eraser") { removeHighlight(anchor) }
+                    }
                     Button("Edit note") { draft = entry; panel = .edit }
                     if let url = URL(string:"sidelit-reader://\(item.id)/\(entry.id)") { ShareLink("Share local link",item:url) }
                 }
             }.overlay {
-                if item.marks.isEmpty {
+                if entries.isEmpty {
                     ContentUnavailableView("No saved passages", systemImage:"bookmark", description:Text("Select text to highlight it or write a note."))
                 }
             }

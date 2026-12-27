@@ -19,6 +19,7 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMess
     @Published var result = ""
     @Published var link: URL?
     @Published var selection: Mark?
+    @Published var tappedAnchor: String?
     @Published var position = ""
     @Published var progress = 0.0
     private var initial: [String:Any] = [:]
@@ -107,6 +108,9 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMess
             progress = min(1,max(0,ratio))
             previous = data["hasPrevious"] as? Bool ?? false
             next = data["hasNext"] as? Bool ?? false
+        case "highlight":
+            guard let anchor = data["anchor"] as? String, !anchor.isEmpty, anchor.utf8.count <= 65536 else { return }
+            tappedAnchor = anchor
         case "selection":
             guard let anchor = data["anchor"] as? String, !anchor.isEmpty, anchor.utf8.count <= 65536,
                   let text = data["text"] as? String else { selection = nil; return }

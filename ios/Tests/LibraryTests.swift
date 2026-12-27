@@ -2,6 +2,28 @@ import XCTest
 @testable import Sidelit
 
 final class LibraryTests: XCTestCase {
+    @MainActor func testRemovingHighlightKeepsAnchoredNotesAndOtherMarks() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let library = Library(at:dir)
+        let text = "Light and light"
+        try library.receive(Delivery(id:"one",hostID:"sample",machine:"Demo",documentID:"ocean",
+                                     revision:digest(Data(text.utf8)),title:"Field notes",text:text,
+                                     note:nil,find:nil,sentAt:Date()))
+        let id = try XCTUnwrap(library.reports.first?.id)
+        let note = Mark(position:"start",title:"light",anchor:"a",note:"Keep me")
+        let other = Mark(position:"end",title:"light",anchor:"b")
+        let bookmark = Mark(position:"start",title:"light")
+        library.update(id) { $0.marks = [Mark(position:"start",title:"light",anchor:"a"), note, other, bookmark] }
+        library.update(id) { $0.removeHighlight(at:"a") }
+        let report = try XCTUnwrap(Library(at:dir).reports.first)
+        XCTAssertEqual(report.marks.map(\.id), [note.id,other.id,bookmark.id])
+        XCTAssertEqual(report.marks.compactMap(\.highlight), ["b"])
+        XCTAssertEqual(report.marks.first?.anchor, note.anchor)
+        XCTAssertEqual(report.marks.first?.note, note.note)
+        XCTAssertEqual(try library.text(report), text)
+    }
+
     @MainActor func testDurableRevisions() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

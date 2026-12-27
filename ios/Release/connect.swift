@@ -107,7 +107,7 @@ if let build = builds.first, let bid = build["id"] as? String {
     if distribute &&
         info["version"] as? String == CommandLine.arguments[2] && info["processingState"] as? String == "VALID" {
         if try await api("builds/\(bid)/betaBuildLocalizations").isEmpty {
-            let overview = "Pair a private host and send a Markdown report to your iPhone. Try searching near the end, following a citation, highlighting a passage and reopening offline. Check both continuous and section reading. Please omit private documents and screenshots from feedback."
+            let overview = "Tap a highlighted passage and choose Remove Highlight. Attached notes stay in Bookmarks & notes. Check that the bars match the page in Dark, Paper and Light. IBM Plex Sans is the new default. Tap Aa → Typeface to change it. Please omit private documents and screenshots from feedback."
             _ = try await api("betaBuildLocalizations",body:["data":["type":"betaBuildLocalizations",
                 "attributes":["locale":"en-US","whatsNew":overview],"relationships":["build":["data":["id":bid,"type":"builds"]]]]])
         }

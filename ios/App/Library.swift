@@ -7,6 +7,8 @@ struct Mark: Identifiable, Codable, Equatable {
     var title: String
     var anchor: String?
     var note = ""
+    var noteOnly: Bool?
+    var highlight: String? { noteOnly == true ? nil : anchor }
 }
 
 struct Report: Identifiable, Codable, Equatable {
@@ -23,6 +25,14 @@ struct Report: Identifiable, Codable, Equatable {
     var position = ""
     var progress = 0.0
     var marks = [Mark]()
+
+    mutating func removeHighlight(at anchor: String) {
+        // An earlier build could save the same selection more than once.
+        marks.removeAll { $0.highlight == anchor && $0.note.isEmpty }
+        for index in marks.indices where marks[index].highlight == anchor {
+            marks[index].noteOnly = true
+        }
+    }
 }
 
 func digest(_ data: Data) -> String {

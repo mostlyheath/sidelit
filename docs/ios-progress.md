@@ -13,6 +13,10 @@ The [delivery protocol](host-protocol.md#device-inbox) distinguishes queued, ver
 
 Pull down to refresh, or reopen Sidelit to reconnect. Swipe to manage copies. Tap the page to hide or restore controls. Tap a citation and use the return arrow. Select text for highlighting, notes and sharing. Long press an entry in Bookmarks & notes to edit its note or share a link. A local link opens only an existing mark on that installation. Use **+** to import UTF-8 Markdown. Other apps can open Markdown in Sidelit via the Files document type. There is no dedicated share extension yet.
 
+Tap **Aa → Typeface** to switch between IBM Plex Sans (default) and IBM Plex Serif. Both work offline. The reader uses the page color through the navigation and status bars, search, bottom controls and home indicator area.
+
+Tap a highlighted passage and choose **Remove Highlight**. For a link or an overlapping highlight, tap the book icon, then press and hold the passage in **Bookmarks & notes** and choose **Remove Highlight**. Attached notes keep their passage links. Swiping a row and choosing **Delete** removes the entire entry, including its note.
+
 ### Architecture and safety
 
 The [Swift probe](../client/examples/swift/README.md) uses synchronous callbacks, a 2 MiB reply cap and live conditional reads. Those semantics do not fit immutable inbox transfers. Swift owns the new bounded [inbox transport](../ios/App/Transport.swift), lifecycle and Keychain. The Rust host alone grants source paths. Keep the Rust SDK for future live sessions and PDF ranges. This application contains no desktop runtime, remote web app or second Markdown parser.

@@ -41,6 +41,15 @@ async function run(browser, sections) {
   const open = { type: "open", id: "local", revision: "a", text, sections };
   await post({ ...open, find: "exact destination" });
   const ready = await wait("ready");
+  const family = () => page.locator("article").evaluate(e => getComputedStyle(e).fontFamily);
+  assert.match(await family(), /IBM Plex Sans Variable/);
+  for (const style of ["normal", "italic", "600"]) {
+    const loaded = await page.evaluate(async style => {
+      const faces = await document.fonts.load(style + ' 19px "IBM Plex Sans Variable"', "Reading");
+      return faces.some(face => face.status === "loaded");
+    }, style);
+    assert.ok(loaded, "Offline Plex Sans " + style);
+  }
   const visible = await wait("visible");
   const tail = ready.headings.at(-1);
   assert.equal(tail.text, "Tail");
@@ -89,12 +98,32 @@ async function run(browser, sections) {
   const marked = () => page.evaluate(() => CSS.highlights.get("sidelit-mark")?.size);
   await post({ type: "marks", marks: [anchor] });
   assert.equal(await marked(), 1);
+  await post({ type: "clearSelection" });
+  assert.ok(await page.evaluate(() => getSelection().isCollapsed));
+  await post({ type: "settings", settings: { theme: "paper", font: "serif" } });
+  assert.match(await family(), /IBM Plex Serif/);
+  assert.equal(await page.locator(".scorro").evaluate(e => getComputedStyle(e).backgroundColor), "rgb(250, 248, 242)");
   await post({ type: "settings", settings: {
     theme: "deep", font: "sans", fontSize: 40, margin: 28, lineHeight: 1.8,
   } });
   assert.equal(await page.locator("article").evaluate(e => getComputedStyle(e).fontSize), "40px");
   assert.equal(await page.locator(".scorro").getAttribute("data-paper"), "deep");
+  assert.match(await family(), /IBM Plex Sans Variable/);
+  assert.equal(await page.locator(".scorro").evaluate(e => getComputedStyle(e).backgroundColor), "rgb(23, 26, 36)");
   assert.equal(await marked(), 1);
+  const hit = await page.evaluate(() => {
+    const [range] = CSS.highlights.get("sidelit-mark");
+    const rect = range.getClientRects()[0];
+    return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+  });
+  await page.mouse.click(...hit);
+  assert.equal((await wait("highlight")).anchor, anchor);
+  assert.equal(await latest("tap"), undefined);
+  await post({ type: "marks", marks: [] });
+  assert.equal(await marked(), 0);
+  await page.mouse.click(...hit);
+  await wait("tap");
+  assert.equal(await page.evaluate(() => window.events.filter(e => e.type === "highlight").length), 1);
   if (sections) {
     await post({ type: "nextSection" });
     assert.equal((await latest("position")).hasPrevious, true);
