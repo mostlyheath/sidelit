@@ -3,6 +3,7 @@ Scorro is a reading engine for Markdown and PDF. Embed a reader in your app, sho
 ## Choose a starting point
 
 - **[Read Markdown in the browser](/quickstart/)** — Mount a reader with a few lines of JavaScript. Try headings, math and a local link.
+- **[Update an open document](/updates/)** — Try incremental edits with the source build on `main`.
 - **[Keep a highlight across edits](/anchors/)** — Save a selection, reopen a revision and check whether the quote moved.
 - **[Display a PDF](/pdf/)** — Give someone a local file picker and a page with selectable text.
 - **[Parse on the server](/node/)** — Extract an outline or locate a passage without a browser.

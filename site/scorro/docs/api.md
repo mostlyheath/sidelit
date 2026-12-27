@@ -66,3 +66,12 @@ Pass the complete model to resolve an anchor. If no document is available, the r
 Building from `main`? You can also [open an existing document](/reader/#reuse-a-document-on-main) in another reader.
 
 For custom surfaces, see [loader and renderer](/render/).
+
+## Source build on main
+
+These [incremental update APIs](/updates/) are available when building from source. The 0.1.0 archives above predate them.
+
+| Method | Contract |
+| --- | --- |
+| `reader.update(input, signal?)` | Returns a promise for the completed revision. Keeps verified unchanged blocks mounted or falls back to `open`. |
+| `updateDocument(previous, input)` | Synchronously returns an immutable model. Pass a complete Scorro model and the next full snapshot. |

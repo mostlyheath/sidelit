@@ -8,7 +8,7 @@ Insert a paragraph above the highlight. Scorro checks the original quote and its
 passage
 ```
 
-Read about [passage anchors](/anchors/) to handle changes that need review.
+The live demo uses [incremental updates](/updates/) from the source build. The downloadable projects below use 0.1.0. Read about [passage anchors](/anchors/) to handle changes that need review.
 
 ## Run an example
 

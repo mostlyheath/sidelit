@@ -40,3 +40,5 @@ Run this only with the sample text. A rendered selection may map to several span
 ## Choose a parser
 
 `parseDocument` is synchronous. Bound the work per request and isolate large parses from latency-sensitive code. In a browser use the [worker loader](/render/) or the [reader](/reader/) to avoid blocking interaction.
+
+For repeated revisions, the source build also provides [`updateDocument`](/updates/#update-without-a-browser). It accepts the last complete model and a new snapshot.

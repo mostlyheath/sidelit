@@ -19,7 +19,7 @@ async function revise(version: number) {
   actions.forEach(b => b.disabled = true);
   const text = ["# A trick of timing", before, version > 1 && insertion, version < 3 && quote, after]
     .filter(Boolean).join("\n\n");
-  const doc = await demo.open({ id: "wave", revision: String(version), text });
+  const doc = await demo.update({ id: "wave", revision: String(version), text });
   mark ??= createAnchor(doc, findMatches(doc, quote).matches[0]);
   if (!mark) throw Error("Missing initial quote");
   const result = resolveAnchor(doc, mark);
@@ -27,7 +27,7 @@ async function revise(version: number) {
   if (result.status === "unchanged" || result.status === "moved") {
     const block = el("paper").querySelector(`[data-block="${result.match.block}"]`)!;
     const range = matchRange(doc, result.match, block);
-    if (range) range.surroundContents(document.createElement("mark"));
+    if (range && !block.querySelector("mark")) range.surroundContents(document.createElement("mark"));
     el("outcome").textContent = result.status === "moved" ?
       "Found the same sentence one paragraph down." : "A highlight is attached to the original sentence.";
   } else {

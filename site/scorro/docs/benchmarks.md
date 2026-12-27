@@ -14,7 +14,7 @@ On the 2.75 MB report, Scorro’s median Browser Find time fell from **1,250 ms*
 
 The earlier renderer deferred layout for much of the report. When you searched, Chromium had to calculate styles and lay out text before it could reveal the match. Scorro now does more of that work as the report opens on desktop. The [Chromium traces](https://github.com/mostlyheath/sidelit/blob/7c40476969a47265f0ad5055fb3f81d4cefd089f/docs/performance.md#progressive-desktop-layout-and-native-find) show where the time went.
 
-## Latest source measurements
+## Parsing and opening from source
 
 In a separate 12-round trial on the same large report, Scorro showed the first paragraph in **32 ms**. Complete DOM took **1,486 ms** for Scorro and **1,359 ms** for markdown-it. Browser Find after scrolling took **160 ms** for Scorro and **214 ms** for markdown-it. The chart above retains the earlier three-size comparison.
 
@@ -42,3 +42,20 @@ The reports have matching SHA-256 hashes across runs. Their regular sections and
 
 - **December 26, 2026** · [Main samples](/downloads/scorro-7c40476.json) · [Run the paired benchmark](https://github.com/mostlyheath/sidelit/tree/7c40476969a47265f0ad5055fb3f81d4cefd089f/bench/competitive#reproduce)
 - **December 21, 2026** · [0.1.0 samples](/downloads/scorro-0.1.0.json) · [Reproduce the release run](https://github.com/mostlyheath/sidelit/tree/7c40476969a47265f0ad5055fb3f81d4cefd089f/bench/competitive#scorro-010)
+
+## Updating an open document
+
+How long does a live preview take to reflect an edit? These measurements compare [incremental updates](/updates/) with reopening the same new text in Scorro. The clock stops when the reader returns the completed revision. Browser painting and later searches are timed separately.
+
+| Edit | Update | Reopen |
+| --- | ---: | ---: |
+| Insert a paragraph | 29.8 ms | 423.0 ms |
+| Rename and demote a heading | 18.8 ms | 363.1 ms |
+| Add a list item | 49.5 ms | 1,513.3 ms |
+| Add a table row | 44.2 ms | 1,566.7 ms |
+
+The first two edits changed the middle of a 2.75 MB report. The other two changed a technical manual with 1,280 sections. Each number is the median of three fresh-page pairs in headless Chromium 159 on Linux. All four updates kept the original page heading mounted. The list and table edits used a worker to parse the replacement fragment.
+
+In ten paired searches on an already open page, median native Find after an insertion took 181.8 ms, compared with 172.2 ms without an edit. The heading edit was 6.1 ms faster than leaving the page idle. List and table edits were 1.1 and 3.45 ms slower respectively. These tests measure the browser search call alone.
+
+[Method and reproduction steps](https://github.com/mostlyheath/sidelit/blob/c4efd67/docs/scorro-corpus.md#structural-updates) · [Update samples](https://github.com/mostlyheath/sidelit/blob/c4efd67/bench/corpus/update/structure.jsonl) · [Find samples](https://github.com/mostlyheath/sidelit/blob/c4efd67/bench/corpus/update/structure-find.jsonl)

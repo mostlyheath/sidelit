@@ -46,6 +46,10 @@ try {
       assert.equal(await font(".brand"), "National Park");
       assert.equal(await font("main p"), "IBM Plex Sans");
       assert.equal(await page.locator("#theme").getAttribute("aria-pressed"), "true");
+      if (link.endsWith("/updates/")) {
+        assert((await page.locator("main").textContent()).includes("reader.update("));
+        await page.locator("#update-without-a-browser").waitFor();
+      }
       if (link.endsWith("/playground/")) {
         await reader.locator('[data-paper="deep"] article h1').filter({ hasText: "Two waves, one recording" }).waitFor({timeout: 9000});
         const readerColor = () => reader.locator(".scorro-reader").evaluate(el => getComputedStyle(el).backgroundColor);
@@ -79,6 +83,7 @@ try {
     await mark.waitFor({ timeout: 12000 });
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: "test-results/scorro-" + width + ".png" });
+    const heading = await page.locator("#paper h1").elementHandle();
     const quote = await mark.textContent();
     await page.locator("#move").click();
     await page.getByText("Found the same sentence one paragraph down.").waitFor();
@@ -88,6 +93,8 @@ try {
     assert.equal(await mark.count(), 0);
     await page.locator("#reset").click();
     await mark.waitFor();
+    assert(await heading.evaluate(el => el.isConnected), "Demo remounted the page");
+    assert.equal(await mark.count(), 1);
     for (const name of ["react","pdf","node","vanilla"]) {
       await page.locator('[data-example="' + name + '"]').click();
       assert((await page.locator("#snippet").textContent()).includes("@sidelit/scorro"));

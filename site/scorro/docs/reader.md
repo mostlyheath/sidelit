@@ -26,6 +26,10 @@ This assumes an empty, sized `main`, a file input and an `output` for progress. 
 
 The reader starts at `loading`. Large files may show a `preview` before `drawing` finishes. Definitions may be unresolved and a table can still be filling in. Wait for `open()` to resolve before using headings, search or selections. A successful open reaches `ready`. On `failed`, show a fallback.
 
+## Change the text
+
+Use `open` with a fresh revision on 0.1.0. The source build on `main` also supports [incremental updates](/updates/) to keep unaffected blocks mounted while paragraphs, headings, lists or tables change.
+
 ## Reuse a document on main
 
 The [source build](https://github.com/mostlyheath/sidelit/tree/main/packages/engine) lets two readers share one immutable document. The downloadable 0.1.0 package still requires Markdown input on each open.
