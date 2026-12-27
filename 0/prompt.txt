@@ -1,0 +1,11 @@
+i have no idea how to add internal testers. i think your instructions need to be more descriptive. 
+
+also why internal testing and stuff? because hourFour in ~/code/Arete/hourFour i didnt have to do this
+
+---
+
+this is what i see when i go to the link you sent me
+
+---
+
+okay that worked. i added myself
