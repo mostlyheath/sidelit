@@ -28,6 +28,8 @@ async function firstPage(file, host) {
 
 `renderPage(pdf, pageNumber, width, zoom = 1)` returns a promise of a frame with `element` and `dispose()`. Width is in CSS pixels. Provide a positive width and zoom. The raster budget is 10 million pixels. The frame may contain just the canvas when no text layer is available.
 
+In a source build from main, rendering a different page requests cleanup of decoded data for the previous page. Older frames remain visible. Returning to an earlier page can require another decode. Dispose each frame when you remove it so the reader can release its canvas. For zoom, mount the replacement before disposing the previous frame.
+
 - `PdfSizeError` indicates an input above 64 MiB. Opening can throw synchronously.
 - `PdfReadError` indicates a failure reading the bytes. PDF parsing can also reject with a PDF.js error such as `PasswordException`.
 - During cancellation ignore stale results and dispose any late frame. A disposed load may reject with `AbortError`.

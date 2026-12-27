@@ -21,6 +21,8 @@ The query is trimmed. Empty input returns no matches. The maximum is 4,096 UTF-1
 
 With a [build from source](/updates/#build-from-source), you can open a report at a search result. Wait for `onState` to report `navigable`. At that point Find can search the whole model, even if the reader is still drawing the page. Some documents first become navigable at `ready`.
 
+For large research papers, use this indexed path for your app's Find box. Browser Find can pause while it lays out offscreen paragraphs. On desktop panes that support early navigation, Scorro can now jump during drawing on papers with up to 24,576 top-level blocks. Individual blocks over 8,192 UTF-16 units or top-level tables over 128 cells delay navigation. Check the signal at runtime since viewport size and device capabilities also matter.
+
 This example jumps once so the final drawing event won't pull someone back after they scroll. Start with an empty, sized `main` as in the [quickstart](/quickstart/).
 
 ```js

@@ -2,7 +2,7 @@
 
 ## Production baseline
 
-The latest verified code in this series is [`7ee05ab`](https://github.com/mostlyheath/sidelit/commit/7ee05ab7e85810429254cf57cb598c690649c19b). Use that commit as the control for the next comparisons. The public 0.1.0 archives and the December 26 chart on the documentation site are separate snapshots.
+The latest verified code in this series is [`b204b18`](https://github.com/mostlyheath/sidelit/commit/b204b186b998d88f587db91e189bde5ed6763fac). Use that commit as the control for the next comparisons. The public 0.1.0 archives and the December 26 chart on the documentation site are separate snapshots.
 
 The starting point on 27 December 2026 was `ad7c76c` on GitHub main. The running bb plugin reported 0.1.0 from the local extension path. That identifier alone cannot establish the loaded script revision. The saved control bundle and the initial checkout build differed only in the three experimental CSS changes. Benchmark builds here do not install the plugin, update the hosted downloads or release Sidelit.
 
@@ -22,6 +22,19 @@ The starting point on 27 December 2026 was `ad7c76c` on GitHub main. The running
 - `e379490` added optional PDF parser preparation while a file picker is open.
 - `60f38e1` retained in-code selections through verified appends to a mounted code sample.
 - `7ee05ab` accelerated papers with numeric citations and soft breaks and shortened the path to the first readable introduction.
+- `92fcb23` released decoded PDF pages when navigating while preserving mounted frames and same-page zoom.
+- `3313be4` broadened safe reuse of sanitized KaTeX layouts.
+- `b204b18` packed multiline paragraphs and verified numeric shortcuts and enabled earlier indexed navigation in large deferred papers.
+
+## Follow-up on frame intervals, Find and memory
+
+[The paper comparisons](../bench/competitive/results/paper-frames/README.md) use `7ee05ab` as the control. Two isolated trials lowered the median worst frame and post-scroll native Find time. In 36 integrated pairs across different loads, 26 finished sooner, 18 reduced the longest interval and only 15 improved the synchronous native call. In the final 16 pairs completion fell from 1,628 to 1,493 ms. The median stall count stayed at three and visible browser Find changed from 167 to 166 ms. Aggressively shrinking all batches raised time to completion. Keep the smaller opening append for large desktop papers. The trace separates shaping and layout during opening from the synchronous native call after scrolling.
+
+- **Indexed lookup.** Keeping deferred layout but enabling bounded jumps through 24,576 blocks cut file handoff to exact result from 881 to 479 ms in the pilot and 1,098 to 583 ms in the full comparison. Browser Find near the file limit still took 1,780 ms immediately after ready. Raising the eager layout cap instead cost more in time to ready than it saved in native Find and nearly doubled first-ready memory. Two [idle work pilots](../bench/competitive/results/paper-frames/README.md#follow-up-idle-work) also failed to improve native Find after five seconds.
+- **Bibliographies.** Worker prose format 2 keeps soft breaks and known numeric shortcuts compact. Older consumers receive expanded blocks where necessary. Median parse time on 960 definitions fell from 418 to 115 ms and from 494 to 127 ms in a second run. The full definition check, original source and exact positions remain authoritative.
+- **[Equation-heavy papers](../bench/corpus/equations/README.md).** On 420 equations with similar layouts, Chromium ready fell from 2,084 to 1,628 ms and from 1,643 to 1,450 ms. Native Find took 8–12 ms longer. WebKit was mixed. Numeric and unique-label controls showed no reliable speedup.
+- **[Scanned PDFs](../bench/pdf/scans/README.md).** Peak memory improved in 20/20 pairs. On the 60 MiB scan the median fell from 407 to 359 MiB. The single-frame zoom route improved while navigation and retaining two zoom frames were mixed. Reopening earlier pages can require another decode.
+- **[Capacity](../bench/corpus/capacity/README.md).** Temporary builds measured up to 8.35 MB Markdown and 97.23 MiB PDF. A single native lookup reached 783 MiB median renderer peak on the largest Markdown input. Even within current limits four native lookups can reach 1.1 GiB. Exact PDF ranges reduce peak growth but can slow navigation. Keep the current limits.
 
 ## Large research papers
 
@@ -57,7 +70,9 @@ The [bb measurements](../bench/wasm-parser/README.md#isolating-the-three-css-cha
 
 ## Verification and remaining gaps
 
-The paper work passed type checking, a 1,558-test unit run with five skips, and 81 focused tests after the final preview change. The generated comparisons, six 694-case Chromium conformance runs, revision guards, 109 Chromium integration tests and the Chromium and WebKit bb and Tern verifiers passed. The packed engine passed development and production smoke tests. The local site passed at 1,280, 390 and 320 pixels. The PDF example also ran against the 0.1.0 archive.
+The follow-up passed type checking, 1,567 unit tests with five skips, generated region and session comparisons, six 694-case Chromium runs, revision guards, 137 Chromium reader and PDF tests, bb and Tern verifiers in Chromium and WebKit, 17 plugin tests and site smoke tests at 1280, 390 and 320 pixels. Tests ran on Linux. No Mac app or physical device tests ran.
+
+The earlier paper work passed type checking, a 1,558-test unit run with five skips, and 81 focused tests after the final preview change. The generated comparisons, six 694-case Chromium conformance runs, revision guards, 109 Chromium integration tests and the Chromium and WebKit bb and Tern verifiers passed. The packed engine passed development and production smoke tests. The local site passed at 1,280, 390 and 320 pixels. The PDF example also ran against the 0.1.0 archive.
 
 In the earlier headless Linux baseline, the full unit run passed 1,549 tests with five skips. Type checking, 29 Rust parser tests with the session feature, the generated region and session comparisons, six sets of 694 browser conformance cases, packed delivery and position tests passed. The final bb and Tern artifacts passed the Chromium and WebKit verifiers. The locally packed engine passed development and production consumer checks.
 
@@ -67,8 +82,8 @@ The timings use a shared Linux host. The file API in bb tests serves in-memory t
 
 ## Priorities
 
-1. **Keep large papers responsive through the last frame.** Trace the [standalone paper](../bench/wasm-parser/papers.md#standalone-reader) on `7ee05ab`. Separate model assembly, garbage collection, drawing and style work. The synchronous parser improvement is much larger than the full-reader gain. Check the extra time in native Find after scrolling alongside overall completion. Protect the new early indexed jump, full copy and selection behavior.
-2. **Measure a broader set of papers.** Include dense inline equations, long linked bibliographies, scanned plates and documents near the existing size limits. Compare peak memory and first text on a physical Mac and lower-memory devices. For PDFs, test coalesced reads against whole-file and 64 KiB range controls. Keep the existing size and access checks while establishing the memory cost of larger inputs.
+1. **Separate browser search from layout costs.** Measure per-group idle progress, skipped groups and native Find after actual scrolling on 2,400-section papers. Record all frame intervals, renderer memory and time to exact selection. Compare against a plain DOM with equivalent block and inline boundaries to estimate the browser cost. Keep the small-device and quick-switch safeguards.
+2. **Bound large-document memory.** Test section-based mounting against full retention with explicit checks for selection, native Find, printing, accessibility and revision identity. Repeat the capacity and PDF range studies on a physical Mac and lower-memory devices before changing any ceiling.
 3. **Reduce remaining interaction costs.** Profile the complete syntax pass after an append and measure cancellation under sustained input. Compare the mounted typing sequence after multiple refreshes with cold and warm controls. Check retained memory across repeated switches including superseded previews.
 
 For each candidate, repeat alternating pairs in a fresh run. Compare first text, full readiness, native and indexed search latency and time from open to the exact target. Include irregular repository guides and check retained memory over longer sessions. Confirm promising results in WebKit and on a physical Mac. Keep the existing parser differential, fallback, source range and security checks.

@@ -58,6 +58,14 @@ The [Markdown runs](https://github.com/mostlyheath/sidelit/blob/main/bench/wasm-
 
 For PDF applications, [preparing a parser](/pdf-api/#worker-setup) while a person chooses a file reduced median selection to first page from 273 to 166 ms on a generated 1,200-page, 50.8 MiB paper. The [PDF study](https://github.com/mostlyheath/sidelit/tree/main/bench/pdf/research) used a 350 ms picker pause. Immediate selection left little time to save. Neither change is in the 0.1.0 downloads.
 
+### Near the file limit
+
+In a later [Chromium study](https://github.com/mostlyheath/sidelit/tree/main/bench/competitive/results/paper-frames), the playground opened a 4,187,210-byte paper from disk and searched for its last reference. Median time from file handoff to a visible [indexed result](/navigation/#search-during-opening) fell from **1,098 to 583 ms** across eight opens per build in two sessions. The source build kept drawing after the jump. Native browser Find immediately after readiness still took **1,780 ms** through selection and centering. Use indexed search when your app needs to take a reader directly to a passage.
+
+The study also tracks frame intervals on a 2.23 MB paper. In the last 16 pairs, median time to complete the page fell from 1,628 to 1,493 ms. Both builds had three opening frame intervals over 50 ms at the median. Browser Find after scrolling took 166 ms through visible selection, close to the earlier 167 ms. It took longer in two previous runs. On a 609 kB supplement with 960 linked definitions, synchronous parsing fell from 418 to 115 ms. A second run with the starting order reversed measured 494 to 127 ms.
+
+A [420-equation calibration paper](https://github.com/mostlyheath/sidelit/tree/main/bench/corpus/equations) reached ready in 1,450 ms, down from 1,643 ms on the Chromium repeat. Native Find took 8 ms longer. For a [60 MiB scanned PDF](https://github.com/mostlyheath/sidelit/tree/main/bench/pdf/scans), median renderer peak during navigation fell from 407 to 359 MiB. Navigation time varied. These source changes are separate from the archived downloads.
+
 ## Opening reports in bb
 
 The [bb plugin](/bb/) reached a complete page **40% sooner for prose** and **33% sooner for the manual**. Scorro now reuses static reader assets and can open simple prose without starting a worker. Only the prose sample qualified for that shortcut.
