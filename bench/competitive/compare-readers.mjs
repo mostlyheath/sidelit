@@ -1,5 +1,5 @@
 // Compare the same Scorro renderer workload in two production builds.
-// Keep the machine idle. --large and --manual rotate in markdown-it.
+// Keep the machine idle. --large, --paper and --manual rotate in markdown-it.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadavg } from "node:os";
@@ -8,7 +8,7 @@ import { chromium } from "@playwright/test";
 import { preview } from "vite";
 
 const paths = process.argv.slice(2);
-const fixture = paths[0] === "--manual" ? "manual" : undefined;
+const fixture = ["--manual", "--paper"].includes(paths[0]) ? paths[0].slice(2) : undefined;
 const large = !!fixture || paths[0] === "--large";
 const reuse = paths[0] === "--reuse";
 if (large || reuse) paths.shift();
@@ -24,7 +24,11 @@ function median(values) {
   return (values[mid] + values[values.length - 1 - mid]) / 2;
 }
 function checkFixture(counts, chapters) {
-  if (fixture) assert.deepEqual(counts, {
+  if (fixture === "paper") assert.deepEqual(counts, {
+    sections: chapters, tables: Math.ceil(chapters / 24), math: Math.ceil(chapters / 24),
+    links: 6 * chapters, citations: 6 * chapters,
+  });
+  if (fixture === "manual") assert.deepEqual(counts, {
     sections: chapters, tables: chapters, math: 0, links: chapters, code: chapters, items: 2 * chapters,
   }, "Build does not render the station manual");
 }

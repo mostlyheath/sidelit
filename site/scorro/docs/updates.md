@@ -85,7 +85,7 @@ async function showStream(reader, id, chunks, signal) {
 
 Give the producer the same abort signal so it can stop while waiting for data. Abort the old stream before opening another file. For UTF-8 byte streams, use a streaming decoder such as `TextDecoderStream` to keep characters intact across chunk boundaries. Dispose of the reader when its host is removed.
 
-The reader still scans the changed fence. For longer responses, measure syntax coloring and layout in your application alongside the [model update timings](/benchmarks/#streaming-code).
+For an eligible append to the last code block, the source build can keep a selection in the unchanged part of the sample. The reader still scans the changed fence. For longer responses, measure syntax coloring and layout in your application alongside the [model update timings](/benchmarks/#streaming-code).
 
 ## Update without a browser
 

@@ -3,6 +3,7 @@ import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { openPlugin } from "../../extensions/scorro/bb-test.mjs";
+import { scorroPaper } from "../scorro-report.ts";
 import { manual } from "./bb-manual.mjs";
 
 const repeat = process.argv.includes("--repeat");
@@ -23,7 +24,7 @@ const varied = Array.from({ length: 1600 }, (_, i) =>
   i % 40 === 0 ? "## Field notes " + i : "Station " + i + " recorded " +
     (i % 3 ? "a clear" : "**a clear**") + " morning and " + (i % 7 + 1) + " passing clouds.").join("\n\n") + "\n\n";
 const workloads = {
-  manual, crlf: manual, prose: "This paragraph contains some ordinary words.\n\n".repeat(2000),
+  paper: scorroPaper(640), manual, crlf: manual, prose: "This paragraph contains some ordinary words.\n\n".repeat(2000),
   code: "```ts\nconst count: number = 42;\n```\n\n" + manual,
   figures: "Area $A = \\pi r^2$.\n\n~~~mermaid\nflowchart LR\nA[Alpha] --> B[Beta]\n~~~\n\n" + manual,
   varied,
@@ -136,7 +137,7 @@ async function* measure(code, text, name) {
       if (traceLayout) finishTrace = await startTrace(page);
       const remounted = page.waitForEvent("frameattached");
       await page.evaluate(content => {
-        window.sdk.files.read = async () => ({ content, contentEncoding: "utf8", sizeBytes: content.length });
+        window.sdk.files.read = async () => ({ content, contentEncoding: "utf8", sizeBytes: new TextEncoder().encode(content).length });
         window.started = performance.now();
         window.mount(window.openerComponent, {
           ...window.props, source: { ...window.props.source, environmentId: "second" },
@@ -183,7 +184,7 @@ async function* measure(code, text, name) {
       });
     });
     await page.evaluate(content => {
-      window.sdk.files.read = async () => ({ content, contentEncoding: "utf8", sizeBytes: content.length });
+      window.sdk.files.read = async () => ({ content, contentEncoding: "utf8", sizeBytes: new TextEncoder().encode(content).length });
     }, text.replace("Initial needle", "Revised passage"));
     const result = await reader.evaluate(() => new Promise((resolve, reject) => {
       const first = document.querySelector(".scorro-page h1");
@@ -216,7 +217,7 @@ try {
             assert.equal(result.retained, true);
             assert.equal(result.search, "1 / 1");
           }
-          console.log(JSON.stringify({ round, name, build, bytes: text.length, ...result }));
+          console.log(JSON.stringify({ round, name, build, bytes: Buffer.byteLength(text), ...result }));
         }
       }
     }

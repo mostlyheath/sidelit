@@ -3,17 +3,18 @@ import { chromium, webkit } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { openPlugin } from "../../extensions/scorro/bb-test.mjs";
+import { scorroPaper } from "../scorro-report.ts";
 import { manual } from "./bb-manual.mjs";
 
 const [count, baseline, input = "manual"] = process.argv.slice(2);
 const rounds = Number(count);
-assert.ok(baseline && Number.isSafeInteger(rounds) && rounds > 0 && ["manual", "crlf"].includes(input));
+assert.ok(baseline && Number.isSafeInteger(rounds) && rounds > 0 && ["manual", "crlf", "paper"].includes(input));
 const builds = [
   ["before", await readFile(baseline, "utf8")],
   ["current", await readFile(process.env.SCORRO_CANDIDATE ?? "extensions/bb-plugin-scorro/dist/app.js", "utf8")],
 ];
-const lf = "# Report\n\nInitial needle.\n\n" + manual + "## Final target needle";
-const text = input === "manual" ? lf : lf.replaceAll("\n", "\r\n");
+const lf = "# Report\n\nInitial needle.\n\n" + (input === "paper" ? scorroPaper(640) : manual) + "## Final target needle";
+const text = input === "crlf" ? lf.replaceAll("\n", "\r\n") : lf;
 const engine = process.env.WEBKIT_BINARY ? webkit : chromium;
 const browser = await engine.launch({ executablePath: process.env.WEBKIT_BINARY });
 

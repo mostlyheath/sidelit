@@ -6,13 +6,36 @@ export const REMOVED = "Check the west pier before changing the lens.";
 export const FINDINGS = "The interval was 73 seconds.";
 
 export function scorroReport(chapters = 420, revised = false): string {
+  return observations(chapters, revised, false);
+}
+
+// A large research supplement. Mix citation groups and soft-wrapped prose
+// with the same late definitions, tables, equations and fences as Meridian.
+export function scorroPaper(chapters = 1280): string {
+  return observations(chapters, false, true);
+}
+
+function observations(chapters: number, revised: boolean, paper: boolean) {
   const sections = Array.from({ length: chapters }, (_, i) => {
-    const paragraphs = Array.from({ length: 6 }, (_, j) =>
-      `Exposure ${i + 1}.${j + 1}. The plates were kept in the dark until the telescope reached the meridian. ` +
-      "A line drawn on the frame helps the observer align the next image. " +
-      "The **central star** provides a reference even when a thin cloud dims the rest of the field. " +
-      `Compare the clock reading with [the catalogue][archive]. The recorded offset was ${(i * 7 + j) % 19} μs.`
-    );
+    const paragraphs = Array.from({ length: 6 }, (_, j) => {
+      if (paper) {
+        const n = 1 + (i * 31 + j * 7) % 920;
+        const citation = [`[${n}]`, `[${n}, ${n + 7}]`, `[${n}–${n + 3}]`][j % 3];
+        const lines = [
+          `Exposure ${i + 1}.${j + 1}. The reduction followed the procedure of García et al. ${citation}.`,
+          "We compared the **central star** against [the catalogue][archive].",
+          `At a zenith angle of ${(i + j * 11) % 75}° the clock offset was ${(i * 7 + j) % 19} μs.`,
+          `The uncertainty in the mean was ${(i + j) % 8 + 1} μs after rejection of ${n % 13} outliers.`,
+        ];
+        return lines.join(i % 4 === 1 ? "\n" : " ");
+      }
+      return (
+        `Exposure ${i + 1}.${j + 1}. The plates were kept in the dark until the telescope reached the meridian. ` +
+        "A line drawn on the frame helps the observer align the next image. " +
+        "The **central star** provides a reference even when a thin cloud dims the rest of the field. " +
+        `Compare the clock reading with [the catalogue][archive]. The recorded offset was ${(i * 7 + j) % 19} μs.`
+      );
+    });
     return [
       `## Observation ${i + 1}`,
       ...paragraphs,

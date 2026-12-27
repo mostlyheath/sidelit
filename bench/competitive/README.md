@@ -5,6 +5,8 @@ The question is how soon someone can read the opening paragraph, then how well t
 - **Renderers** normally start with the same Markdown string and a loaded module in a fresh Playwright Chromium process. Scorro, markdown-it and remark use the same viewport, article container, Plex typography and KaTeX HTML output. Sidelit's existing Read component uses its normal Crepe styles and fidelity gate. This isolates more of the rendering work.
 - **Applications** start with an already running program. Each driver uses that application's normal way of getting into a document or preview. Indexing, caches, editing, app chrome, renderer versions and window sizes differ. These are observations about workflows, unsuitable for calculating cross-app speed ratios.
 
+Use `compare-readers.mjs --paper` for a [research supplement](../wasm-parser/papers.md#standalone-reader) with numeric citations, wrapped paragraphs and an end-of-file lookup.
+
 Use [the recorded results](results/README.md) and the raw samples in that folder together. None of these timings measure app launch, native macOS WebKit or a physical phone.
 
 ## Input and checks

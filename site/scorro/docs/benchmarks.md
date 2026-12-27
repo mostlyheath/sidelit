@@ -1,4 +1,4 @@
-The chart compares Scorro and markdown-it on three Markdown reports using the December 26 snapshot and the 0.1.0 release. Separate December 27 trials cover [opening Windows files in bb](#windows-line-endings-in-bb), [editing a query](#typing-and-correcting-a-query) and [streaming code](#streaming-code).
+The chart compares Scorro and markdown-it on three Markdown reports using the December 26 snapshot and the 0.1.0 release. Separate December 27 trials cover [large research papers](#large-research-papers), [opening Windows files in bb](#windows-line-endings-in-bb), [editing a query](#typing-and-correcting-a-query) and [streaming code](#streaming-code).
 
 ## Browser timings
 
@@ -42,6 +42,21 @@ The reports have matching SHA-256 hashes across runs. Their regular sections and
 
 - **December 26, 2026** · [Main samples](/downloads/scorro-7c40476.json) · [Run the paired benchmark](https://github.com/mostlyheath/sidelit/tree/7c40476969a47265f0ad5055fb3f81d4cefd089f/bench/competitive#reproduce)
 - **December 21, 2026** · [0.1.0 samples](/downloads/scorro-0.1.0.json) · [Reproduce the release run](https://github.com/mostlyheath/sidelit/tree/7c40476969a47265f0ad5055fb3f81d4cefd089f/bench/competitive#scorro-010)
+
+## Large research papers
+
+The source build can show an introduction while Scorro checks the rest of a paper for references. In a synthetic 1.11 MB Markdown supplement with 640 sections, 3,840 numeric citations, wrapped prose, tables and equations, the bb reader reached a visible search result at the end in **608 ms**, down from **1,208 ms**. The search began during opening. All six pairs improved.
+
+| Median in Chromium | Earlier source | New source |
+| --- | ---: | ---: |
+| First paragraph, fresh open | 379 ms | 239 ms |
+| Complete reader, fresh open | 1,836 ms | 1,085 ms |
+| Complete reader, repeat open | 1,557 ms | 891 ms |
+| Indexed query after readiness | 19.8 ms | 11.3 ms |
+
+The [Markdown runs](https://github.com/mostlyheath/sidelit/blob/main/bench/wasm-parser/papers.md) compare the parser and preview changes with `f51dba1` on shared Linux using an in-memory file host. Each row uses six alternating pairs. A repeat open mounts a fresh frame with cached assets. Native browser Find is separate. It took longer after scrolling in all three standalone runs at the median. The manual control showed its first paragraph earlier but did not consistently finish sooner.
+
+For PDF applications, [preparing a parser](/pdf-api/#worker-setup) while a person chooses a file reduced median selection to first page from 273 to 166 ms on a generated 1,200-page, 50.8 MiB paper. The [PDF study](https://github.com/mostlyheath/sidelit/tree/main/bench/pdf/research) used a 350 ms picker pause. Immediate selection left little time to save. Neither change is in the 0.1.0 downloads.
 
 ## Opening reports in bb
 
@@ -90,6 +105,8 @@ We appended 12 lines to a fenced code sample at the end of a report. Scorro chec
 | 24,000 UTF-16 units | 14.74 ms | 1.05 ms | 1.57 ms |
 
 Each row reports the median and 95th percentile for model updates across 144 edits in a confirmation run. The empty sample compares against `ad7c76c`. The longer samples compare against `1d34e6e`, which already handled short fences. For the longest sample, all 12 updates **including indexed Find** took a median 14.30 ms, compared with 207.97 ms for 12 full parses with Find. These Node measurements exclude syntax coloring and layout. [Methods, limits and raw samples](https://github.com/mostlyheath/sidelit/blob/d17d67b/bench/corpus/update/stream-code.md).
+
+In a [mounted reader](https://github.com/mostlyheath/sidelit/blob/main/bench/corpus/update/stream-mounted.md), appending to a visible TypeScript sample kept the selected text in place. In the confirmation, layout CPU time across twelve appends fell from 75 to 47 ms. Time through the final color update increased from 260 to 265 ms.
 
 ## Updating an open document
 

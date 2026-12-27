@@ -663,6 +663,38 @@ test("a desktop prose preview appears before worker delivery and cannot publish 
     canceled: ["AbortError", "AbortError"], deferred: true, closed: "AbortError" });
 });
 
+test("a paper can show its introduction before resolving late bibliography links", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, controlIdle, links }) => {
+    controlIdle();
+    const citation = "[12, 15–17]";
+    const text = ["# Paper", "See García [17].", "$$\nx^2\n$$",
+      ...Array.from({ length: 340 }, (_, i) =>
+        `## ${i + 1}. Results\n\nWe repeated the **experiment** in 東京.\r\nSee García ${citation} for additional data.`),
+      "## Sources", "[17]: https://example.org/17"].join("\n\n");
+    const ready = a.open({ id: "paper", revision: "1", text });
+    await Promise.resolve();
+    const lead = host.querySelector("p")!;
+    const preview = lead.textContent;
+    getSelection()!.setBaseAndExtent(lead.firstChild!, 0, lead.firstChild!, 3);
+    const provisional = !a.selection() && !host.querySelector("a, [role=link]") && !a.document;
+    getSelection()!.removeAllRanges();
+    await ready;
+    host.querySelector<HTMLElement>("p a, p [role=link]")!.click();
+    const hits = a.find(citation).matches;
+    const last = hits.at(-1)!;
+    const jumped = a.reveal(last);
+    const node = host.querySelector(`p[data-block="${last.block}"]`)!.lastChild as Text;
+    const from = node.data.indexOf(citation);
+    getSelection()!.setBaseAndExtent(node, from, node, from + citation.length);
+    const anchor = a.selection();
+    return { preview, provisional, href: links[0]?.href, hits: hits.length, jumped,
+      quote: anchor?.quote, exact: anchor?.ranges[0].start === text.lastIndexOf(citation) };
+  });
+  expect(result).toEqual({ preview: "See García [17].", provisional: true, href: "https://example.org/17",
+    hits: 340, jumped: true, quote: "[12, 15–17]", exact: true });
+});
+
 test("formatted prose keeps native text without live equation collections on unrelated blocks", async ({ page }) => {
   const harness = await embed(page);
   const check = await harness.evaluate(async ({ a, host }) => {

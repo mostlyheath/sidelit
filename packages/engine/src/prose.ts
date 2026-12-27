@@ -1,4 +1,4 @@
-import type { Heading, PhrasingContent, Root, Text } from "mdast";
+import type { Heading, Paragraph, PhrasingContent, Root, Text } from "mdast";
 import { bodyOffset } from "./frontmatter";
 
 // A verified line can cross the worker boundary without duplicating source
@@ -17,13 +17,15 @@ export interface ProseLine {
 
 export type ParsedBlock = Root["children"][number] | ProseLine;
 
-// Every accepted line is a complete top-level block between blank lines.
+// The caller verifies block boundaries and any soft continuations.
 // Leave escaping, HTML, entities, literal links and ambiguous delimiters to
 // remark. In particular a word start rules out all list and fence markers.
-export function proseLine(source: string, offset: number, line: number, links?: ReadonlySet<string>): ProseLine | undefined {
+export function proseLine(source: string, offset: number, line: number, links?: ReadonlySet<string>,
+    verifiedSection = false): ProseLine | undefined {
   const prefix = /^(#{1,6}) /.exec(source);
   const first = prefix?.[0].length ?? 0;
-  if (!/\p{L}/u.test(source[first] ?? "")) return;
+  // A section number after ATX markers cannot introduce an ordered list.
+  if (!/\p{L}/u.test(source[first] ?? "") && !(prefix && /[0-9]/.test(source[first] ?? ""))) return;
   if (/[\x00-\x1f\\`~_$<>&@|!]|www\.|https?:\/\/|\s$|#$/i.test(source)) return;
   const spans: Mark[] = [];
   const marks = /[\[\]*]/g;
@@ -32,6 +34,18 @@ export function proseLine(source: string, offset: number, line: number, links?: 
     marks.lastIndex = start;
     if (!marks.test(source)) break;
     const i = marks.lastIndex - 1;
+    // A numeric citation is ordinary text unless it resolves as a shortcut
+    // link. Local edits have only a subset of the definitions. Section
+    // parsing checks its hints against the complete document before commit.
+    if ((!links || verifiedSection) && source[i] === "[" && source[i - 1] === " ") {
+      const citation = /\[(\d+(?:[,–-] ?\d+)*)\](?![\[(])/y;
+      citation.lastIndex = i;
+      const match = citation.exec(source);
+      if (match && !links?.has(match[1])) {
+        start = citation.lastIndex;
+        continue;
+      }
+    }
     // In an independent prefix with no definitions, plain bracket
     // labels are literal text. The full parser always supplies links.
     if (!links && source[i] === "[") {
@@ -166,16 +180,32 @@ export function* leadingProse(text: string, offset: number, lines: number) {
   return { offset, lines };
 }
 
+// A soft break and the plain text on either side form one mdast text
+// node. Keep multiline paragraphs on the ordinary worker wire format.
+function wrap(text: string, previous: Paragraph, next: Paragraph) {
+  const left = previous.children.at(-1)!;
+  const right = next.children[0] as Text; // proseLine requires a word start.
+  const start = left.type === "text" ? left.position!.start : left.position!.end;
+  if (left.type === "text") previous.children.pop();
+  right.position!.start = start;
+  right.value = text.slice(start.offset, right.position!.end.offset);
+  for (const child of next.children) previous.children.push(child);
+  previous.position!.end = next.position!.end;
+}
+
 // Enter only at a verified top-level heading. Stop before the next heading
 // so the regular section parser can always resume with its definition tables.
 export function proseRun(text: string, start: number, lines: number, links: ReadonlySet<string>, limit: number) {
-  const children: ProseLine[] = [];
-  const row = /([^\r\n]+)\r?\n\r?\n/y;
+  const children: ParsedBlock[] = [];
+  const row = /([^\r\n]+)\r?\n(\r?\n)?/y;
+  let wrapped: Paragraph | undefined;
+  let line = lines + 1;
   let offset = start, count = 0, end = start;
   while (offset < text.length) {
-    if (text[offset] === "#" && /^#{1,6}[ \t]/.test(text.slice(offset, offset + 7))) {
+    if (!wrapped && text[offset] === "#" && /^#{1,6}[ \t]/.test(text.slice(offset, offset + 7))) {
       end = offset;
       count = children.length;
+      lines = line - 1;
     }
     // A long chapter may have no following heading. Bound speculative work
     // even when the entire file consists of tiny single-line paragraphs.
@@ -183,18 +213,27 @@ export function proseRun(text: string, start: number, lines: number, links: Read
     row.lastIndex = offset;
     const match = row.exec(text);
     if (!match || match[1].length > limit) break;
-    const node = proseLine(match[1], offset, lines + 2 * children.length + 1, links);
+    const node = proseLine(match[1], offset, line, links, true);
     if (!node) break;
-    children.push(node);
+    if (wrapped || !match[2]) {
+      if (node.depth) break;
+      const paragraph = expandLine(match[1], node) as Paragraph;
+      if (wrapped) wrap(text, wrapped, paragraph);
+      else wrapped = paragraph;
+      if (match[2]) {
+        children.push(wrapped);
+        wrapped = undefined;
+      }
+    } else children.push(node);
     offset = row.lastIndex;
+    line += match[2] ? 2 : 1;
   }
   if (!count) return;
   children.length = count;
-  return { children, end, lines: lines + 2 * count };
+  return { children, end, lines };
 }
 
-// The first screen can precede worker startup when the short prefix
-// consists entirely of isolated prose lines. Never commit these nodes.
+// The first screen can precede worker startup. Never commit these nodes.
 export function prosePreview(input: string): Root | undefined {
   const prefix = input.slice(0, 1024);
   let offset: number;
@@ -214,16 +253,20 @@ export function prosePreview(input: string): Root | undefined {
     const match = row.exec(prefix);
     if (!match) break;
     const parsed = proseLine(match[1], offset, line);
-    if (!parsed || children.length >= 24) return;
+    if (!parsed) break;
+    if (children.length >= 24) return;
     children.push(expandBlock(prefix, parsed));
     offset = row.lastIndex;
     line += 2;
   }
   // Like the worker, withhold the last (potentially incomplete) block.
   const last = prefix.slice(offset);
-  if (children.length < 2 || !children.some(node => node.type === "paragraph") ||
-      !last || /[\r\n]/.test(last) || !/^(?:#{1,6} )?\p{L}/u.test(last)) return;
-  const end = { line, column: last.length + 1, offset: prefix.length };
+  if (children.length < 2 || !children.some(node => node.type === "paragraph")) return;
+  const incomplete = last && !/[\r\n]/.test(last) && /^(?:#{1,6} )?\p{L}/u.test(last);
+  // A table, equation or wrapped paragraph can interrupt the first screen.
+  // A title and complete introduction before that blank line stand alone.
+  if (!incomplete && children[0].type !== "heading") return;
+  const end = incomplete ? { line, column: last.length + 1, offset: prefix.length } : { line, column: 1, offset };
   return { type: "root", children, position: { start, end } };
 }
 

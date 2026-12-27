@@ -2,6 +2,10 @@
 
 The [bb and Tern integration](../../extensions/scorro/README.md#markdown-parsing-and-refresh) uses the shared Rust crate and decoder with a bounded, offline worker. The experiments here use disposable Vite builds to compare other loading and delivery strategies.
 
+## Research papers
+
+[Large Markdown supplements](papers.md) compare citation groups, soft-wrapped paragraphs and numbered sections with the previous parser. The measurements cover the synchronous model, complete standalone rendering, first-frame native Find in bb, indexed jumps during opening, and typing after refresh. The [PDF picker study](../pdf/research/README.md) measures first-page rendering and distant jumps separately.
+
 ## Reusing nearby line positions
 
 Rejected the [decoder experiment](nearby.patch) against `1d34e6e`. It checks the most recent line and its successor before searching the remaining line starts. Parents can end many lines after the first child, so backward jumps matter. [The point test](points.test.mjs) checks both directions, CRLF, emoji and a trailing blank line. All generated region and session checks and both embedded browser verifiers passed.

@@ -28,6 +28,8 @@ The reader starts at `loading`. Large files may show a `preview` before `drawing
 
 With the 0.1.0 archive, wait for `open()` to resolve before searching. A [source build can search during drawing](/navigation/#search-during-opening) when `onState` reports `navigable`. In both builds, wait for readiness before reading `reader.document` or capturing a selection.
 
+For long [research papers](/benchmarks/#large-research-papers), the source build can show a title and introduction while the worker handles a table or equation that follows. A number like `[17]` can appear as text in that preview and become a link once Scorro sees the bibliography. Use the complete document for citation targets and source ranges.
+
 ## Change the text
 
 Use `open` with a fresh revision on 0.1.0. The source build on `main` also supports [incremental updates](/updates/) to keep unaffected blocks mounted while paragraphs, headings, lists or tables change.

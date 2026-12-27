@@ -1,4 +1,4 @@
-import { scorroReport } from "../bench/scorro-report";
+import { scorroPaper, scorroReport } from "../bench/scorro-report";
 import { expect, it } from "vitest";
 import { reportBlocks, sectionBlocks, parseTree } from "../packages/engine/src/parse";
 import { expandBlock, packBlocks, unpackBlocks, prosePreview, proseRun, type ParsedBlock } from "../packages/engine/src/prose";
@@ -104,6 +104,35 @@ it("hands ambiguous or compound blocks back to the regular parser with their hea
 it("bounds speculative prose when the next heading is distant", () => {
   const text = "# Long\n\n" + "Word.\n\n".repeat(2000) + "# End\n";
   expect(proseRun(text, 0, 0, new Set(), 1024)).toBeUndefined();
+});
+
+it("keeps citation groups and soft breaks exact across worker batches", () => {
+  const body = [
+    "## 2.1 Results [12]", "See García [17] and [12, 45–48].",
+    "Several 😀 **measurements**\r\nwere repeated [17].\nSee [the map][id]\r\nand *data*.",
+    "More [1-3].\nAnother line\nwith 日本語.", "# End", "[id]: /map",
+  ].join("\n\n");
+  const text = "# Paper\n\nLead.\n\n" + body;
+  const run = proseRun(text, text.indexOf("## 2.1"), 4, new Set(["ID"]), 16384)!;
+  expect(run.end).toBe(text.indexOf("# End"));
+  expect(run.children.map(block => block.type)).toEqual(["prose", "prose", "paragraph", "paragraph"]);
+  const delivered = unpackBlocks(structuredClone(packBlocks(run.children)));
+  expect(delivered.map(block => expandBlock(text, block))).toStrictEqual(parseTree(text).children.slice(2, 6));
+  for (const paper of [text, scorroPaper(12)]) expect(parseSections(paper)).toStrictEqual(parseTree(paper));
+});
+
+it("resolves late numeric definitions and leaves ambiguous continuations to Markdown", () => {
+  for (const [paragraph, definition = ""] of [
+    ["Read [17].", "[17]: /shortcut"], ["Read [17].", "> [17]: /nested"],
+    ["Read [3, 4].", "[3, 4]: /range"], ["Read [17].", "~~~\n[17]: /fake\n~~~"],
+    ["Read [17][].", "[17]: /collapsed"], ["Read [17][id].", "[id]: /explicit"],
+    ["Read [17](dest)."], ["Read [17] [18].", "[18]: /late"], ["Read [[17]](dest)."],
+    ["See [17]\n---"], ["See [17]  \nnext"], ["See [17]\n# Title"],
+    ["See [17]\n- item"], ["See [17]\n> quote"], ["See [17]\ncontinued\n|---|"],
+  ]) {
+    const text = ["# Intro", filler, "# Reading", paragraph, "## End", definition].join("\n\n");
+    expect(parseReport(text), paragraph).toStrictEqual(parseTree(text));
+  }
 });
 
 it("keeps forward and backward references, footnotes, links and UTF-16 positions across sections", () => {
@@ -214,6 +243,7 @@ it("keeps preview positions and frontmatter identical when the region parser acc
 it("matches the worker's short preview, including provisional labels and UTF-16 positions", () => {
   for (const text of [
     scorroReport(5),
+    scorroPaper(5),
     "\uFEFF+++\r\nkey = 2\r\n+++\r\n# Plan\r\n\r\nSee *one* and **two**.\r\n\r\n" + filler,
     "# Title\n\nProse[^unresolved].\n\nRead [a reference][later] and 😀.\n\n" + filler,
     "One paragraph.\n\nAnother line.\n\n" + filler,
@@ -230,6 +260,15 @@ it("leaves complex, ambiguous and short openings to the worker", () => {
     "# Title\n\nFirst\nnext\n\n", "A\n\nB\n\n[note]: url\n\n", "A\n\n> quote\n\n",
     "# Title\n\nA &amp; B.\n\n", "A\n\nB\n\n~~~\n", "A\n\n".repeat(25),
   ]) expect(prosePreview(text + filler)).toBeUndefined();
+});
+
+it("previews an isolated title and introduction up to a complex block", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const lead = ["# 1. Data", "See García [3, 4–7].", ""].join(newline.repeat(2));
+    for (const next of ["$$\nx\n$$", "A table\n---", "~~~js\nvalue", "<script>x</script>", "One\nline"]) {
+      expect(prosePreview(lead + next + "\n\n" + filler)).toStrictEqual(parseTree(lead, true));
+    }
+  }
 });
 
 it.each(["\n", "\r\n"])("rebases repeated short technical sections without sharing nodes with %j endings", newline => {

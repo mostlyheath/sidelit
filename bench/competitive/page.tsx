@@ -1,12 +1,13 @@
 import { pipeline } from "./pipelines";
-import { scorroReport, scorroManual, LAST_REFERENCE } from "../scorro-report";
+import { scorroReport, scorroPaper, scorroManual, LAST_REFERENCE } from "../scorro-report";
 import "@sidelit/scorro/page.css";
 import "../../src/scorro/reader.css";
 import "katex/dist/katex.min.css";
 
 const params = new URLSearchParams(location.search);
 const manual = params.get("fixture") === "manual";
-const report = manual ? scorroManual : scorroReport;
+const paper = params.get("fixture") === "paper";
+const report = manual ? scorroManual : paper ? scorroPaper : scorroReport;
 const host = document.querySelector<HTMLDivElement>("#root")!;
 const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 type Open = (text: string, ready: () => void) => () => void;
@@ -109,13 +110,14 @@ async function run(open: Open | undefined, chapters: number) {
     tables: Array.from(host.querySelectorAll("table")).filter(t => t.textContent?.includes(manual ? "Station" : "Exposure")).length,
     math: host.querySelectorAll(".katex").length,
     links: Array.from(host.querySelectorAll('a, [role="link"]')).filter(a => a.textContent === (manual ? "the map" : "the catalogue")).length,
+    ...(paper && { citations: host.textContent?.match(/García et al\. \[\d+(?:, \d+|–\d+)?\]/g)?.length }),
     ...(manual && { code: host.querySelectorAll("pre code").length, items: host.querySelectorAll("li").length }),
   };
   const valid = manual
     ? counts.math === 0 && counts.tables === chapters && counts.links === chapters &&
       counts.code === chapters && counts.items === chapters * 2
     : counts.math === Math.ceil(chapters / 24) && counts.tables === counts.math && counts.links === chapters * 6;
-  if (!first || !host.textContent?.includes(LAST_REFERENCE) || counts.sections !== chapters || !valid) {
+  if (!first || !host.textContent?.includes(LAST_REFERENCE) || counts.sections !== chapters || (paper && counts.citations !== chapters * 6) || !valid) {
     throw Error("Content check failed: " + JSON.stringify({ first, counts, end: host.textContent?.slice(-160) }));
   }
   await document.fonts.ready;
