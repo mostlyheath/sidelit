@@ -1,0 +1,5 @@
+why not just finish out the compatibility?? we gotta be close to shipping this
+
+---
+
+push and then do the production integration. keen to see how much better the bb plugin gets

@@ -1,0 +1,86 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MATVT49M78YZMNNVY7DJDCH1",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "bench/corpus/update/dense-find.jsonl",
+    "bench/corpus/update/dense-find.mjs",
+    "bench/corpus/update/sustained/html-active.jsonl",
+    "bench/wasm-parser/fixtures.mjs",
+    "bench/wasm-parser/inline-cases.mjs",
+    "bench/wasm-parser/link-cases.mjs",
+    "bench/wasm-parser/model.mjs",
+    "bench/wasm-parser/results/html-compat.jsonl",
+    "bench/wasm-parser/results/html-manual.jsonl",
+    "bench/wasm-parser/results/html-spec.jsonl",
+    "bench/wasm-parser/results/reader-conformance.jsonl",
+    "bench/wasm-parser/results/reader-manual.jsonl",
+    "bench/wasm-parser/results/reader-same-dom.jsonl",
+    "bench/wasm-parser/results/reader-spec.jsonl",
+    "bench/wasm-parser/session/README.md",
+    "bench/wasm-parser/session/adapter.mjs",
+    "bench/wasm-parser/session/index-reader.md",
+    "bench/wasm-parser/session/reader.mjs",
+    "bench/wasm-parser/session/run-reader.mjs",
+    "bench/wasm-parser/session/tables.mjs",
+    "bench/wasm-parser/session/wasm.mjs",
+    "bench/wasm-parser/spec.mjs",
+    "bench/wasm-parser/src/lib.rs",
+    "bench/wasm-parser/src/session.rs",
+    "bench/wasm-parser/src/session/index.rs",
+    "bench/wasm-parser/table-cases.mjs",
+    "browser/scorro-embed.spec.ts",
+    "docs/scorro-corpus.md",
+    "package.json",
+    "packages/engine/README.md",
+    "packages/engine/src/document.ts",
+    "packages/engine/src/frontmatter.ts",
+    "packages/engine/src/incremental.ts",
+    "packages/engine/src/render-anchor.ts",
+    "packages/engine/src/search-index.ts",
+    "pnpm-lock.yaml",
+    "tests/scorro-core.test.ts",
+    "tests/scorro-incremental-search.test.ts",
+    "tests/scorro-update.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 195457,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 28125330,
+    "output_tokens": 42273,
+    "api_call_count": 172,
+    "subagent_tokens": {
+      "input_tokens": 113221,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 18571224,
+      "output_tokens": 26875,
+      "api_call_count": 110
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 20,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 1,
+      "credentialed_uri": 0,
+      "entropy": 19,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "tool_use_id": "01a2b5af-4474-76c1-90b4-86ab183ad4f8",
+  "agent_id": "01a2b5af-4474-76c1-90b4-86ab183ad4f8",
+  "subagent_type": "default",
+  "files": [
+    "bench/wasm-parser/src/lib.rs",
+    "bench/wasm-parser/src/session.rs",
+    "bench/wasm-parser/model.mjs"
+  ],
+  "token_usage": {
+    "input_tokens": 32557,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 5683044,
+    "output_tokens": 6439,
+    "api_call_count": 34
+  },
+  "started_at": "2026-12-26T22:08:12.629052691-06:00",
+  "completed_at": "2026-12-26T22:21:43.587634304-06:00"
+}
