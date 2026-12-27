@@ -128,20 +128,43 @@ function encodeBytes(content: string) {
   return parts.join("");
 }
 
-let assets: { type: string; script: Blob; css: Blob; syntax: Blob } | undefined;
+// Transferring detaches the buffer. Encode a static asset once across panes
+// and give each opaque frame its own copy only when needed.
+type Asset = keyof typeof bundle;
+const encoded: Partial<Record<Asset, ArrayBuffer>> = {};
+function bytes(name: Asset) {
+  return (encoded[name] ??= new TextEncoder().encode(bundle[name]).buffer).slice(0);
+}
+
+function sendReader(target: Window, refresh?: MessagePort) {
+  // Separate from the host read capability. Only serve the four fixed,
+  // CSP-pinned scripts, each at most once per frame.
+  const { port1, port2 } = new MessageChannel();
+  const pending = new Set<Asset>(["ScorroParser", "ScorroMath", "ScorroSyntax", "ScorroDiagrams"]);
+  port1.onmessage = ({ data }) => {
+    if (!pending.delete(data)) return;
+    const buffer = bytes(data);
+    port1.postMessage({ name: data, buffer }, [buffer]);
+    if (!pending.size) port1.close();
+  };
+  const script = bytes("script"), css = bytes("css");
+  const transfers: Transferable[] = [script, css, port2];
+  if (refresh) transfers.push(refresh);
+  target.postMessage({ type: "scorro.reader.v2", script, css, components: port2, refresh }, "*", transfers);
+  return port1;
+}
 
 function Frame({ path, source, Original }: PluginFileOpenerProps) {
   const sdk = useSdk();
   const reader = useRef<Reader | undefined>(undefined);
   const port = useRef<MessagePort | undefined>(undefined);
+  const components = useRef<MessagePort | undefined>(undefined);
   function connect(frame: HTMLIFrameElement) {
     const current = reader.current;
     if (!frame.contentWindow || /\.pdf$/i.test(path)) return;
-    assets ??= {
-      type: bundle.type, script: new Blob([bundle.script]), css: new Blob([bundle.css]), syntax: new Blob([bundle.syntax]),
-    };
+    components.current?.close();
     if (!current) {
-      frame.contentWindow.postMessage(assets, "*");
+      components.current = sendReader(frame.contentWindow);
       return;
     }
     port.current?.close();
@@ -161,7 +184,7 @@ function Frame({ path, source, Original }: PluginFileOpenerProps) {
       }
     };
     // srcdoc has an opaque origin. The port alone cannot authorize a refresh.
-    frame.contentWindow.postMessage(assets, "*", [port2]);
+    components.current = sendReader(frame.contentWindow, port2);
   }
   const [html, setHtml] = useState<string | null>();
   const { kind, threadId, projectId, environmentId, experimental_hostId } = source;
@@ -174,6 +197,8 @@ function Frame({ path, source, Original }: PluginFileOpenerProps) {
       controller.abort();
       port.current?.close();
       port.current = undefined;
+      components.current?.close();
+      components.current = undefined;
       reader.current = undefined;
     };
   }, [sdk, path, kind, threadId, projectId, environmentId, experimental_hostId]);

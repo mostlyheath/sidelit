@@ -14,6 +14,14 @@ const title = "Reader $& <test>.md";
 const text = "# Inside Scorro\n\nA **needle** for Find. $& 🙂\n\n" +
   "</script><script>document.body.textContent='escaped'</script>\n\n" +
   "![untrusted](https://example.invalid/leak)\n\n" + "Some more prose.\n\n".repeat(3200) + "## Second needle\n";
+function observeComponents() {
+  window.received = [];
+  window.addEventListener("message", ({ data }) => {
+    if (data?.type !== "scorro.reader.v2") return;
+    data.components.addEventListener("message", event => window.received.push(event.data.name));
+  });
+}
+
 async function check(engine) {
   const browser = await engine.launch(engine === webkit ? { executablePath: process.env.WEBKIT_BINARY } : {});
   try {
@@ -51,6 +59,7 @@ async function check(engine) {
     });
     const code = await readFile("extensions/bb-plugin-scorro/dist/app.js", "utf8");
     await checkRefresh(browser, code);
+    await page.addInitScript(observeComponents);
     await openPlugin(page, code, title, text);
     const frame = page.frameLocator("iframe");
     await expect(page.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
@@ -98,6 +107,7 @@ async function check(engine) {
     await expect(frame.locator(".scorro-page h2")).toHaveText("Last needle");
     await expect(frame.locator(".scorro-page p")).toHaveCount(2000);
     expect(await frame.locator(".scorro-page").evaluate(() => window.workerStarts)).toBe(0);
+    expect(await frame.locator("#reader").evaluate(() => window.received)).toEqual([]);
     expect(await page.locator("iframe").evaluate(el => el.srcdoc.length)).toBeLessThan(110000);
     await expect(refresh).toHaveCount(0);
     await frame.getByRole("button", { name: "Find in document" }).click();
@@ -116,6 +126,20 @@ async function check(engine) {
         source: { kind: "workspace", projectId: "shared", experimental_hostId: "marvin" } });
     });
     await expect(frame.locator(".scorro-page")).toContainText("From Marvin");
+    // A prose-only open must still support all four components on a later edit.
+    const reader = frame.locator("#reader");
+    expect(await reader.evaluate(() => window.received)).toEqual([]);
+    await page.evaluate(() => {
+      const content = "# From Marvin\n\nArea $x^2$.\n\n~~~mermaid\nflowchart LR\nA --> B\n~~~\n\n~~~ts\nconst x: number = 4;\n~~~";
+      window.sdk.files.read = async () => ({ content, contentEncoding: "utf8", sizeBytes: content.length });
+    });
+    await refresh.click();
+    await expect(frame.locator(".katex")).toBeVisible();
+    await expect(frame.locator(".scorro-diagram > svg")).toBeVisible();
+    await expect.poll(() => reader.evaluate(() => CSS.highlights.get("scorro-code-keyword")?.size)).toBeGreaterThan(0);
+    expect(await reader.evaluate(() => window.received.sort())).toEqual([
+      "ScorroDiagrams", "ScorroMath", "ScorroParser", "ScorroSyntax",
+    ]);
     await page.evaluate(() => {
       const content = JSON.stringify({ v: 1, ticket: "a".repeat(48) });
       window.sdk.files.read = async () => ({ content, contentEncoding: "utf8", sizeBytes: content.length });
@@ -326,6 +350,7 @@ async function checkRefresh(browser, code) {
       // worker. No diagnostics or test hooks are shipped with the reader.
       let accepted = false;
       page.on("console", msg => { if (msg.text() === "region accepted") accepted = true; });
+      await page.addInitScript(observeComponents);
       await page.addInitScript(blocked => {
         const probe = blocked ? "self.WebAssembly = undefined;" : `
           const Native = WebAssembly.Instance;
@@ -352,6 +377,10 @@ async function checkRefresh(browser, code) {
       await expect(frame.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
       await expect(frame.locator(".scorro-page li")).toHaveCount(800);
       expect(accepted).toBe(!blocked);
+      expect(await frame.locator("#reader").evaluate(() => [
+        typeof window.ScorroParser?.create, !!window.ScorroMath, !!window.ScorroDiagrams,
+        window.received, [...document.fonts].some(face => face.family.includes("KaTeX")),
+      ])).toEqual(["function", false, false, ["ScorroParser"], false]);
       const first = frame.locator(".scorro-page h1").first();
       await first.evaluate(el => { window.kept = el; });
       await frame.getByRole("button", { name: "Find in document" }).click();
@@ -378,6 +407,12 @@ async function checkRefresh(browser, code) {
       expect(await first.evaluate(el => window.kept === el)).toBe(false);
       await expect(frame.locator(".katex")).toBeVisible();
       expect(await first.evaluate(async () => (await document.fonts.load("16px KaTeX_Main")).length)).toBeGreaterThan(0);
+      expect(await first.evaluate(() => !!window.ScorroDiagrams)).toBe(false);
+      await refresh("# Map\n\n~~~mermaid\nflowchart LR\nA[Alpha] --> B[Beta]\n~~~\n\n$y^2$ needle");
+      await expect(frame.locator(".scorro-diagram > svg")).toBeVisible();
+      await expect(frame.locator(".katex")).toBeVisible();
+      await expect(status).toHaveText("1 / 1");
+      expect(await first.evaluate(() => window.received)).toEqual(["ScorroParser", "ScorroMath", "ScorroDiagrams"]);
       // Prose, inline code and math must all work without compiling grammars.
       expect(await first.evaluate(() => "ScorroSyntax" in window)).toBe(false);
       if (blocked) {
@@ -385,7 +420,9 @@ async function checkRefresh(browser, code) {
           document.addEventListener("securitypolicyviolation", event => {
             if (event.violatedDirective.startsWith("script-src")) window.rejectedGrammar = true;
           });
-          host.syntax = new Blob(["window.changedGrammar = true"]);
+          host.components.addEventListener("message", ({ data }) => {
+            if (data.name === "ScorroSyntax") data.buffer = new TextEncoder().encode("window.changedGrammar = true").buffer;
+          });
         });
       }
       await refresh("# Code\n\n```ts\nconst needle: number = 42;\n```");
@@ -404,6 +441,7 @@ async function checkRefresh(browser, code) {
         await expect(codeBlock).toContainText("def needle()");
         await expect.poll(keywords).toBeGreaterThan(0);
         expect(await first.evaluate(() => window.previousSyntax === window.ScorroSyntax)).toBe(true);
+        expect(await first.evaluate(() => window.received)).toEqual(["ScorroParser", "ScorroMath", "ScorroDiagrams", "ScorroSyntax"]);
       }
     } finally { await page.close(); }
   }

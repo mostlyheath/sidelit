@@ -15,7 +15,15 @@ The build uses Cargo, the bb CLI and its matching plugin SDK. For Tern or Rex al
 
 ## Markdown parsing and refresh
 
-bb keeps the document and random refresh key in a sandboxed snapshot. Its parent sends the fixed reader module, stylesheet and syntax highlighter as reusable blobs after the frame loads. The frame decodes and runs the highlighter once, when the first eligible code block approaches the viewport. The content security policy pins the bootstrap, reader and highlighter by hash. No document data goes into these blobs. Tern continues to receive a self-contained page.
+bb keeps the document and random refresh key in a sandboxed snapshot. Each Markdown frame starts with the reader module and stylesheet. The parent caches the encoded assets and transfers a separate copy to each frame. Tern continues to receive a self-contained page.
+
+The bb frame can request four fixed scripts through a separate message port. Each script is available once per frame, even across refreshes. The port has no file access. The frame's content security policy pins the bootstrap, reader and each script by hash.
+
+- A document or edit that needs a worker requests its factory, including the bundled Wasm. Each parse still gets its own disposable worker.
+- A worker input containing a dollar sign also requests KaTeX. The frame runs it and installs the math fonts only when rendering an equation.
+- An eligible code fence near the viewport requests the syntax highlighter. A supported Mermaid block requests Pele.
+
+All four scripts ship inside the offline plugin. The frame supplies no URLs or file paths to load them.
 
 Both readers try Scorro’s bounded prose parser first. A complete run of independent paragraphs and headings can open without a worker. Unsupported syntax or a size limit sends the original snapshot to the worker, including any prose already checked.
 

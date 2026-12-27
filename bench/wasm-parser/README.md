@@ -4,6 +4,33 @@ The [bb and Tern integration](../../extensions/scorro/README.md#markdown-parsing
 
 To compare the built bb opener, save the previous `extensions/bb-plugin-scorro/dist/app.js` outside the checkout, run `pnpm scorro:plugins`, then run `pnpm exec node bench/wasm-parser/bb.mjs 5 /path/to/previous/app.js`. Omit the baseline path for a single build. Each pair alternates order in fresh Chromium pages. The host stub serves saved text from memory. Opening measures from mounting the file opener to the complete page, excluding the plugin import. Native Find searches for the final heading. Scorro Find measures the first two-hit query. Refresh changes one paragraph with Find active and measures through the ready DOM update. Times are milliseconds and exclude real host I/O.
 
+Add `--repeat` to measure a second open with the same plugin loaded. The host switches targets, remounting a fresh sandbox and restoring the initial text. This keeps the parent’s asset cache warm. Compare first opens and repeat opens separately.
+
+The TypeScript case waits for the first keyword highlight before running Find. The figures case records when the first typeset equation and diagram SVG enter the DOM. These events can occur before or after the reader signals ready. They measure DOM insertion, excluding any remaining font loading or paint.
+
+### Opening bb readers with on-demand components
+
+The [component trial](results/bb-components.jsonl) compares `0ebc4a0` with the on-demand reader in headless Chromium 159. Each row shows medians in milliseconds for eight alternating pairs using `--repeat`. A repeat opens the same input in a fresh sandbox inside the same plugin. The benchmark excludes plugin import, disk access and network latency.
+
+The startup JavaScript shrank from 2,403,869 to 568,999 bytes. The frame starts with 1,274,820 bytes of JavaScript and CSS combined. Previously the parent supplied about 5 MB in blobs, including a highlighter that the frame decoded only on demand. The full offline plugin still contains every component and went from 7,716,530 to 7,346,452 bytes.
+
+| Open | Document | First paragraph | Ready | Scorro Find | Browser Find | Refresh |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Fresh | 2,000 paragraphs | 346.95 → 209.8 | 430.15 → 296.35 | 6.65 → 6.4 | 11.15 → 10.75 | 8.95 → 9.05 |
+| Fresh | 600-section manual | 398.7 → 268.05 | 813.45 → 710.6 | 8.55 → 8.65 | 25 → 24.65 | 11.4 → 12.65 |
+| Fresh | Manual with TypeScript | 425.05 → 269.8 | 930.15 → 844.5 | 6.85 → 10.15 | 25.25 → 26.5 | 10.8 → 13.8 |
+| Fresh | Manual with math and a diagram | 444.05 → 324.35 | 963.6 → 862.3 | 8.5 → 7.8 | 32.9 → 30.4 | 15.35 → 17.1 |
+| Repeat | 2,000 paragraphs | 138.8 → 83.05 | 222.75 → 170 | 3.9 → 2.8 | 8.6 → 8.4 | 5.9 → 5.9 |
+| Repeat | 600-section manual | 188.6 → 171.55 | 650.15 → 626.85 | 4.65 → 5.3 | 24.7 → 28.8 | 11.35 → 10.6 |
+| Repeat | Manual with TypeScript | 211.65 → 219.8 | 709.25 → 796.35 | 6.7 → 8.05 | 30.15 → 24.9 | 12.1 → 14.15 |
+| Repeat | Manual with math and a diagram | 214.8 → 187.15 | 739.1 → 639.55 | 5.65 → 6 | 27.1 → 31.25 | 11.95 → 13.4 |
+
+On fresh opens the first paragraph appeared sooner in 31 of 32 pairs. The first equation appeared alongside that paragraph. Median time to diagram insertion went from 538.85 to 488.25 ms on fresh opens and 226.95 to 241.35 ms on repeats. The ready page with TypeScript highlighting took 947.2 → 859.85 ms on fresh opens and 725.9 → 804.6 ms on repeats. All 128 refreshes preserved the heading and updated the active search count.
+
+The TypeScript case showed the largest repeat-open slowdown. A [second run limited to that case](results/bb-components-code.jsonl) used 12 alternating pairs. The slowdown reversed, with median ready time of 971.2 → 960.95 ms on fresh opens and 792.7 → 740.55 ms on repeats. Find results still warrant scrutiny. Scorro Find took 8.25 → 10 ms fresh and 6.3 → 6.65 ms on repeats. Browser Find took 28 → 29.75 ms fresh and 23.95 → 28.2 ms on repeats.
+
+A [longer session](results/bb-components-find.jsonl) kept each plugin loaded in its own page and remounted the TypeScript case for 20 alternating pairs. After each frame reached ready with highlighting, median browser Find took 30.1 → 30.45 ms and Scorro Find took 5.45 → 6.15 ms. The new build was faster in 9 and 10 pairs respectively. The larger Find delays varied across runs. These measurements leave a possible small regression open.
+
 ### Loading syntax highlighting on demand in bb
 
 The [grammar trial](results/bb-grammar.jsonl) compares the reader in `f9c1fc4` with the same module format and a separately bundled highlighter. The JavaScript decoded by the frame on every open shrank from 4.19 MB to 2.40 MB. The 1.53 MB grammar bundle still ships in the offline plugin. The frame first decodes it when an eligible block approaches the viewport.

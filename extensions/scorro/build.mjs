@@ -20,11 +20,21 @@ async function bundle(entry, { embedded = false, global } = {}) {
       name: "offline-parser",
       enforce: "pre",
       resolveId(id, importer) {
+        if (embedded && importer === resolve("packages/engine/src/render-graphics.ts") &&
+            id === "katex") {
+          return resolve("extensions/scorro/bb-parts.ts");
+        }
         if (embedded && id === "./syntax-tokens" && importer === resolve("packages/engine/src/render-code.ts")) {
-          return resolve("extensions/scorro/bb-syntax.ts");
+          return resolve("extensions/scorro/bb-parts.ts");
         }
       },
       transform(source, id) {
+        if (embedded && id === resolve("packages/engine/src/render-graphics.ts")) {
+          // The math entry includes these styles with its own script.
+          if (!source.includes('import("pele")')) throw Error("Check diagram packaging");
+          return 'import { loadDiagram } from "../../../extensions/scorro/bb-parts";\n' +
+            source.replace('import "katex/dist/katex.min.css";', "").replace('import("pele")', "loadDiagram()");
+        }
         if (id === resolve("packages/pdf/src/workers.ts")) {
           // A sandboxed srcdoc has an opaque origin. Use classic inline
           // workers here so no module request has to cross that boundary.
@@ -42,6 +52,13 @@ async function bundle(entry, { embedded = false, global } = {}) {
         // Vite's default worker URL requires a separate server origin.
         const original = 'new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })';
         if (!source.includes(original)) throw Error("Check Scorro worker packaging");
+        if (embedded) {
+          const start = "const worker = takeWorker();";
+          if (!source.includes(start)) throw Error("Check parser startup");
+          return 'import { createParser, prepareParts } from "../../../extensions/scorro/bb-parts";\n' +
+            source.replace(original, "createParser()").replace(start,
+              `await prepareParts(input.text); if (signal.aborted) throw abort(); ${start}`);
+        }
         return 'import Parser from "../../../extensions/scorro/parser.ts?worker&inline";\n' + source.replace(original, "new Parser()");
       },
     }],
@@ -59,27 +76,27 @@ async function bundle(entry, { embedded = false, global } = {}) {
 
 // bb already has the bundle in memory. Keep megabytes of static assets
 // out of the iframe attribute and HTML tokenizer. Only the parent sends
-// assets, and the CSP pins the bootstrap, reader and optional highlighter.
-async function startReader(event) {
-  if (parent === window || event.source !== parent || event.data?.type !== "scorro.reader.v1") return;
+// assets, and the CSP pins every script, including deferred components.
+function startReader(event) {
+  if (parent === window || event.source !== parent || event.data?.type !== "scorro.reader.v2") return;
   removeEventListener("message", startReader);
   const snapshot = document.getElementById("snapshot");
-  snapshot.refreshPort = event.ports[0];
-  document.getElementById("reader").syntax = event.data.syntax;
+  snapshot.refreshPort = event.data.refresh;
+  const host = document.getElementById("reader");
+  const { css, script: source } = event.data;
+  host.components = event.data.components;
   function fail() {
     document.title = "Scorro · Failed";
     document.getElementById("reader").textContent = "Scorro couldn’t load this reader.";
   }
-  const assets = await Promise.all([event.data.css.text(), event.data.script.text()]).catch(fail);
-  if (!assets) return;
-  const [css, source] = assets;
+  const decoder = new TextDecoder();
   const style = document.createElement("style");
-  style.textContent = css;
+  style.textContent = decoder.decode(css);
   document.head.append(style);
   const script = document.createElement("script");
   script.type = "module";
   script.onerror = fail;
-  script.textContent = source;
+  script.textContent = decoder.decode(source);
   document.body.append(script);
 }
 
@@ -87,19 +104,23 @@ function hash(script) {
   return "'sha256-" + createHash("sha256").update(script).digest("base64") + "'";
 }
 
-async function page(entry) {
-  const { code, css: styles } = await bundle(entry);
+function woff2(styles) {
   // Both embedded browsers support WOFF2. Vite otherwise inlines three
   // copies of each KaTeX face in every snapshot, even for plain prose.
-  const css = entry !== "ui.tsx" ? styles : styles.replace(
+  return styles.replace(
     /@font-face\s*\{[^}]+\}/g, face => face.includes('format("woff2")')
       ? face.replace(/,url\(data:[^)]+\)format\("(?:woff|truetype)"\)/g, "") : face);
+}
+
+async function page(entry) {
+  const { code, css: styles } = await bundle(entry);
+  const css = entry === "ui.tsx" ? woff2(styles) : styles;
   const script = code.replace(/<\/script/gi, "<\\/script").replaceAll("\r\n", "\n");
   const bootstrap = `addEventListener("message", ${startReader});`;
   function html(embedded) {
     const policy = [hash(embedded ? embedded.script : script)];
     if (entry === "ui.tsx") policy.push("'wasm-unsafe-eval'");
-    if (embedded) policy.push(hash(bootstrap), hash(embedded.syntax));
+    if (embedded) policy.push(hash(bootstrap), ...Object.values(embedded.parts).map(hash));
     return `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${policy.join(" ")}; style-src 'unsafe-inline'; worker-src blob:; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
@@ -113,11 +134,21 @@ ${entry === "pdf.tsx" ? "__SCORRO_PDF__" : ""}
   const standalone = html();
   if (entry !== "ui.tsx") return { standalone, bb: "export default " + JSON.stringify(standalone) + ";\n" };
   const reader = await bundle(entry, { embedded: true });
-  if (reader.css !== styles) throw Error("Embedded reader styles differ");
+  const parser = await bundle("bb-parser.ts", { global: "ScorroParser" });
+  const diagrams = await bundle("bb-diagrams.ts", { global: "ScorroDiagrams" });
+  const math = await bundle("bb-math.ts", { global: "ScorroMath" });
+  if (!math.css || reader.css.includes("KaTeX_Main")) throw Error("Check KaTeX style packaging");
   const syntax = await bundle("../../packages/engine/src/syntax-tokens.ts", { global: "ScorroSyntax" });
-  const assets = { type: "scorro.reader.v1", css, script: reader.code, syntax: syntax.code };
+  const parts = {
+    ScorroSyntax: syntax.code,
+    ScorroParser: parser.code,
+    ScorroDiagrams: diagrams.code,
+    // Preserve the cascade. Reader overrides must still follow KaTeX.
+    ScorroMath: math.code + `\n{const s=document.createElement("style");s.textContent=${JSON.stringify(woff2(math.css))};document.head.prepend(s)}`,
+  };
+  const assets = { css: woff2(reader.css), script: reader.code, ...parts };
   const bb = "export const assets = " + JSON.stringify(assets) +
-    ";\nexport default " + JSON.stringify(html(assets)) + ";\n";
+    ";\nexport default " + JSON.stringify(html({ script: reader.code, parts })) + ";\n";
   return { standalone, bb };
 }
 async function emit(folder, file, contents) {
