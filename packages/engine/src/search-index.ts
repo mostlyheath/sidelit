@@ -6,6 +6,9 @@ type Entry = ScorroMatch | number;
 interface Index {
   needle: string;
   entries: Entry[];
+  // A sparse prefix lets Backspace and suffix corrections reuse this
+  // snapshot. Drop it on edits, keeping only the active search current.
+  prefix?: { length: number; blocks: number[] };
 }
 const active = new WeakMap<ScorroDocument, Index>();
 const capacity = 1000;
@@ -13,7 +16,7 @@ const capacity = 1000;
 // the cached query already has exactly the maximum number of hits.
 const entryLimit = capacity + 16;
 
-export function rememberSearch(doc: ScorroDocument, needle: string, hits: ScorroMatch[]) {
+export function rememberSearch(doc: ScorroDocument, needle: string, hits: ScorroMatch[], prefix?: Index["prefix"]) {
   if (hits.length > capacity) return;
   // Callers own their results and may mutate them. A query can itself
   // be a slice of a much larger string, including a previous revision.
@@ -21,6 +24,7 @@ export function rememberSearch(doc: ScorroDocument, needle: string, hits: Scorro
   active.set(doc, {
     needle: saved?.needle === needle ? saved.needle : needle.split("").join(""),
     entries: hits.map(hit => ({ ...hit })),
+    prefix,
   });
 }
 
@@ -65,10 +69,37 @@ export function reviseSearch(previous: ScorroDocument, next: ScorroDocument,
   active.set(next, { needle: index.needle, entries: updated });
 }
 
+function refineSearch(doc: ScorroDocument, index: Index, needle: string,
+  scan: (block: number) => boolean, matches: ScorroMatch[]) {
+  // A longer literal can only occur in a block containing its prefix.
+  // Completing a surrogate pair changes the prefix's final code point.
+  // Rescan whole blocks because a longer hit may overlap an earlier one.
+  let prefix = index.prefix;
+  if (needle.startsWith(index.needle) && !/[\uD800-\uDBFF]$/.test(index.needle)) {
+    // Keep only the first sparse prefix, with at most 128 block numbers.
+    const blocks: number[] | undefined = !prefix && index.entries.length <= 128 ? [] : undefined;
+    let previous = -1;
+    for (const entry of index.entries) {
+      // Include pending blocks even if the previous revision had no hits.
+      const block = typeof entry === "number" ? entry : entry.block;
+      if (block === previous) continue;
+      previous = block;
+      blocks?.push(block);
+      if (!scan(block)) return { matches, truncated: true };
+    }
+    if (blocks) prefix = { length: index.needle.length, blocks };
+  } else if (prefix && needle.startsWith(index.needle.slice(0, prefix.length))) {
+    for (const block of prefix.blocks) if (!scan(block)) return { matches, truncated: true };
+  } else return;
+  rememberSearch(doc, needle, matches, prefix);
+  return { matches, truncated: false };
+}
+
 export function resumeSearch(doc: ScorroDocument, needle: string, limit: number,
   scan: (block: number) => boolean, matches: ScorroMatch[]) {
   const index = active.get(doc);
-  if (index?.needle !== needle) return;
+  if (!index) return;
+  if (index.needle !== needle) return refineSearch(doc, index, needle, scan, matches);
   // Share unchanged private hits across revisions. Only new results and
   // the copies handed to the caller need their own match objects.
   let updated: Entry[] | undefined;

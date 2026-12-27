@@ -82,9 +82,9 @@ function boundedHtml(value: string) {
   return /<\/[a-z][\w-]*\s*>|\/>/i.test(raw);
 }
 
-// A fragment parsed without the rest of the file must neither supply nor
-// consume definitions, nor leave an open construct at either boundary.
-export function isLocalBlock(node: Nodes, source: string): boolean {
+// A standalone fragment must neither supply nor consume definitions,
+// nor leave an open construct that can absorb an unchanged suffix.
+export function isLocalBlock(node: Nodes, source: string, atEOF = false): boolean {
   switch (node.type) {
     case "text": case "inlineCode": case "break": case "thematicBreak": return true;
     case "html": return boundedHtml(node.value);
@@ -92,9 +92,12 @@ export function isLocalBlock(node: Nodes, source: string): boolean {
       if (!node.position || node.lang?.toLowerCase() === "mermaid") return false;
       const raw = source.slice(node.position.start.offset, node.position.end.offset);
       if (/^(?: {4}| {0,3}\t)/.test(raw)) return true;
+      const open = /^(`{3,}|~{3,})/.exec(raw)?.[1];
+      // A streamed fence can stay open only when there is no suffix to
+      // absorb. Never extend this exception into lists or blockquotes.
+      if (open && atEOF && node.position.end.offset === source.length) return true;
       // A fence-like last line might still be payload, for example when
       // indented too far. Verify the parser excluded it from the value.
-      const open = /^(`{3,}|~{3,})/.exec(raw)?.[1];
       const close = /\n[> \t]*(`{3,}|~{3,})[ \t]*$/.exec(raw)?.[1];
       if (!open || !close?.startsWith(open)) return false;
       const lines = raw.split("\n").length;
@@ -167,16 +170,42 @@ function blockPlan(previous: ScorroDocument, input: ScorroInput, change: number)
     // A BOM or metadata delimiter can change meaning at a synthetic file start.
     if (/^[\uFEFF]|^(?:---|\+\+\+)[ \t]*(?:\r?\n|$)/.test(text.slice(offset)) ||
         /\r(?!\n)/.test(fragment) || /\r(?!\n)/.test(removed)) return;
-    for (let i = first; i < end; i++) if (!isLocalBlock(blockAt(previous, i), old)) return;
+    for (let i = first; i < end; i++) if (!isLocalBlock(blockAt(previous, i), old, i === count - 1)) return;
     const breaks = (value: string) => value.split("\n").length - 1;
     return { first, remove: end - first, offset, line: start.line, lineDelta: breaks(fragment) - breaks(removed),
       source: Object.freeze({ ...input, text: fragment.split("").join("") }) };
   }
 }
 
-// Reuse the verified prose grammar for short runs of headings and
-// paragraphs after trying bounded changes to an existing list or table.
+// A single column-one fence needs no indentation removal or inline
+// decoding. Leave escaped info strings, metadata and following blocks to
+// the parser. Keep physical newlines in the body except the last one.
+function fenceFragment(source: ScorroInput) {
+  const { text } = source;
+  const open = /^(`{3,}|~{3,})[ \t]*([\w.+-]+)?(?:\r?\n|$)/.exec(text);
+  if (!open || text.includes("\0")) return;
+  let end = text.length, body = end;
+  for (const close of text.matchAll(/\n {0,3}(`{3,}|~{3,})[ \t]*(?=\r?\n|$)/g)) {
+    if (!close[1].startsWith(open[1])) continue;
+    end = close.index + close[0].length;
+    if (/[^\r\n]/.test(text.slice(end))) return;
+    body = close.index + 1;
+    break;
+  }
+  const point = (offset: number) => ({
+    offset, line: text.slice(0, offset).split("\n").length, column: offset - text.lastIndexOf("\n", offset - 1),
+  });
+  const start = { line: 1, column: 1, offset: 0 };
+  const position = { start, end: point(end) };
+  const value = text.slice(open[0].length, body).replace(/\r?\n$/, "");
+  const root: Root = { type: "root", position: end === text.length ? position : { start, end: point(text.length) },
+    children: [{ type: "code", lang: open[2] ?? null, meta: null, value, position }] };
+  freezeTree(root);
+  return assemble(source, root);
+}
+
 export function simpleFragment(previous: ScorroDocument, { first, remove, source }: Plan) {
+  if (source.text.startsWith("```") || source.text.startsWith("~~~")) return fenceFragment(source);
   if (remove === 1) {
     const fragment = rowFragment(previous, first, source);
     if (fragment) return fragment;
@@ -191,7 +220,8 @@ export function simpleFragment(previous: ScorroDocument, { first, remove, source
 
 export function finishBlocks(previous: ScorroDocument, input: ScorroInput, plan: Plan, fragment: ScorroDocument) {
   const added = fragment.root.children;
-  if (added.length > 16 || added.some(n => n.position?.start.column !== 1 || !isLocalBlock(n, fragment.input.text)) ||
+  const atEOF = plan.offset + fragment.input.text.length === input.text.length;
+  if (added.length > 16 || added.some(n => n.position?.start.column !== 1 || !isLocalBlock(n, fragment.input.text, atEOF)) ||
       !independentLabels(fragment)) return;
   const { first, remove } = plan;
   const before = blockAt(previous, first - 1), after = blockAt(previous, first + remove);

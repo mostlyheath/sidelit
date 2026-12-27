@@ -1,0 +1,16 @@
+diff --git a/extensions/scorro/build.mjs b/extensions/scorro/build.mjs
+index 2bd2f58..c8e6e1d 100644
+--- a/extensions/scorro/build.mjs
++++ b/extensions/scorro/build.mjs
+@@ -64,7 +64,10 @@ async function bundle(entry, { embedded = false, global } = {}) {
+     }],
+     build: {
+       target: "safari16", write: false, minify: "oxc",
+-      lib: { entry: "extensions/scorro/" + entry, formats: [global ? "iife" : "es"], name: global },
++      // The Markdown entry only mounts the reader. Build it like the other
++      // self-contained scripts so library mode can minify whitespace too.
++      lib: { entry: "extensions/scorro/" + entry, formats: [global || entry === "ui.tsx" ? "iife" : "es"],
++        name: global ?? "ScorroReader" },
+       rolldownOptions: { output: { codeSplitting: false } },
+     },
+   });

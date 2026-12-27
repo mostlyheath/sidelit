@@ -249,7 +249,8 @@ function revisedTree(layout: Layout, text: string, position: Root["position"]) {
   function at(i: number) {
     if (leaf?.index === i) return leaf.node;
     const shift = shiftAt(layout, i);
-    if (!shift && !rows?.[i]) return nodes[i];
+    // A probe just past EOF may still have a displacement after typing.
+    if (!nodes[i] || (!shift && !rows?.[i])) return nodes[i];
     let node = shifted.get(i);
     if (!node) {
       node = translated(nodes[i], shift, rows?.[i] ?? 0, text) as Root["children"][number];
@@ -519,8 +520,11 @@ export function findMatches(doc: ScorroDocument, query: string, limit = 1000):
   if (!needle) return { matches, truncated: false };
   if (needle.length > SCORRO_QUERY_LIMIT) return { matches, truncated: true, tooLong: true };
   const pattern = new RegExp(needle.replace(/[.*+?^{}$()|[\]\\]/g, "\\$&"), "giu");
+  // Resolve the snapshot's caches once per query. On edited documents
+  // the original node includes any pending single-paragraph replacement.
+  const base = origins.get(doc), index = indices.get(doc);
   function scan(block: number) {
-    const text = blockText(doc, block);
+    const text = index?.get(originalNode(doc, base, block)) ?? blockText(doc, block);
     // The final failed exec resets lastIndex for the next block. Avoid cloning
     // the same Unicode expression and allocating an iterator for each block.
     let m: RegExpExecArray | null;
@@ -545,7 +549,6 @@ export function findMatches(doc: ScorroDocument, query: string, limit = 1000):
   // batch. Check one other word before materializing all its paragraphs.
   const other = words?.find(w => w !== word && w.length >= 4);
   const secondary = other && new RegExp(other, "iu");
-  const base = origins.get(doc);
   const blocks = base?.nodes ?? doc.root.children;
   for (let block = 0, run = 0; block < blocks.length; block++) {
     if (required && runs && block === runs[run]) {
