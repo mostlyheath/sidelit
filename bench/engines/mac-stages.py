@@ -67,7 +67,7 @@ SCROLL = '''
 WORKER = '''
   const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function(...args) {
-    if (args[0]?.proseVersion === 1) {
+    if (args[0]?.proseVersion === 1 || args[0]?.proseVersion === 2) {
       Worker.prototype.postMessage = post;
       times.sent = performance.now() - start;
       this.addEventListener("message", function measure(event) {

@@ -6,13 +6,19 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { LAST_REFERENCE, scorroManual } from "../scorro-report.ts";
+import { LAST_REFERENCE, scorroManual, scorroPaper } from "../scorro-report.ts";
 import { findReport, longParagraphs } from "./find-report.mjs";
 
-const fixture = process.env.SCORRO_MANUAL === "1" ? "manual" : undefined;
+const fixture = process.env.SCORRO_PAPER === "1" ? "paper" : process.env.SCORRO_MANUAL === "1" ? "manual" : undefined;
 if (fixture) assert.ok(!longParagraphs);
-const report = fixture ? scorroManual : findReport;
-const reports = [false, true].map(revised => Buffer.from(report(1280, revised)));
+const report = fixture === "paper" ? scorroPaper : fixture ? scorroManual : findReport;
+const chapters = process.env.SCORRO_CHAPTERS ? Number(process.env.SCORRO_CHAPTERS) : 1280;
+const capacity = process.env.SCORRO_CAPACITY === "1";
+if (capacity) assert(fixture === "paper" && [2400, 3600, 4780].includes(chapters) &&
+  process.env.SCORRO_DISK_INPUT === "1" && !process.argv[3] && process.argv[4] === "native");
+else assert.ok(chapters === 1280 || (fixture === "paper" && chapters === 2400));
+const reports = [false, true].map(revised => Buffer.from(report(chapters, revised)));
+if (fixture === "paper") assert.ok(reports.every(buffer => buffer.byteLength <= (capacity ? 8 : 4) * 1024 * 1024));
 const mib = bytes => Math.round(bytes / 1048576);
 // Playwright's in-memory file transport allocates in the renderer. Keep
 // that historical benchmark and measure ordinary file paths separately.
@@ -56,10 +62,11 @@ async function session(url, build, mode, round) {
     }
     const initial = await sample();
     const opens = [];
-    for (let i = 0; i < (mode === "settled" ? 1 : 4); i++) {
+    for (let i = 0; i < (capacity || mode === "settled" ? 1 : 4); i++) {
       const early = mode === "early-switch";
       const start = performance.now();
       await open(i, reports[i % 2], !early);
+      const openMs = early ? undefined : Math.round(performance.now() - start);
       const ready = early ? undefined : await sample();
       const idleGap = mode === "settled" ? await page.evaluate(async () => {
         const start = performance.now();
@@ -72,10 +79,10 @@ async function session(url, build, mode, round) {
         }
         return Math.round(gap);
       }) : undefined;
-      const elapsed = early ? undefined : await page.evaluate(async ({ mode, target }) => {
+      const elapsed = early ? undefined : await page.evaluate(async ({ mode, target, chapters }) => {
         const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
         const article = document.querySelector("article");
-        if (article.querySelectorAll("h2").length !== 1281) throw Error("Missing sections");
+        if (article.querySelectorAll("h2").length !== chapters + 1) throw Error("Missing sections");
         if (mode === "switch") return;
         const start = performance.now();
         if (!window.find(target)) throw Error("Native search failed");
@@ -87,7 +94,7 @@ async function session(url, build, mode, round) {
         if (range.toString() !== target || rect.bottom <= pane.top || rect.top >= pane.bottom || !rect.height)
           throw Error("Wrong search destination");
         return Math.round(performance.now() - start);
-      }, { mode, target: LAST_REFERENCE });
+      }, { mode, target: LAST_REFERENCE, chapters });
       let visibleMs, stage;
       if (mode === "switch" || early) {
         await page.locator(".sc-top").getByRole("button", { name: "Find in document" }).click();
@@ -107,14 +114,14 @@ async function session(url, build, mode, round) {
       }
       const trial = fixture && await page.evaluate(() => globalThis.__scorroTrial);
       if (fixture && mode === "native" && build === "after" && process.env.VITE_WASM_PACK === "1") assert.ok(trial?.packedNodes);
-      opens.push({ trial, ready, after: await sample(), idleGap, nativeMs: elapsed, visibleMs, stage });
+      opens.push({ trial, openMs, ready, after: await sample(), idleGap, nativeMs: elapsed, visibleMs, stage });
     }
     await open("end", Buffer.from("# End\n\nFinished."));
     await page.waitForTimeout(250);
     const closed = await sample();
     await cdp.send("HeapProfiler.collectGarbage");
     const collected = await sample();
-    console.log(JSON.stringify({ round, build, mode, fixture, disk: disk || undefined, chromium: browser.version(), longParagraphs: longParagraphs || undefined,
+    console.log(JSON.stringify({ round, build, mode, fixture, chapters, ...(capacity && { bytes: reports[0].length }), disk: disk || undefined, chromium: browser.version(), longParagraphs: longParagraphs || undefined,
       initial, opens, closed, collected }));
     // Allow browser and framework bookkeeping. A retained report has over 75,000 nodes.
     assert(collected.nodes < initial.nodes + 1000, "Unexpected retained DOM after replacing report");

@@ -8,15 +8,18 @@ import { chromium } from "@playwright/test";
 import { preview } from "vite";
 
 const paths = process.argv.slice(2);
+const paired = paths[0] === "--paired";
+if (paired) paths.shift();
 const fixture = ["--manual", "--paper"].includes(paths[0]) ? paths[0].slice(2) : undefined;
 const large = !!fixture || paths[0] === "--large";
 const reuse = paths[0] === "--reuse";
 if (large || reuse) paths.shift();
 const sizes = large || reuse ? [1280] : [80, 420, 1280];
-const builds = reuse ? ["scorro", "scorro-preparsed"] : large ? ["before", "markdown-it", "after"] : ["before", "after"];
+const builds = paired ? ["before", "after"] : reuse ? ["scorro", "scorro-preparsed"] : large ? ["before", "markdown-it", "after"] : ["before", "after"];
 // Balance both the position of each build and the direction of every pair.
 const permutations = ["012", "210", "120", "021", "201", "102"];
-const rounds = permutations.length;
+const rounds = paired ? Number(process.env.PAIRS ?? 6) : permutations.length;
+if (paired) assert.ok(large && Number.isSafeInteger(rounds) && rounds >= 2 && rounds % 2 === 0);
 function median(values) {
   assert.ok(values.length && values.every(Number.isFinite));
   values.sort((a, b) => a - b);
@@ -58,12 +61,12 @@ if (paths[0] === "--summary") {
       }
     }
   }
-  console.log("| Chapters | Metric | " + builds.map(name => name + " (ms)").join(" | ") + " | Faster than first |" +
-    (large ? " Faster than markdown-it |" : ""));
-  console.log("| ---: | --- | ---: | ---: | ---: |" + (large ? " ---: | ---: |" : ""));
+  console.log("| Chapters | Metric | " + builds.map(name => name + (paired ? "" : " (ms)")).join(" | ") + " | Lower than first |" +
+    (large && !paired ? " Lower than markdown-it |" : ""));
+  console.log("| ---: | --- | ---: | ---: | ---: |" + (large && !paired ? " ---: | ---: |" : ""));
   const results = new Map();
   for (const [chapters, samples] of pairs) {
-    for (const key of ["first", "complete", "openGap", "scrollGap", "find"]) {
+    for (const key of ["first", "complete", "openGap", "scrollGap", "find", ...(paired ? ["native", "frames", "p95", "stalls"] : [])]) {
       const medians = samples[0].map((_, index) => median(samples.map(pair => pair[index][key])));
       results.set(key, medians);
       const wins = builds.slice(0, -1).map((_, index) =>
@@ -72,7 +75,7 @@ if (paths[0] === "--summary") {
     }
   }
   if (split >= 0) {
-    assert.ok(large && paths.length > split + 1, "Use --large or --manual and supply native Find JSONL files");
+    assert.ok(!paired && large && paths.length > split + 1, "Use --large, --manual or --paper and supply native Find JSONL files");
     const chromiumVersion = pairs.get(1280)[0][0].chromium;
     const native = { before: [], after: [] };
     const perRun = [];
@@ -127,7 +130,7 @@ async function compare() {
     for (let round = 0; round < rounds; round++) {
       for (const chapters of sizes) {
         let counts;
-        const order = large ? [...permutations[round]].map(index => builds[index]) :
+        const order = large && !paired ? [...permutations[round]].map(index => builds[index]) :
           round % 2 ? builds.slice().reverse() : builds;
         for (const build of order) {
           const browser = await chromium.launch();

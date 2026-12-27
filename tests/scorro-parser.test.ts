@@ -115,7 +115,7 @@ it("keeps citation groups and soft breaks exact across worker batches", () => {
   const text = "# Paper\n\nLead.\n\n" + body;
   const run = proseRun(text, text.indexOf("## 2.1"), 4, new Set(["ID"]), 16384)!;
   expect(run.end).toBe(text.indexOf("# End"));
-  expect(run.children.map(block => block.type)).toEqual(["prose", "prose", "paragraph", "paragraph"]);
+  expect(run.children.map(block => block.type)).toEqual(["prose", "prose", "prose", "prose"]);
   const delivered = unpackBlocks(structuredClone(packBlocks(run.children)));
   expect(delivered.map(block => expandBlock(text, block))).toStrictEqual(parseTree(text).children.slice(2, 6));
   for (const paper of [text, scorroPaper(12)]) expect(parseSections(paper)).toStrictEqual(parseTree(paper));
@@ -126,6 +126,9 @@ it("resolves late numeric definitions and leaves ambiguous continuations to Mark
     ["Read [17].", "[17]: /shortcut"], ["Read [17].", "> [17]: /nested"],
     ["Read [3, 4].", "[3, 4]: /range"], ["Read [17].", "~~~\n[17]: /fake\n~~~"],
     ["Read [17][].", "[17]: /collapsed"], ["Read [17][id].", "[id]: /explicit"],
+    ["Read [17]th.", "[17]: /suffix"], ["Read [17-19].", "[17-19]: /range"],
+    ["Read [001] and [see][001].", "[001]: /zeros"], ["Read [17] [18].", "[17]: /one\n[18]: /two"],
+    [`Read [${"1".repeat(1000)}].`, `[${"1".repeat(1000)}]: /too-long`],
     ["Read [17](dest)."], ["Read [17] [18].", "[18]: /late"], ["Read [[17]](dest)."],
     ["See [17]\n---"], ["See [17]  \nnext"], ["See [17]\n# Title"],
     ["See [17]\n- item"], ["See [17]\n> quote"], ["See [17]\ncontinued\n|---|"],

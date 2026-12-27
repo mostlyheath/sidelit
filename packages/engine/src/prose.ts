@@ -1,8 +1,8 @@
-import type { Heading, Paragraph, PhrasingContent, Root, Text } from "mdast";
+import type { Heading, PhrasingContent, Root, Text } from "mdast";
 import { bodyOffset } from "./frontmatter";
 
-// A verified line can cross the worker boundary without duplicating source
-// text or cloning nested mdast positions. Inline offsets are line-relative.
+// A verified block can cross the worker boundary without duplicating source
+// text or cloning nested mdast positions. Inline offsets are block-relative.
 type Mark = [kind: "emphasis" | "strong", from: number, to: number] |
   [kind: "linkReference", from: number, to: number, captionEnd: number];
 
@@ -41,8 +41,15 @@ export function proseLine(source: string, offset: number, line: number, links?: 
       const citation = /\[(\d+(?:[,–-] ?\d+)*)\](?![\[(])/y;
       citation.lastIndex = i;
       const match = citation.exec(source);
-      if (match && !links?.has(match[1])) {
+      if (match) {
         start = citation.lastIndex;
+        if (links?.has(match[1])) {
+          // For a shortcut the caption ends at the final closing bracket.
+          // Keep the same word boundaries as known full references below.
+          if (match[1].length > 999 || !/^\d+(?:-\d+)*$/.test(match[1]) ||
+              (start < source.length && !/[ .,;:?)]/.test(source[start]))) return;
+          spans.push(["linkReference", i, start, start - 1]);
+        }
         continue;
       }
     }
@@ -102,13 +109,28 @@ export function expandBlock(input: string, block: ParsedBlock): Root["children"]
 
 export function expandLine(source: string, block: ProseLine): Root["children"][number] {
   const { line, offset, depth } = block;
-  const point = (i: number) => ({ line, column: i + 1, offset: offset + i });
+  // Offsets are UTF-16. Only an expanded multiline paragraph needs the
+  // line starts, including the extra code unit for a CR before LF.
+  const starts: number[] | undefined = source.includes("\n") ? [0] : undefined;
+  if (starts) {
+    for (let i = source.indexOf("\n"); i >= 0; i = source.indexOf("\n", i + 1)) starts.push(i + 1);
+  }
+  const point = (i: number) => {
+    if (!starts) return { line, column: i + 1, offset: offset + i };
+    let low = 0, high = starts.length;
+    while (low + 1 < high) {
+      const mid = (low + high) >>> 1;
+      if (starts[mid] <= i) low = mid;
+      else high = mid;
+    }
+    return { line: line + low, column: i - starts[low] + 1, offset: offset + i };
+  };
   // These nodes are frozen before publication. Adjacent siblings can
   // share the same UTF-16 boundary, including the edges of the line.
   const range = { start: point(0), end: point(source.length) };
   let boundary = range.start;
   const sibling = (a: number, b: number) => {
-    const start = boundary.column === a + 1 ? boundary : point(a);
+    const start = boundary.offset === offset + a ? boundary : point(a);
     boundary = b === source.length ? range.end : point(b);
     return { start, end: boundary };
   };
@@ -120,8 +142,9 @@ export function expandLine(source: string, block: ProseLine): Root["children"][n
     const position = sibling(from, to);
     if (type === "text") children.push(text(start, end, position));
     else if (type === "linkReference") {
-      const label = source.slice(end + 2, to - 1);
-      children.push({ type, referenceType: "full", label, identifier: label.toLowerCase(),
+      const shortcut = end === to - 1;
+      const label = shortcut ? source.slice(start, end) : source.slice(end + 2, to - 1);
+      children.push({ type, referenceType: shortcut ? "shortcut" : "full", label, identifier: label.toLowerCase(),
         children: [text(start, end)], position });
     } else children.push({ type, children: [text(start, end)], position });
   });
@@ -180,17 +203,17 @@ export function* leadingProse(text: string, offset: number, lines: number) {
   return { offset, lines };
 }
 
-// A soft break and the plain text on either side form one mdast text
-// node. Keep multiline paragraphs on the ordinary worker wire format.
-function wrap(text: string, previous: Paragraph, next: Paragraph) {
-  const left = previous.children.at(-1)!;
-  const right = next.children[0] as Text; // proseLine requires a word start.
-  const start = left.type === "text" ? left.position!.start : left.position!.end;
-  if (left.type === "text") previous.children.pop();
-  right.position!.start = start;
-  right.value = text.slice(start.offset, right.position!.end.offset);
-  for (const child of next.children) previous.children.push(child);
-  previous.position!.end = next.position!.end;
+// Keep the intervening LF or CRLF inside the text run. Only the marks
+// need rebasing. Each continuation was checked as a complete physical line.
+function wrap(previous: ProseLine, next: ProseLine) {
+  const shift = next.offset - previous.offset;
+  for (const mark of next.marks) {
+    mark[1] += shift;
+    mark[2] += shift;
+    if (mark[0] === "linkReference") mark[3] += shift;
+    previous.marks.push(mark);
+  }
+  previous.end = next.end;
 }
 
 // Enter only at a verified top-level heading. Stop before the next heading
@@ -198,7 +221,7 @@ function wrap(text: string, previous: Paragraph, next: Paragraph) {
 export function proseRun(text: string, start: number, lines: number, links: ReadonlySet<string>, limit: number) {
   const children: ParsedBlock[] = [];
   const row = /([^\r\n]+)\r?\n(\r?\n)?/y;
-  let wrapped: Paragraph | undefined;
+  let wrapped: ProseLine | undefined;
   let line = lines + 1;
   let offset = start, count = 0, end = start;
   while (offset < text.length) {
@@ -217,9 +240,8 @@ export function proseRun(text: string, start: number, lines: number, links: Read
     if (!node) break;
     if (wrapped || !match[2]) {
       if (node.depth) break;
-      const paragraph = expandLine(match[1], node) as Paragraph;
-      if (wrapped) wrap(text, wrapped, paragraph);
-      else wrapped = paragraph;
+      if (wrapped) wrap(wrapped, node);
+      else wrapped = node;
       if (match[2]) {
         children.push(wrapped);
         wrapped = undefined;

@@ -614,11 +614,13 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
     // desktop reports, let the browser lay out real lines as we append them.
     // Keep very numerous blocks and unbounded individual layouts on demand.
     const bounded = desktop &&
-      doc.root.children.length <= 16384 && doc.root.children.every(({ position }) => {
+      doc.root.children.length <= 24576 && doc.root.children.every(({ position }) => {
         const start = position?.start.offset, end = position?.end.offset;
         return start !== undefined && end !== undefined && end - start <= eagerBlockLimit;
       });
-    const eagerGroups = bounded && !switching;
+    // Reserving groups for a single indexed jump costs less than laying
+    // out every line. Keep the lower limit for eager browser Find.
+    const eagerGroups = bounded && doc.root.children.length <= 16384 && !switching;
     // Reserve synchronous jumps for modest tables. Larger ones can be
     // costly on their own or still waiting for a row continuation.
     const navigable = bounded && !doc.root.children.some(block => block.type === "table" &&
@@ -703,8 +705,10 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
         // layout budget as eagerly grouped paragraphs.
         const cap = first ? 160 : budget;
         const units = 48 * 1024 * Math.min(2, cap / 160);
-        // Reused models have no preview to cover an expensive first append.
-        const limit = prepared && first && eagerGroups ? direct : staging ? 1280 : index + (eagerGroups ? cap : 1280);
+        // Reused models have no preview. On a large page the next animation
+        // callback can trigger selection style checks before the first layout.
+        // Limit that initial work without shrinking subsequent batches.
+        const limit = first && eagerGroups && (prepared || quickLookup) ? direct : staging ? 1280 : index + (eagerGroups ? cap : 1280);
         const start = eagerGroups ? doc.root.children[index]?.position?.start.offset : undefined;
         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
         let group: HTMLElement | undefined;

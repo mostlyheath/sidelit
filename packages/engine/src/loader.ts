@@ -32,7 +32,7 @@ export function previewDocument(source: ScorroInput): ScorroDocument | undefined
   return assemble(input, root, true);
 }
 
-export type ParseRequest = { text: string; preview: boolean; proseVersion?: 1; richVersion?: 1 } | { type: "resume" };
+export type ParseRequest = { text: string; preview: boolean; proseVersion?: 1 | 2; richVersion?: 1 } | { type: "resume" };
 export type ParseReply =
   | { type: "pause" }
   | { type: "reset" }
@@ -141,7 +141,7 @@ export async function loadDocument(
         reject(error);
       }
     };
-    worker.postMessage({ text: input.text, preview: !!onPreview, proseVersion: 1,
+    worker.postMessage({ text: input.text, preview: !!onPreview, proseVersion: 2,
       ...(input.text.length >= 32768 && { richVersion: 1 }) } satisfies ParseRequest);
   }).finally(() => {
     signal.removeEventListener("abort", cancel);

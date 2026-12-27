@@ -11,8 +11,8 @@ export function scorroReport(chapters = 420, revised = false): string {
 
 // A large research supplement. Mix citation groups and soft-wrapped prose
 // with the same late definitions, tables, equations and fences as Meridian.
-export function scorroPaper(chapters = 1280): string {
-  return observations(chapters, false, true);
+export function scorroPaper(chapters = 1280, revised = false): string {
+  return observations(chapters, revised, true);
 }
 
 function observations(chapters: number, revised: boolean, paper: boolean) {

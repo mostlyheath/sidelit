@@ -1,0 +1,37 @@
+diff --git a/packages/engine/src/surface.ts b/packages/engine/src/surface.ts
+index b60c9a8..4547a1c 100644
+--- a/packages/engine/src/surface.ts
++++ b/packages/engine/src/surface.ts
+@@ -664,7 +664,10 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+       doc.root.children.every(node => node.type === "heading" || isCompact(node));
+     // Compact paragraphs have already passed the bounded prose parser.
+     // Spend fewer frames on short lines, keeping the time and text limits.
+-    let budget = compact ? 640 : 320, previous = 0;
++    // On long eager pages the first animation callback can run before
++    // layout of the replacement. Leave room for both in the same frame.
++    const paced = eagerGroups && doc.input.text.length > 512 * 1024;
++    let budget = compact ? 640 : paced ? 192 : 320, previous = 0;
+     function paint() {
+       if (signal.aborted) return;
+       try {
+@@ -692,7 +695,10 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+           // to back off quickly if larger batches cost more than two frames.
+           if (previous) {
+             const elapsed = now - previous;
+-            if (compact && elapsed > 34) budget = Math.max(160, budget >> 1);
++            if (paced) {
++              if (elapsed > 34) budget = Math.max(128, budget - 48);
++              else if (elapsed < 24) budget = Math.min(352, budget + 24);
++            } else if (compact && elapsed > 34) budget = Math.max(160, budget >> 1);
+             else if (elapsed > 50) budget = Math.max(160, budget - 64);
+             else if (elapsed < 34) budget = Math.min(compact ? 704 : 352, budget + (compact ? 64 : 32));
+           }
+@@ -704,7 +710,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+         const cap = first ? 160 : budget;
+         const units = 48 * 1024 * Math.min(2, cap / 160);
+         // Reused models have no preview to cover an expensive first append.
+-        const limit = prepared && first && eagerGroups ? direct : staging ? 1280 : index + (eagerGroups ? cap : 1280);
++        const limit = (prepared || paced) && first && eagerGroups ? direct : staging ? 1280 : index + (eagerGroups ? cap : 1280);
+         const start = eagerGroups ? doc.root.children[index]?.position?.start.offset : undefined;
+         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
+         let group: HTMLElement | undefined;

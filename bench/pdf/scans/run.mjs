@@ -10,6 +10,7 @@ import { fixtures, report } from "../fixtures.mjs";
 
 const rounds = Number(process.argv[2] ?? 4);
 const modes = (process.argv[3] ?? "whole,exact,aligned,adaptive").split(",");
+const capacity = process.argv.includes("--capacity");
 const zoom = process.argv.includes("--zoom");
 const single = process.argv.includes("--single");
 const engine = process.argv.includes("--webkit") ? webkit : chromium;
@@ -25,7 +26,15 @@ const config = {
     name: "scorro-scan-control",
     resolveId(id) { if (id === "scan-control") return control; },
     load(id) {
+      // The capacity study compares transports with today's renderer.
+      if (capacity && id === control) return 'export * from "@sidelit/scorro-pdf"';
       if (id === control) return execFileSync("git", ["show", "dc6b3da:packages/pdf/src/index.ts"], { encoding: "utf8" });
+    },
+    transform(code, id) {
+      if (capacity && id === resolve("packages/pdf/src/workers.ts")) {
+        assert(code.includes("pdfLimit = 64 *"));
+        return code.replace("pdfLimit = 64 *", "pdfLimit = 100 *");
+      }
     },
   }],
   build: { target: "safari16", outDir: temp + "/dist" },
@@ -37,9 +46,10 @@ try {
   server = await preview(config);
   const origin = "http://127.0.0.1:" + server.httpServer.address().port;
   browser = await engine.launch({ executablePath: engine === webkit ? process.env.WEBKIT_EXECUTABLE : undefined });
-  for (const [name, pages] of [["scans", 10], ["plates", 60]]) {
+  for (const [name, pages] of capacity ? [["scans", 16], ["plates", 100]] : [["scans", 10], ["plates", 60]]) {
     const bytes = report({ ...fixtures[name], pages });
-    assert(bytes.length > 50 * 2 ** 20 && bytes.length <= 64 * 2 ** 20);
+    const mib = bytes.length / 2 ** 20;
+    assert(capacity ? mib > 90 && mib <= 100 : mib > 50 && mib <= 64);
     const path = temp + "/" + name + ".pdf";
     await writeFile(path, bytes);
     let reference;
@@ -80,7 +90,7 @@ try {
               await cdp.detach();
             }
             const end = pid && await memory(pid);
-            console.log(JSON.stringify({ name, round, mode, zoom, ...(single && { single }), bytes: bytes.length, engine: engine.name(),
+            console.log(JSON.stringify({ name, round, mode, zoom, ...(capacity && { capacity }), ...(single && { single }), bytes: bytes.length, engine: engine.name(),
               browser: browser.version(), ...stats, ...(end && { start, end }) }));
           }
         } finally { await page.close(); }

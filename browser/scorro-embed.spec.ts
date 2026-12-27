@@ -222,7 +222,7 @@ test("a host retaining an old paragraph does not pin the closed revision", async
   }
 });
 
-for (const kind of ["paragraphs", "headings", "compact prose"]) test("eager desktop batches back off and recover for " + kind, async ({ page }) => {
+for (const kind of ["paragraphs", "headings", "compact prose", "long paper"]) test("eager desktop batches back off and recover for " + kind, async ({ page }) => {
   const harness = await embed(page);
   const result = await harness.evaluate(async ({ a, host, controlIdle }, kind) => {
     controlIdle();
@@ -246,7 +246,8 @@ for (const kind of ["paragraphs", "headings", "compact prose"]) test("eager desk
     try {
       // Headings remain direct children while paragraphs enter layout groups.
       const prefix = kind === "headings" ? "## " : "";
-      const text = Array.from({ length: 3000 }, (_, i) => prefix + "Passage number " + i + ".").join("\n\n");
+      const suffix = kind === "long paper" ? " We recorded each measurement.".repeat(6) : "";
+      const text = Array.from({ length: 3000 }, (_, i) => prefix + "Passage number " + i + "." + suffix).join("\n\n");
       const input = { id: "frames", revision: "1", text };
       const load = (path: string) => import(path);
       const { proseDocument } = await load("/packages/engine/src/loader.ts") as typeof import("../packages/engine/src/loader");
@@ -268,7 +269,7 @@ for (const kind of ["paragraphs", "headings", "compact prose"]) test("eager desk
   expect(result.batches.reduce((n, count) => n + count, 0)).toBe(result.total);
   expect(result.batches.slice(0, 8)).toEqual(kind === "compact prose"
     ? [24, 640, 704, 352, 176, 160, 160, 224]
-    : [160, 320, 352, 288, 224, 160, 160, 192]);
+    : [kind === "long paper" ? 24 : 160, 320, 352, 288, 224, 160, 160, 192]);
 });
 
 test("nested Find preparation yields at short deadlines and retires on a structural edit", async ({ page }) => {
@@ -511,6 +512,33 @@ test("a drawing reader navigates out of order and fills each block once without 
   expect(result.moved).toBeLessThan(3);
 });
 
+test("deferred desktop papers let indexed Find reach the end during drawing within the reservation limit", async ({ page }) => {
+  const harness = await embed(page);
+  const results = await harness.evaluate(async ({ host, a, createReader, controlIdle }) => {
+    a.dispose();
+    controlIdle();
+    const results = [];
+    for (const count of [24576, 24577]) {
+      let early = false;
+      const reader = createReader(host, { onState(state) {
+        if (state.stage !== "drawing" || !state.navigable) return;
+        const hit = reader.find("Hawthorn").matches[0];
+        early = hit.block === count - 1 && reader.reveal(hit) && !!host.querySelector("[data-pending]");
+      } });
+      const text = "# Paper\n\n" + "A sentence.\n\n".repeat(count - 2) + "Final reference Hawthorn.";
+      const doc = await reader.open({ id: "paper", revision: String(count), text });
+      results.push({ early, blocks: doc.root.children.length, deferred: !!host.querySelector(".sc-long"),
+        complete: !host.querySelector("[data-pending]") && reader.find("Hawthorn").matches.length === 1 });
+      reader.dispose();
+    }
+    return results;
+  });
+  expect(results).toEqual([
+    { early: true, blocks: 24576, deferred: true, complete: true },
+    { early: false, blocks: 24577, deferred: true, complete: true },
+  ]);
+});
+
 test("replacing a navigable drawing rejects the unfinished open and cancels reserved groups", async ({ page }) => {
   const harness = await embed(page);
   const result = await harness.evaluate(async ({ host, a, createReader, controlIdle }, text) => {
@@ -670,7 +698,7 @@ test("a paper can show its introduction before resolving late bibliography links
     const citation = "[12, 15–17]";
     const text = ["# Paper", "See García [17].", "$$\nx^2\n$$",
       ...Array.from({ length: 340 }, (_, i) =>
-        `## ${i + 1}. Results\n\nWe repeated the **experiment** in 東京.\r\nSee García ${citation} for additional data.`),
+        `## ${i + 1}. Results\n\nWe repeated the **experiment** in 東京 [17].\r\nSee García ${citation} for additional data.`),
       "## Sources", "[17]: https://example.org/17"].join("\n\n");
     const ready = a.open({ id: "paper", revision: "1", text });
     await Promise.resolve();
@@ -680,7 +708,8 @@ test("a paper can show its introduction before resolving late bibliography links
     const provisional = !a.selection() && !host.querySelector("a, [role=link]") && !a.document;
     getSelection()!.removeAllRanges();
     await ready;
-    host.querySelector<HTMLElement>("p a, p [role=link]")!.click();
+    const refs = host.querySelectorAll<HTMLElement>("p a, p [role=link]");
+    refs[refs.length - 1].click();
     const hits = a.find(citation).matches;
     const last = hits.at(-1)!;
     const jumped = a.reveal(last);
@@ -688,10 +717,10 @@ test("a paper can show its introduction before resolving late bibliography links
     const from = node.data.indexOf(citation);
     getSelection()!.setBaseAndExtent(node, from, node, from + citation.length);
     const anchor = a.selection();
-    return { preview, provisional, href: links[0]?.href, hits: hits.length, jumped,
+    return { preview, provisional, references: refs.length, href: links[0]?.href, hits: hits.length, jumped,
       quote: anchor?.quote, exact: anchor?.ranges[0].start === text.lastIndexOf(citation) };
   });
-  expect(result).toEqual({ preview: "See García [17].", provisional: true, href: "https://example.org/17",
+  expect(result).toEqual({ preview: "See García [17].", provisional: true, references: 341, href: "https://example.org/17",
     hits: 340, jumped: true, quote: "[12, 15–17]", exact: true });
 });
 

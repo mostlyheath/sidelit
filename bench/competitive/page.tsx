@@ -82,11 +82,13 @@ async function run(open: Open | undefined, chapters: number) {
     done = true;
   });
   let observed = false;
+  const intervals: number[] = [];
   while (true) {
     await frame();
     if (failure) throw failure;
     const now = performance.now();
     if (now - start > 30000) throw Error("Incomplete rendering: " + host.querySelectorAll(".katex").length + " equations");
+    intervals.push(now - last);
     openGap = Math.max(openGap, now - last);
     last = now;
     if (!first) {
@@ -146,6 +148,7 @@ async function run(open: Open | undefined, chapters: number) {
   const findStart = performance.now();
   // The same browser text search for every renderer, independent of app Find implementations.
   const found = window.find(LAST_REFERENCE);
+  const native = performance.now() - findStart;
   if (import.meta.env.MODE === "find-trace") performance.mark("find-return");
   const selection = getSelection()!;
   if (!found || selection.toString() !== LAST_REFERENCE) throw Error("Missing final reference");
@@ -158,7 +161,10 @@ async function run(open: Open | undefined, chapters: number) {
   if (rect.height <= 0 || rect.bottom <= 0 || rect.top >= innerHeight) throw Error("Reference not visible " + rect.top);
   const find = performance.now() - findStart;
   if (import.meta.env.MODE === "find-trace") performance.mark("visible");
-  return { first, complete, fontFrame, fontsLoading, openGap, scrollGap, find, counts, setupMs, dispose: () => {
+  intervals.sort((a, b) => a - b);
+  return { first, complete, native, frames: intervals.length,
+    p95: intervals[Math.ceil(intervals.length * .95) - 1], stalls: intervals.filter(n => n > 50).length,
+    fontFrame, fontsLoading, openGap, scrollGap, find, counts, setupMs, dispose: () => {
     selection.removeAllRanges();
     view.scrollTop = 0;
     dispose();

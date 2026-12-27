@@ -46,7 +46,7 @@ test("Scorro parser worker on the public report without drawing the article", as
           if (data.type === "complete") resolve({ blocks, compact, end: data.root.position?.end.offset, ms: performance.now() - start });
           if (data.type === "error") reject(new Error(data.reason));
         };
-        worker.postMessage({ text, preview: false, proseVersion: 1 } satisfies ParseRequest);
+        worker.postMessage({ text, preview: false, proseVersion: 2 } satisfies ParseRequest);
       });
     } finally { worker.terminate(); }
   }, input);

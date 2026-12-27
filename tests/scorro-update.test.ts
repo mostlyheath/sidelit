@@ -8,6 +8,23 @@ import { parseTree } from "../packages/engine/src/parse";
 const input = (text: string, revision = "2") => ({ id: "draft", text, revision });
 
 describe("incremental snapshots", () => {
+  it("translates multiline source positions without expanding unchanged paragraphs", () => {
+    const lines = ["First line ends in *italics*", "Béta 😀 [12–15] and **evidence**.", "Read [the paper][doc]."];
+    const text = ["# Intro", "First.", "## Methods", lines.join("\r\n"), "## End",
+      "Z".repeat(17000), "[doc]: /paper"].join("\n\n");
+    const old = parseDocument(input(text, "1"));
+    const next = input(text.replace("First.", "More text.\n\nAnother paragraph."));
+    const doc = updateDocument(old, next);
+    expect(isCompact(blockAt(doc, 4))).toBe(true);
+    expect(blockText(doc, 4)).toContain("italics\r\nBéta 😀");
+    for (const term of ["evidence", "the paper", "[12–15]"]) {
+      const start = next.text.indexOf(term);
+      expect(sourceRanges(doc, findMatches(doc, term).matches[0])).toEqual([{ start, end: start + term.length }]);
+    }
+    expect(doc.root).toStrictEqual(parseTree(next.text));
+    expect(old.root).toStrictEqual(parseTree(text));
+  });
+
   it.each(["\n", "\r\n"])("matches a whole parse with metadata, references and tables (%j)", eol => {
     const old = ["---\ntitle: draft\n---", "# Notes", "First **star** and [second][map].",
       "| Place |\n| --- |\n| 東京 |", "- One\n- Two", "[map]: map.md", "Tail."].join("\n\n").replaceAll("\n", eol);

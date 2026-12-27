@@ -1,6 +1,6 @@
 import { packRich } from "./delivery";
 import { compactRow } from "./table";
-import { packBlocks, type ParsedBlock } from "./prose";
+import { expandBlock, packBlocks, type ParsedBlock } from "./prose";
 import type { ParseReply, ParseRequest } from "./loader";
 import { reportBlocks, parseTree, ReadError, type RegionParser } from "./parse";
 
@@ -36,7 +36,8 @@ function preview(text: string) {
 // Small structured clones can still fill an entire frame if they queue up.
 // Let the reader finish four batches before sending the next group. The
 // handshake also works in hidden windows, where animation frames can stop.
-function* deliver(text: string, packed: boolean, richEnabled: boolean) {
+function* deliver(text: string, version: 1 | 2 | undefined, richEnabled: boolean) {
+  const packed = version === 1 || version === 2;
   function flush(blocks: ParsedBlock[]) {
     if (!packed) return send({ type: "blocks", children: blocks });
     const { children, prose } = packBlocks(blocks);
@@ -71,6 +72,14 @@ function* deliver(text: string, packed: boolean, richEnabled: boolean) {
     // A section boundary needn't trigger a clone or a round trip. Fill
     // batches across adjacent short sections, retaining both size limits.
     for (let block of part.value) {
+      // Older consumers only understand single lines and full references.
+      if (version !== 2 && block.type === "prose") {
+        const newline = text.indexOf("\n", block.offset);
+        if ((newline >= 0 && newline < block.end) ||
+            block.marks.some(mark => mark[0] === "linkReference" && mark[3] === mark[2] - 1)) {
+          block = expandBlock(text, block);
+        }
+      }
       const end = block.type === "prose" ? block.end : block.position!.end.offset!;
       const largeTable = block.type === "table" && block.children.length > 1 && end - block.position!.start.offset! >= 8192;
       if (batch.length && (largeTable || batch.length >= 128 || end - start >= 32 * 1024)) {
@@ -112,7 +121,7 @@ self.onmessage = ({ data }: MessageEvent<ParseRequest>) => {
       // Tens of kilobytes of tables or nested lists can require hundreds
       // of milliseconds to parse. Give the opening prose a head start.
       if (data.preview && data.text.length > 32 * 1024) preview(data.text);
-      work = deliver(data.text, data.proseVersion === 1, data.richVersion === 1);
+      work = deliver(data.text, data.proseVersion, data.richVersion === 1);
     }
     if (work && !work.next().done) send({ type: "pause" });
     else work = undefined;

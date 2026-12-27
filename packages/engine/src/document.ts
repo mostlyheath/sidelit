@@ -64,9 +64,14 @@ const lines = new WeakMap<Paragraph, ProseLine>();
 // exact frozen mdast children only for consumers that walk the inline tree.
 export function compactParagraph(input: string, line: ProseLine): Paragraph {
   const { offset, end, line: number } = line;
+  let last = offset, row = number;
+  for (let i = input.indexOf("\n", offset); i >= 0 && i < end; i = input.indexOf("\n", i + 1)) {
+    last = i + 1;
+    row++;
+  }
   const position = Object.freeze({
     start: Object.freeze({ line: number, column: 1, offset }),
-    end: Object.freeze({ line: number, column: end - offset + 1, offset: end }),
+    end: Object.freeze({ line: row, column: end - last + 1, offset: end }),
   });
   let children: Paragraph["children"] | undefined;
   const paragraph: Paragraph = {
@@ -98,7 +103,8 @@ export function visitParagraph(node: Paragraph, input: string, visit: (kind: "te
   visitProse(line, (kind, from, to, start, end) => {
     const value = input.slice(offset + start, offset + end);
     if (kind === "linkReference") {
-      visit(kind, value, input.slice(offset + end + 2, offset + to - 1).toLowerCase(), input.slice(offset + from, offset + to));
+      const identifier = end === to - 1 ? value : input.slice(offset + end + 2, offset + to - 1).toLowerCase();
+      visit(kind, value, identifier, input.slice(offset + from, offset + to));
     } else visit(kind, value);
   });
   return true;

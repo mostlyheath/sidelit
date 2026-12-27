@@ -1,0 +1,13 @@
+diff --git a/packages/engine/src/surface.ts b/packages/engine/src/surface.ts
+index b60c9a8..864c121 100644
+--- a/packages/engine/src/surface.ts
++++ b/packages/engine/src/surface.ts
+@@ -704,7 +704,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+         const cap = first ? 160 : budget;
+         const units = 48 * 1024 * Math.min(2, cap / 160);
+         // Reused models have no preview to cover an expensive first append.
+-        const limit = prepared && first && eagerGroups ? direct : staging ? 1280 : index + (eagerGroups ? cap : 1280);
++        const limit = first && eagerGroups && (prepared || doc.input.text.length > 512 * 1024) ? direct : staging ? 1280 : index + (eagerGroups ? cap : 1280);
+         const start = eagerGroups ? doc.root.children[index]?.position?.start.offset : undefined;
+         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
+         let group: HTMLElement | undefined;

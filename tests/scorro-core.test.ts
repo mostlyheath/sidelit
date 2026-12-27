@@ -173,8 +173,8 @@ describe("Scorro worker ownership", () => {
       const first = loadDocument(input("first"), a.signal);
       const second = loadDocument(input("second"), b.signal);
       expect(workers).toHaveLength(2);
-      expect(workers[0].postMessage).toHaveBeenCalledExactlyOnceWith({ text: "first", preview: false, proseVersion: 1 });
-      expect(workers[1].postMessage).toHaveBeenCalledExactlyOnceWith({ text: "second", preview: false, proseVersion: 1 });
+      expect(workers[0].postMessage).toHaveBeenCalledExactlyOnceWith({ text: "first", preview: false, proseVersion: 2 });
+      expect(workers[1].postMessage).toHaveBeenCalledExactlyOnceWith({ text: "second", preview: false, proseVersion: 2 });
       prepareParser();
       staleError(new Event("error"));
       vi.advanceTimersByTime(15_000);
@@ -359,6 +359,28 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     while (replies.at(-1) === "pause") scope.onmessage?.({ data: { type: "resume" } });
     expect(replies.at(-1)).toBe("complete");
     expect(packedBatches).toBe(0);
+
+    // Version 1 decoders assign one line to each compact record. Only
+    // send a multiline record to a client that can restore its positions.
+    const paragraphText = "Several **words**.\r\nRésumé 😀 and [a map][id].\nFollow [12, 14–16].";
+    const wrapped = "# Start\n\n" + "x".repeat(17000) + "\n\n## Methods\n\n" +
+      paragraphText + "\n\nReference [17].\n\n## End\n\n[id]: /map\n[17]: /late";
+    for (const proseVersion of [undefined, 1, 2]) {
+      const blocks = vi.spyOn(scope, "postMessage");
+      try {
+        const received: string[] = [];
+        blocks.mockImplementation(data => {
+          if (data.type === "blocks") {
+            for (const node of unpackBlocks(data)) received.push(node.type);
+          }
+        });
+        scope.onmessage?.({ data: { text: wrapped, preview: false, proseVersion } });
+        const kind = proseVersion === 2 ? "prose" : "paragraph";
+        expect(received.slice(3, 5)).toEqual([kind, kind]);
+      } finally { blocks.mockRestore(); }
+    }
+    const restored = await loadDocument(input(wrapped), new AbortController().signal);
+    expect(restored).toStrictEqual(whole(input(wrapped)));
 
     // The offline adapter can decline a region. Its fallback still delivers
     // resolved nodes and must discard them on a late definition mismatch.

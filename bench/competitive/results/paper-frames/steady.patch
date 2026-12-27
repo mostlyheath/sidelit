@@ -1,0 +1,42 @@
+diff --git a/packages/engine/src/surface.ts b/packages/engine/src/surface.ts
+index b60c9a8..19cbbad 100644
+--- a/packages/engine/src/surface.ts
++++ b/packages/engine/src/surface.ts
+@@ -664,10 +664,14 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+       doc.root.children.every(node => node.type === "heading" || isCompact(node));
+     // Compact paragraphs have already passed the bounded prose parser.
+     // Spend fewer frames on short lines, keeping the time and text limits.
++    // The first animation callback can run before layout of the opening
++    // blocks. Leave room for both layouts and the selection style check.
++    const longPage = eagerGroups && doc.input.text.length > 512 * 1024;
+     let budget = compact ? 640 : 320, previous = 0;
+     function paint() {
+       if (signal.aborted) return;
+       try {
++        const checkOpening = checkSelection;
+         if (checkSelection) {
+           checkSelection = false;
+           checkSelectionStyle(page);
+@@ -693,18 +697,18 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
+           if (previous) {
+             const elapsed = now - previous;
+             if (compact && elapsed > 34) budget = Math.max(160, budget >> 1);
+-            else if (elapsed > 50) budget = Math.max(160, budget - 64);
+-            else if (elapsed < 34) budget = Math.min(compact ? 704 : 352, budget + (compact ? 64 : 32));
++            else if (elapsed > (longPage ? 40 : 50)) budget = Math.max(160, budget - 64);
++            else if (elapsed < (longPage ? 28 : 34)) budget = Math.min(compact ? 704 : longPage ? 288 : 352, budget + (compact ? 64 : 32));
+           }
+           previous = now;
+         }
+         // The top-level cap bounds intersection checks on deferred pages.
+         // Eager lists and tables have no such checks. Use the same adaptive
+         // layout budget as eagerly grouped paragraphs.
+-        const cap = first ? 160 : budget;
++        const cap = first || (longPage && checkOpening) ? 160 : budget;
+         const units = 48 * 1024 * Math.min(2, cap / 160);
+         // Reused models have no preview to cover an expensive first append.
+-        const limit = prepared && first && eagerGroups ? direct : staging ? 1280 : index + (eagerGroups ? cap : 1280);
++        const limit = (prepared || longPage) && first && eagerGroups ? direct : staging ? 1280 : index + (eagerGroups ? cap : 1280);
+         const start = eagerGroups ? doc.root.children[index]?.position?.start.offset : undefined;
+         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
+         let group: HTMLElement | undefined;
