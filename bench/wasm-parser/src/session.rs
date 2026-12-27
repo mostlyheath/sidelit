@@ -15,6 +15,8 @@ const EXPANDED: u32 = 1 << 31;
 
 #[derive(Debug, PartialEq)]
 struct Block {
+    // Whitespace before this block belongs to the source, never to Find.
+    gap: usize,
     // Local preorder records can survive a displacement without rewriting
     // nested positions. The fourth word stays a next-sibling word index.
     tree: Vec<u32>,
@@ -79,13 +81,8 @@ impl Block {
         if kind == Kind::InlineCode as u32 {
             return self.append(source, from + 1, to.checked_sub(1)?);
         }
-        if kind == Kind::Code as u32 {
-            let raw = source.get(from..to)?;
-            if !raw.ends_with(&[10, 96, 96, 96]) {
-                return None;
-            }
-            let start = raw.iter().position(|&u| u == 10)? + 1;
-            return self.append(source, from + start, to - 4);
+        if kind == Kind::HardBreak as u32 {
+            return self.append(source, to - 1, to);
         }
         let item = [Kind::Item, Kind::CheckedItem, Kind::UncheckedItem]
             .into_iter()
@@ -97,6 +94,8 @@ impl Block {
         if !separate
             && ![
                 Kind::Paragraph,
+                Kind::Fenced,
+                Kind::Indented,
                 Kind::Deleted,
                 Kind::Heading,
                 Kind::Link,
@@ -123,7 +122,8 @@ impl Block {
                     Kind::List,
                     Kind::Paragraph,
                     Kind::Blockquote,
-                    Kind::Code,
+                    Kind::Fenced,
+                    Kind::Indented,
                     Kind::Heading,
                     Kind::Rule,
                     Kind::Table,
@@ -152,7 +152,8 @@ fn blocks(source: &[u16]) -> Option<Vec<Block>> {
     while at < tree.len() {
         let start = tree[at + 1] as usize;
         let end = tree[at + 2] as usize;
-        if source.get(cursor..start)? != if at == 0 { &[][..] } else { &[10, 10][..] } {
+        let gap = source.get(cursor..start)?;
+        if !gap.iter().all(|u| matches!(u, 9 | 10 | 13 | 32)) {
             return None;
         }
         let next = tree[at + 3] as usize;
@@ -163,6 +164,7 @@ fn blocks(source: &[u16]) -> Option<Vec<Block>> {
             record[3] -= at as u32;
         }
         let mut block = Block {
+            gap: gap.len(),
             tree: local,
             visible: vec![],
             positions: vec![],
@@ -172,7 +174,7 @@ fn blocks(source: &[u16]) -> Option<Vec<Block>> {
         cursor = end;
         at = next;
     }
-    (!result.is_empty() && matches!(&source[cursor..], [] | [10])).then_some(result)
+    (!result.is_empty() && matches!(&source[cursor..], [] | [10] | [13, 10])).then_some(result)
 }
 
 // A bounded literal search for ASCII queries. The Kelvin sign and long s
@@ -233,11 +235,12 @@ impl Session {
         let mut pos = if first == 0 {
             0
         } else {
-            self.starts[first - 1] + self.blocks[first - 1].end() + 2
+            self.starts[first - 1] + self.blocks[first - 1].end()
         };
         for block in &self.blocks[first..] {
+            pos += block.gap;
             self.starts.push(pos);
-            pos += block.end() + 2;
+            pos += block.end();
         }
     }
     fn find(&mut self, query: &[u16]) -> Option<()> {
@@ -307,7 +310,22 @@ impl Session {
         if region.ends_with(&[10]) {
             return None;
         }
-        let replacement = blocks(&region)?;
+        // A document can have arbitrary gaps. Only splice when both
+        // exterior boundaries are isolated and stay at column one.
+        if (start != 0
+            && !self.source[..start].ends_with(&[10, 10])
+            && !self.source[..start].ends_with(&[13, 10, 13, 10]))
+            || (!matches!(&self.source[end..], [] | [10] | [13, 10])
+                && !self.source[end..].starts_with(&[10, 10])
+                && !self.source[end..].starts_with(&[13, 10, 13, 10]))
+        {
+            return None;
+        }
+        let mut replacement = blocks(&region)?;
+        if replacement.first()?.gap != 0 {
+            return None;
+        }
+        replacement[0].gap = self.blocks[first].gap;
         // Adding, removing or changing a definition can alter arbitrary
         // blocks outside this patch, including previously literal labels.
         if self.blocks[first..=last]
@@ -327,10 +345,15 @@ impl Session {
         if words > MAX_WORDS || count > 16 {
             return None;
         }
-        // Adjacent lists can merge across a blank line.
-        let list = |b: &Block| b.tree[0] == Kind::List as u32;
-        if (first > 0 && list(&self.blocks[first - 1]) && list(replacement.first()?))
-            || (self.blocks.get(last + 1).is_some_and(list) && list(replacement.last()?))
+        // Lists and indented code may merge even across a blank line.
+        let merges = |a: &Block, b: &Block| {
+            let list = Kind::List as u32;
+            let code = Kind::Indented as u32;
+            (a.tree[0] == list && b.tree[0] == list)
+                || ((a.tree[0] == list || a.tree[0] == code) && b.tree[0] == code)
+        };
+        if (first > 0 && merges(&self.blocks[first - 1], replacement.first()?))
+            || (last + 1 < self.blocks.len() && merges(replacement.last()?, &self.blocks[last + 1]))
         {
             return None;
         }
@@ -406,13 +429,12 @@ impl Session {
             end as u32,
             patch.line_delta as u32,
         ]);
-        self.write_blocks(patch.first, last, out);
+        self.write_blocks(patch.first, last, start, out);
         Some(())
     }
 
-    fn write_blocks(&self, first: usize, last: usize, out: &mut Vec<u32>) {
+    fn write_blocks(&self, first: usize, last: usize, start: usize, out: &mut Vec<u32>) {
         let header = out.len();
-        let start = self.starts[first];
         for i in first..=last {
             let delta = (self.starts[i] - start) as u32;
             let base = (out.len() - header) as u32;
@@ -518,8 +540,12 @@ pub extern "C" fn session_inspect() -> usize {
             if let Some(d) = doc {
                 for (i, block) in d.blocks.iter().enumerate() {
                     let start = d.starts[i] as u32;
+                    // Inspection exposes mdast block kinds. Fenced and
+                    // indented records differ only on the decoder wire.
+                    let kind = block.tree[0];
+                    let code = kind == Kind::Fenced as u32 || kind == Kind::Indented as u32;
                     b.nodes.extend([
-                        block.tree[0],
+                        if code { Kind::Code as u32 } else { kind },
                         start,
                         start + block.end() as u32,
                         block.visible.len() as u32,
@@ -596,6 +622,56 @@ mod tests {
         DOC.with_borrow_mut(|slot| *slot = Some(doc));
         assert_eq!(session_hits(), usize::MAX);
         session_close();
+    }
+
+    #[test]
+    fn nested_code_and_whitespace_rebase_across_crlf_edits() {
+        let original = "# Notes\r\n\r\nBefore\r\n\r\nTail ab";
+        let body = "> ~~~~rust title=ab\r\n> 😀 ab\r\n>   ab  \r\n> ~~~~\r\n\r\n\r\nab  \r\n   ab";
+        let mut doc = Session::open(units(original)).unwrap();
+        doc.find(&units("ab")).unwrap();
+        let start = doc.starts[1];
+        doc.edit(0, start, start + 6, &units(body)).unwrap();
+        check_rebuild(&doc, &original.replace("Before", body));
+        assert_eq!(doc.blocks[1].visible, units("😀 ab\r\n  ab  "));
+        assert_eq!(doc.blocks[2].visible, units("ab\nab"));
+        assert_eq!(doc.hits.len(), 5);
+        for hit in &doc.hits {
+            let base = doc.starts[hit[0] as usize];
+            assert_eq!(
+                doc.source[base + hit[3] as usize..base + hit[4] as usize],
+                units("ab")
+            );
+        }
+        doc.edit(1, start, start + units(body).len(), &units("Before"))
+            .unwrap();
+        check_rebuild(&doc, original);
+    }
+
+    #[test]
+    fn uncertain_boundaries_and_unclosed_fences_leave_the_session_untouched() {
+        let original = "- ab\n\nBefore\n\n# Tail\nab";
+        let mut doc = Session::open(units(original)).unwrap();
+        doc.find(&units("ab")).unwrap();
+        let start = doc.starts[1];
+        for body in [
+            "    code",
+            "\tcode",
+            "~~~\nab",
+            "~~~~\nab\n~~~",
+            "~~~\nab\n    ~~~",
+            "ab\rcd",
+        ] {
+            assert!(
+                doc.edit(0, start, start + 6, &units(body)).is_none(),
+                "{body}"
+            );
+        }
+        assert!(doc
+            .edit(0, doc.starts[3], doc.source.len(), &units("new"))
+            .is_none());
+        assert_eq!(doc.revision, 0);
+        check_rebuild(&doc, original);
     }
 
     #[test]

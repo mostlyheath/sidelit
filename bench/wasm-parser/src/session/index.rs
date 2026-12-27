@@ -128,7 +128,7 @@ pub extern "C" fn index_edit(revision: u32, first: usize, remove: usize, bytes: 
         };
         BUFFERS.with_borrow_mut(|b| {
             b.nodes.clear();
-            part.write_blocks(0, part.blocks.len() - 1, &mut b.nodes);
+            part.write_blocks(0, part.blocks.len() - 1, 0, &mut b.nodes);
             b.nodes.len()
         })
     })
@@ -239,7 +239,7 @@ mod tests {
         let fragment = i.splice(0, 1, 1, units(s)).unwrap();
         assert_eq!(i.hits, [[0, 1, 3], [1, 6, 8], [2, 0, 2], [3, 4, 6]]);
         let mut words = vec![];
-        fragment.write_blocks(0, 1, &mut words);
+        fragment.write_blocks(0, 1, 0, &mut words);
         let mut full = vec![];
         super::super::parse_into(s, &mut full).unwrap();
         assert_eq!(words, full);

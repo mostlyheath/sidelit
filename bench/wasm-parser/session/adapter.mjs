@@ -70,6 +70,14 @@ function patchFor(w, revision, previous, cache) {
 }
 
 function assemblePatch(revision, previous, cache, first, remove, offset, oldEnd, raw, root, delta) {
+  if (root.children.some(n => n.position.start.column !== 1 || !incremental.isLocalBlock(n, raw))) return;
+  // Mirror the reader's boundary checks before publishing a new search
+  // index. Reopening can change block counts outside the parsed region.
+  const after = first + remove;
+  if (first && root.children[0].type === "code" && /^[ \t]/.test(raw) &&
+      ["list", "code"].includes(documents.blockKind(previous, first - 1))) return;
+  if (after < documents.blockCount(previous) && documents.blockKind(previous, after) === "code" &&
+      /[ \t]/.test(previous.input.text[documents.blockOffset(previous, after, "start")])) return;
   // Reuse the stable prefix/suffix during a typing burst. Construct each
   // immutable string from three pieces without a chain of old revisions.
   if (cache.offset !== offset || cache.end !== oldEnd) {
@@ -118,8 +126,8 @@ function indexOnly(w, doc) {
       let old = cache.raw;
       if (cache.offset !== offset || cache.end !== oldEnd) {
         const text = previous.input.text;
-        if ((offset && text.slice(offset - 2, offset) !== "\n\n") ||
-            (oldEnd < text.length - 1 && text.slice(oldEnd, oldEnd + 2) !== "\n\n")) return;
+        if ((offset && !/\r?\n\r?\n$/.test(text.slice(Math.max(0, offset - 4), offset))) ||
+            !/^(?:\r?\n\r?\n|\r?\n?$)/.test(text.slice(oldEnd, oldEnd + 4))) return;
         // Keep leaves from pinning one full old input per edited region.
         old = text.slice(offset, oldEnd).split("").join("");
       }
@@ -129,13 +137,12 @@ function indexOnly(w, doc) {
       // change distant links even when the replacement is plain text.
       if (old.includes("[")) {
         for (let i = first; i <= last; i++)
-          if (!incremental.isLocalBlock(documents.blockAt(previous, i))) return;
+          if (!incremental.isLocalBlock(documents.blockAt(previous, i), previous.input.text)) return;
       }
       const remove = last - first + 1;
       const n = w.index_edit(revision, first, remove, send(raw));
       if (!n) return;
       const root = decode(raw, words(n));
-      if (root.children.some(n => n.type === "definition")) return;
       if ((first && root.children[0].type === "list" && documents.blockKind(previous, first - 1) === "list") ||
           (last + 1 < documents.blockCount(previous) && root.children.at(-1).type === "list" &&
            documents.blockKind(previous, last + 1) === "list")) return;

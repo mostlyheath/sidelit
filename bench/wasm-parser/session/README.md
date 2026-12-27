@@ -87,6 +87,18 @@ pnpm exec node bench/wasm-parser/session/run-reader.mjs 100 1 --compatibility --
 pnpm exec node bench/wasm-parser/session/run-reader.mjs 1000 1 --index --candidate-registry
 ```
 
+## Code, whitespace and nested blocks
+
+The [session results](../results/code-spec.jsonl) include **416 exact matches out of 694** pinned fixtures. These preserve all 274 matches from the preceding run and add 142. The other 278 inputs still require fallback. Each accepted input must match the JavaScript tree, the full Rust session's top-level boundaries and visible text, and the index's search hits. These are sample counts for isolated regions. They do not measure the share of edits that will work in a particular application.
+
+Rust stores the actual whitespace before each block and uses the parser's literal spans for fenced and indented code. This keeps quote markers, container indentation and fence metadata out of visible text while preserving whitespace that belongs to the code. CRLF inputs use a temporary LF parse with offsets translated back to the original UTF-16 source. The decoder reconstructs language and metadata only when it can recover their values directly.
+
+The generated structure suite combines LF and CRLF with nine container layouts, hard breaks, tabs, blank lines, fence lengths and indentation. Of 17,334 generated inputs, 12,274 matched exactly and 5,060 were declined. The earlier generated suite now matches 26,943 of 53,988. Neither suite found a mismatch among accepted inputs.
+
+The [mounted checks](../results/code-compat.jsonl) cover 35 edits and their reversals in each Rust mode. Separate cases require a handoff when a fence is incomplete or when indented code could merge with a list or another code block. The ordinary reader also handles uncertain transitions between nested containers, unsupported tab expansion and standalone carriage returns.
+
+In [one mixed 1,000-edit run](../results/code-manual.jsonl), the index handled every patch and search. Both paths returned 5,860 cumulative hits, with search p99 at 0.1 ms. Native Find took 87.4 ms for the standard reader and 89.9 ms for the index variant. One probe per path cannot establish a trend. The run uses the same commands as the preceding comparison.
+
 ## Reproduce
 
 Run serially from the repository root with the workspace dependencies, Playwright Chromium and the `wasm32-unknown-unknown` Rust target installed.

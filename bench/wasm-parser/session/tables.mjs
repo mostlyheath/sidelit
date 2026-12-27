@@ -98,6 +98,20 @@ export async function compatibility(index) {
     ["table text", "| ab\\|ab | \\|ab | a\\| | ab |"],
     ["table empty", "| ab || **ab** | |"],
     ["table entities", "| a &amp; ab | ~~ab~~ | `ab` | *ab* |"],
+    ["fenced", "~~~rust title=demo\nab[1]\n  ab  \n~~~~"],
+    ["long fence", "````ts\nab\n```\n````"],
+    ["empty fence", "```\n```"],
+    ["quoted code", "> ~~~js\n> ab\n>   ab\n> ~~~"],
+    ["indent", "    ab\n      ab"],
+    ["tab indent", "\tab\n\tab"],
+    ["spaces", "ab  \n   ab  "],
+    ["hard break", "> ab\\\n> **ab**"],
+    ["gaps", "ab\n# Second\n\n\nab"],
+    ["nested quote", "- ab\n  - > ab\n    > ab"],
+    ["empty item", "- ab  \n  ab\n-\n- ab"],
+    ["nested code", "1. ab\n\n   ```txt\n   ab\n   ab\n   ```"],
+    ["nested indent", "- **ab**\n\n      ab\n      ab"],
+    ["windows", "> ~~~js\r\n> ab\r\n>   ab\r\n> ~~~"],
   ];
   const passed = [];
   const links = [];
@@ -108,8 +122,9 @@ export async function compatibility(index) {
   for (const [name, after] of cases) {
     const table = name.startsWith("table");
     const before = table ? row(1) : "Change me.";
-    const prefix = "# Notes\n\n" + (table ? header + "\n" + row(0) + "\n" : "");
-    const suffix = (table ? "\n" + row(2) : "") + "\n\nLast ab.";
+    const gap = name === "windows" ? "\r\n\r\n" : "\n\n";
+    const prefix = "# Notes" + gap + (table ? header + "\n" + row(0) + "\n" : "");
+    const suffix = (table ? "\n" + row(2) : "") + gap + "Last ab.";
     const text = prefix + before + suffix;
     const first = await reader.open({ text, revision: "0", id: name });
     const title = document.querySelector("h1"), grid = document.querySelector("table");
@@ -146,6 +161,22 @@ export async function compatibility(index) {
       passed.push(name);
     } catch (error) {
       failures.push([name, error.message]);
+    } finally {
+      session.close();
+      reader.close();
+    }
+  }
+  for (const [prior, insert] of [["- One", "    ab"], ["    first", "    ab"], ["# Notes", "~~~~\nab\n~~~"]]) {
+    const prefix = prior + "\n\n";
+    const text = prefix + "Before\n\nLast ab.";
+    await reader.open({ text, revision: "0", id: "boundary" });
+    const session = await attach(reader, index);
+    try {
+      const doc = await session.apply({ from: prefix.length, to: prefix.length + 6, insert }, 0);
+      const fresh = parseDocument(doc.input);
+      check(session.fallback === 1 && canonical(doc.root) === canonical(fresh.root), "code boundary fallback");
+      check(canonical(reader.find("ab").matches.map(({ block, start, end }) => ({ block, start, end }))) ===
+        canonical(findMatches(fresh, "ab").matches), "code boundary search");
     } finally {
       session.close();
       reader.close();

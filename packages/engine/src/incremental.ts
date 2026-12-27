@@ -71,12 +71,24 @@ function difference(old: string, text: string) {
 
 // A fragment parsed without the rest of the file must neither supply nor
 // consume definitions, nor leave an open construct at either boundary.
-export function isLocalBlock(node: Nodes): boolean {
+export function isLocalBlock(node: Nodes, source: string): boolean {
   switch (node.type) {
     case "text": case "inlineCode": case "break": case "thematicBreak": return true;
+    case "code": {
+      if (!node.position || node.lang?.toLowerCase() === "mermaid") return false;
+      const raw = source.slice(node.position.start.offset, node.position.end.offset);
+      if (/^(?: {4}| {0,3}\t)/.test(raw)) return true;
+      // A fence-like last line might still be payload, for example when
+      // indented too far. Verify the parser excluded it from the value.
+      const open = /^(`{3,}|~{3,})/.exec(raw)?.[1];
+      const close = /\n[> \t]*(`{3,}|~{3,})[ \t]*$/.exec(raw)?.[1];
+      if (!open || !close?.startsWith(open)) return false;
+      const lines = raw.split("\n").length;
+      return (lines === 2 && !node.value) || lines === node.value.split("\n").length + 2;
+    }
     case "heading": case "paragraph": case "emphasis": case "strong": case "delete": case "link":
     case "blockquote": case "list": case "listItem": case "table": case "tableRow": case "tableCell":
-      return node.children.every(isLocalBlock);
+      return node.children.every(child => isLocalBlock(child, source));
     default: return false;
   }
 }
@@ -88,6 +100,8 @@ function independentLabels(fragment: ScorroDocument) {
   if (!text.includes("[")) return true;
   let remaining = text.split("[").length - 1;
   function visit(node: Nodes) {
+    if (node.type === "code" || node.type === "inlineCode")
+      remaining -= text.slice(node.position!.start.offset, node.position!.end.offset).split("[").length - 1;
     if (node.type === "listItem" && node.checked != null) remaining--;
     if (node.type === "link" && text[node.position!.start.offset!] === "[") remaining--;
     if ("children" in node) node.children.forEach(visit);
@@ -136,7 +150,7 @@ function blockPlan(previous: ScorroDocument, input: ScorroInput, change: number)
     // A BOM or metadata delimiter can change meaning at a synthetic file start.
     if (/^[\uFEFF]|^(?:---|\+\+\+)[ \t]*(?:\r?\n|$)/.test(text.slice(offset)) ||
         /\r(?!\n)/.test(fragment) || /\r(?!\n)/.test(removed)) return;
-    for (let i = first; i < end; i++) if (!isLocalBlock(blockAt(previous, i))) return;
+    for (let i = first; i < end; i++) if (!isLocalBlock(blockAt(previous, i), old)) return;
     const breaks = (value: string) => value.split("\n").length - 1;
     return { first, remove: end - first, offset, line: start.line, lineDelta: breaks(fragment) - breaks(removed),
       source: Object.freeze({ ...input, text: fragment.split("").join("") }) };
@@ -174,11 +188,15 @@ export function simpleFragment(previous: ScorroDocument, { first, remove, source
 
 export function finishBlocks(previous: ScorroDocument, input: ScorroInput, plan: Plan, fragment: ScorroDocument) {
   const added = fragment.root.children;
-  if (added.length > 16 || added.some(n => n.position?.start.column !== 1 || !isLocalBlock(n)) ||
+  if (added.length > 16 || added.some(n => n.position?.start.column !== 1 || !isLocalBlock(n, fragment.input.text)) ||
       !independentLabels(fragment)) return;
   const { first, remove } = plan;
   const before = blockAt(previous, first - 1), after = blockAt(previous, first + remove);
-  // Lists of the same kind can merge even across blank lines.
+  // Lists and indented code can merge even across blank lines.
+  const indented = (node: Nodes | undefined, text: string) => node?.type === "code" &&
+    /[ \t]/.test(text[node.position!.start.offset!]);
+  if (((before?.type === "list" || before?.type === "code") && indented(added[0], fragment.input.text)) ||
+      indented(after, previous.input.text)) return;
   if ((before?.type === "list" && (added[0] ?? after)?.type === "list") ||
       (after?.type === "list" && added.at(-1)?.type === "list")) return;
   const edit = { ...plan, fragment };

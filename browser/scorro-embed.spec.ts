@@ -865,6 +865,32 @@ test("edited tasks retain exact selections and links use only their own page's n
     actions: 2, hrefs: 0, other: 0 });
 });
 
+test("editing quoted code preserves the page and maps repeated text past its container prefixes", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host }) => {
+    const input = (body: string, revision: string) => ({ id: "code", revision,
+      text: "# Notes\n\n" + body + "\n\nTail." });
+    await a.open(input("Before.", "0"));
+    const title = host.querySelector("h1")!;
+    const body = "> ~~~~js title=match\n> match\n>   match\n> ~~~~";
+    const next = await a.update(input(body, "1"));
+    const code = host.querySelector("pre code")!;
+    const leaf = code.firstChild!;
+    const start = leaf.textContent!.lastIndexOf("match");
+    document.getSelection()!.setBaseAndExtent(leaf, start, leaf, start + 5);
+    const anchor = a.selection();
+    const typed = await a.update(input(body.replace("  match", "  edited"), "2"));
+    const before = { stable: title.isConnected, old: next.input.text === input(body, "1").text,
+      exact: anchor?.ranges[0].start === next.input.text.lastIndexOf("match"), quote: anchor?.quote,
+      hits: a.find("match").matches.length, edited: a.find("edited").matches.length,
+      detached: !code.isConnected, revision: typed.input.revision };
+    await a.update(input("~~~~js\nmatch\n~~~", "3"));
+    return { ...before, reopened: !title.isConnected, swallowed: host.querySelector("pre code")!.textContent!.includes("Tail.") };
+  });
+  expect(result).toEqual({ stable: true, old: true, exact: true, quote: "match", hits: 1, edited: 1,
+    detached: true, revision: "2", reopened: true, swallowed: true });
+});
+
 test("bounded worker edits abort without displacing a newer revision", async ({ page }) => {
   const harness = await embed(page);
   const result = await harness.evaluate(async ({ a, host, states }) => {

@@ -78,6 +78,33 @@ function pipeCode(raw: string, value: string) {
   return points;
 }
 
+// A multiline code block or wrapped text leaf can lose a different
+// container prefix on each line. Compare the corresponding physical line
+// with its complete visible suffix. Never look for a hit in the info string.
+function lineShift(raw: string, value: string, code: boolean, from: number, to: number, reverse = false) {
+  const fenced = code && /^(?:`{3}|~{3})/.test(raw);
+  let source = fenced ? raw.indexOf("\n") + 1 : 0, visible = 0;
+  if (fenced && !source) return;
+  while (visible < value.length) {
+    const nl = value.indexOf("\n", visible);
+    const end = nl < 0 ? value.length : nl;
+    const stop = raw.indexOf("\n", source);
+    if (nl >= 0 && stop < 0) return;
+    if (from >= (reverse ? source : visible) && to <= (reverse ? (stop < 0 ? raw.length : stop) : end)) {
+      let line = raw.slice(source, stop < 0 ? raw.length : stop);
+      if (nl < 0 && fenced) line = line.replace(/\r$/, "");
+      const body = value.slice(visible, end);
+      const prefix = line.length - body.length;
+      if (prefix < 0 || !line.endsWith(body) || !/^[> \t]*$/.test(line.slice(0, prefix))) return;
+      if (reverse && (from < source + prefix || to > source + line.length)) return;
+      return source + prefix - visible;
+    }
+    if (nl < 0 || stop < 0) return;
+    source = stop + 1;
+    visible = nl + 1;
+  }
+}
+
 function sourcePart(doc: ScorroDocument, node: Nodes, value: string, from: number, to: number): SourceRange | undefined {
   const start = node.position?.start.offset, end = node.position?.end.offset;
   if (start === undefined || end === undefined) return;
@@ -86,7 +113,12 @@ function sourcePart(doc: ScorroDocument, node: Nodes, value: string, from: numbe
   if (node.type === "text") {
     const body = quoteLines(raw, value);
     const decoded = textRange(body ?? raw, value, from, to);
-    if (!decoded) return;
+    if (!decoded) {
+      if (!raw.includes("\n")) return;
+      const shift = lineShift(raw, value, false, from, to);
+      if (shift !== undefined) return { start: start + shift + from, end: start + shift + to };
+      return;
+    }
     if (body === undefined) return { start: start + decoded.start, end: start + decoded.end };
     let shift = 0;
     for (const m of raw.matchAll(/\n> /g)) {
@@ -103,6 +135,10 @@ function sourcePart(doc: ScorroDocument, node: Nodes, value: string, from: numbe
     const points = node.type === "inlineCode" && pipeCode(raw, value);
     if (points) return { start: start + points[from], end: start + points[to] };
     const at = raw.indexOf(value);
+    if (at === -1 && node.type === "code") {
+      const shift = lineShift(raw, value, true, from, to);
+      if (shift !== undefined) return { start: start + shift + from, end: start + shift + to };
+    }
     if (at !== -1 && at === raw.lastIndexOf(value)) return { start: start + at + from, end: start + at + to };
     // A fence's info string can itself contain the code. Never include it as a fallback.
     return;
@@ -147,7 +183,12 @@ export function matchSourceText(doc: ScorroDocument, { start, end }: SourceRange
     const points = node.type === "inlineCode" && pipeCode(raw, value);
     let index = start - from;
     if (points) index = points.indexOf(index);
-    else if (raw !== value && node.type === "text") {
+    else if ((node.type === "text" || node.type === "code") && raw.includes("\n") && !raw.includes(value) &&
+        (node.type === "code" || (quoteLines(raw, value) === undefined && decodeString(raw) !== value))) {
+      const shift = lineShift(raw, value, node.type === "code", index, end - from, true);
+      if (shift === undefined) return;
+      index -= shift;
+    } else if (raw !== value && node.type === "text") {
       const prefix = raw.slice(0, index);
       index = decodeString(quoteLines(raw, value) === undefined ? prefix : prefix.replaceAll("\n> ", "\n")).length;
     } else if (raw !== value) index -= raw.indexOf(value);

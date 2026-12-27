@@ -186,7 +186,10 @@ describe("structural updates", () => {
     ["# A\n\nPlain\n\n[ref]: url", "# A\n\n[ref]\n\n[ref]: url"],
     ["# A\n\nPlain\n\nTail", "# A\n\n~~~\n\nTail"],
     ["# A\n\nPlain\n\nTail", "# A\n\n<div>\n\nTail"],
-    ["# A\n\nPlain\n\nTail", "# A\n\n    indented\n\nTail"]])(
+    ["# A\n\nPlain\n\nTail", "# A\n\n~~~\n    ~~~\n\nTail"],
+    ["# A\n\nPlain\n\nTail", "# A\n\n```mermaid\ngraph TD\n```\n\nTail"],
+    ["- A\n\nPlain\n\nTail", "- A\n\n    indented\n\nTail"],
+    ["    A\n\nPlain\n\nTail", "    A\n\n    indented\n\nTail"]])(
     "reparses ambiguous Markdown for %j", (a, b) => {
       const first = parseDocument(input(a, "1"));
       const next = updateDocument(first, input(b));
@@ -216,6 +219,32 @@ describe("edits inside a previously verified list or table", () => {
 });
 
 describe("local Markdown and table source positions", () => {
+  it.each(["\n", "\r\n"])("keeps code, hard breaks and containers searchable with %j", eol => {
+    const source = (body: string) => ["# Notes", body, "Tail ab."].join("\n\n").replaceAll("\n", eol);
+    let previous = parseDocument(input(source("Before."), "0"));
+    const title = previous.root.children[0];
+    const edits = ["~~~rust title=demo\nab[1]\n  ab  \n~~~~", "````ts\nab\n```\n````",
+      "    ab\n      ab", "\tab\n\tab", "ab  \n   ab", "ab\\\nab", "- ab  \n  ab\n-\n- ab",
+      "> ~~~js\n> ab\n>   ab\n> ~~~", "- **ab**\n\n      ab\n      ab",
+      "- ab\n  - > ab\n    > ab", "1. ab\n\n   ```txt\n   ab\n   ab\n   ```", "After."];
+    for (const [i, body] of edits.entries()) {
+      findMatches(previous, "ab");
+      const next = updateDocument(previous, input(source(body), String(i + 1)));
+      const fresh = parseDocument(next.input);
+      expect(next.root.children[0], body).toBe(title);
+      expect(next.root, body).toEqual(fresh.root);
+      const results = findMatches(next, "ab");
+      expect(results).toEqual(findMatches(fresh, "ab"));
+      for (const hit of results.matches) {
+        const [range] = sourceRanges(next, hit) ?? [];
+        expect(range, body).toBeDefined();
+        expect(next.input.text.slice(range.start, range.end)).toBe("ab");
+        expect(matchSourceText(next, range), body).toEqual(hit);
+      }
+      previous = next;
+    }
+  });
+
   it.each(["> ab\n> continued ab", "> ~~ab~~\n>\n> **ab**", "***", "A &amp; ab and \\*ab\\*",
     "- [x] **ab**\n  - [ ] 東京 ab", "1. [ ] ab\n\n2. [X] ab", "ab\n===", "[**ab**](/ab \"ab\")",
     "> [ab](<file name>)", "<ab@example.org>", "| A |\n| - |\n| [ab](#title) |"])(

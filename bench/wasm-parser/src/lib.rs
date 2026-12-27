@@ -44,6 +44,9 @@ enum Kind {
     Reference,
     Collapsed,
     Shortcut,
+    Fenced,
+    Indented,
+    HardBreak,
 }
 
 // Most bytes are ASCII. Store only changes to the byte-to-UTF-16 delta.
@@ -141,12 +144,61 @@ fn parse_into(text: &str, out: &mut Vec<u32>) -> Option<()> {
     parse_records(text, out, false)
 }
 
+// Pulldown starts an indented block at the first payload byte. mdast
+// includes the four indentation columns after the container prefix.
+fn indent_start(text: &str, start: usize) -> Option<usize> {
+    let before = &text[..start];
+    if before.ends_with("    ") {
+        return Some(start - 4);
+    }
+    let line = before.rsplit('\n').next()?;
+    (line.len() <= 4 && line.ends_with('\t') && line[..line.len() - 1].trim_matches(' ').is_empty())
+        .then_some(start - line.len())
+}
+
+// A fence that continues outside the replacement would change later
+// blocks. Check the closing line and reject any payload overlapping it.
+fn fence_body_end(raw: &str) -> Option<usize> {
+    let marker = raw.chars().next()?;
+    let width = raw.len() - raw.trim_start_matches(marker).len();
+    let (body, last) = raw.rsplit_once('\n')?;
+    let close = last
+        .trim_start_matches([' ', '\t', '>'])
+        .trim_end_matches([' ', '\t']);
+    (width >= 3 && close.len() >= width && close.trim_matches(marker).is_empty())
+        .then_some(body.len())
+}
+
 fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
-    // Tight list items omit paragraph events. Trailing whitespace changes
-    // their paragraph bounds independently of the last inline's bounds.
+    if session && text.len() <= MAX_BYTES && text.contains('\r') {
+        // Pulldown normalizes CRLF inside code events. Parse a single
+        // newline convention and translate all ranges back to the input.
+        let mut breaks = Vec::new();
+        for (i, unit) in text.encode_utf16().enumerate() {
+            if unit == 13 {
+                breaks.push((i - breaks.len()) as u32);
+            }
+        }
+        let lf = text.replace("\r\n", "\n");
+        if lf.contains('\r') {
+            return None;
+        }
+        let first = out.len();
+        parse_records(&lf, out, true)?;
+        for record in out[first..].as_chunks_mut::<4>().0 {
+            for pos in &mut record[1..=2] {
+                *pos += breaks.partition_point(|n| n < pos) as u32;
+            }
+        }
+        return Some(());
+    }
     if text.len() > MAX_BYTES
-        || text.lines().any(|line| line.ends_with(' '))
-        || text.contains(['\0', '\t', '\r'])
+        || (!session && (text.lines().any(|line| line.ends_with(' ')) || text.contains('\t')))
+        || (session
+            && text.split_once('\n').is_some_and(|(first, _)| {
+                matches!(first.trim_end_matches([' ', '\t']), "---" | "+++")
+            }))
+        || text.contains(['\0', '\r'])
         || text.starts_with('\u{feff}')
     {
         return None;
@@ -178,6 +230,7 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
     let utf16 = offsets(text);
     let mut stack = Vec::new();
     let mut fence = false;
+    let mut code_end = None;
     let mut comment = false;
     let mut cell = false;
     let mut columns = 0;
@@ -214,10 +267,16 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
         let mut end = start + raw.trim_end_matches('\n').len();
         let mut container = false;
         let kind = match event {
-            Event::End(_) => {
+            Event::End(tag) => {
                 let i: usize = stack.pop()?;
                 out[i + 3] = out.len() as u32;
+                // The list event can extend into the indentation before
+                // the next block. Its final item owns the actual end.
+                if session && tag == TagEnd::Item {
+                    out[*stack.last()? + 2] = out[i + 2];
+                }
                 fence = false;
+                code_end = None;
                 comment = false;
                 if out[i] == Kind::Cell as u32 {
                     cell = false;
@@ -242,17 +301,54 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                     }
                     Tag::Paragraph => Kind::Paragraph,
                     Tag::Heading { .. } if session || raw.starts_with('#') => Kind::Heading,
-                    Tag::List(_) => Kind::List,
+                    Tag::List(_) => {
+                        if session {
+                            start += raw.len() - raw.trim_start_matches(' ').len();
+                            // A lone dash after another block can also be
+                            // a setext underline or literal continuation.
+                            if (start != 0 && raw.trim() == "-")
+                                || (!stack.is_empty() && raw.lines().next()?.trim() == "-")
+                            {
+                                return None;
+                            }
+                        }
+                        Kind::List
+                    }
                     // A final quote marker can belong to the container
                     // rather than the last item in the list.
                     Tag::Item
                         if !text[start..end].ends_with('>')
-                            || (session && text[start..end].rsplit('\n').next()?.contains('<')) =>
+                            || (session
+                                && !text[start..end]
+                                    .rsplit('\n')
+                                    .next()?
+                                    .trim_matches([' ', '>'])
+                                    .is_empty()) =>
                     {
+                        if session {
+                            start += raw.len() - raw.trim_start_matches(' ').len();
+                            // A whitespace-only separator is outside the item.
+                            while let Some((body, tail)) = text[start..end].rsplit_once('\n') {
+                                if !tail.trim_matches([' ', '\t']).is_empty() {
+                                    break;
+                                }
+                                end = start + body.len();
+                            }
+                        }
                         Kind::Item
                     }
+                    Tag::BlockQuote(None) if session && raw.contains("\t>") => return None,
                     Tag::BlockQuote(None) => Kind::Blockquote,
                     Tag::Strikethrough => Kind::Deleted,
+                    Tag::CodeBlock(CodeBlockKind::Fenced(_)) if session => {
+                        code_end = Some(start + fence_body_end(&text[start..end])?);
+                        Kind::Fenced
+                    }
+                    Tag::CodeBlock(CodeBlockKind::Indented) if session => {
+                        code_end = Some(end);
+                        start = indent_start(text, start)?;
+                        Kind::Indented
+                    }
                     Tag::CodeBlock(CodeBlockKind::Fenced(_)) if raw.starts_with("```") => {
                         fence = true;
                         Kind::Code
@@ -350,12 +446,29 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                 Kind::Display
             }
             Event::Rule => Kind::Rule,
+            Event::HardBreak if session && raw.ends_with('\n') => {
+                end = start + raw.len();
+                Kind::HardBreak
+            }
             Event::SoftBreak if raw == "\n" => {
                 end = start + 1;
                 Kind::SoftBreak
             }
             Event::Html(_) if comment => continue,
             Event::Text(_) if fence => continue,
+            Event::Text(value) if code_end.is_some() => {
+                // Keep literal spans, including interior newlines, so that
+                // quote markers and list indentation stay out of search.
+                let limit = code_end?;
+                if value.as_ref() != raw || start + raw.len() > limit + 1 {
+                    return None;
+                }
+                end = (start + raw.len()).min(limit);
+                if start == end {
+                    continue;
+                }
+                Kind::Text
+            }
             // pulldown omits the escaping slash from a literal event.
             // Include it in the range so the reader can map selections.
             Event::Text(value)

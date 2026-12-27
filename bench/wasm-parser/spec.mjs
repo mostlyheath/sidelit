@@ -49,6 +49,8 @@ function editedRegion(text, name) {
   const view = new Uint32Array(w.memory.buffer, w.nodes(), size);
   let pos = 0;
   for (const [i, block] of root.children.entries()) {
+    assert.equal(view[pos + 1], block.position.start.offset, "Block start mismatch in " + name);
+    assert.equal(view[pos + 2], block.position.end.offset, "Block end mismatch in " + name);
     const end = pos + 4 + view[pos + 3];
     const visible = String.fromCharCode(...view.subarray(pos + 4, end));
     assert.equal(visible, plainText(block), "Visible text mismatch in " + name);
@@ -119,14 +121,38 @@ for (const suite of ["spec", "gfm_table", "table", "gfm_strikethrough", "gfm_tas
     ...(mismatches.length && { mismatches }) }));
 }
 
-if (session && process.argv.includes("--generated")) {
+function* structures() {
+  const containers = [["", ""], ["> ", "> "], ["> > ", "> > "], ["- ", "  "], ["- > ", "  > "],
+    ["1. ", "   "], ["> - ", ">   "], ["  - ", "    "], ["- one\n  - ", "    "]];
+  for (const eol of ["\n", "\r\n"]) for (const [prefix, indent] of containers) {
+    const wrap = s => (prefix + s.split("\n").join("\n" + indent)).replaceAll("\n", eol);
+    for (const marker of ["~~~", "```", "````"]) {
+      for (const info of ["", "js", "  js title=ab  ", "rust abc", " js\tmeta"]) {
+        for (const body of ["ab", "    ab  ", "ab\n  cd", "\n", " \n ab \n", "a\tb", "\tab", "  \n\n ab", "😀東京 ab"]) {
+          for (const pad of ["", "  "]) yield wrap(pad + marker + info + "\n" + body + "\n" + pad + marker + "  ");
+        }
+      }
+    }
+    for (const first of ["ab", "**ab**", "*ab*", "[ab](t)", "ab  ", "", "-", "## h", "> text", "    ab", "\tab"])
+      for (const gap of ["\n", " \n", "  \n", "\\\n", "\n\n", "\n   \n", "\n\t"])
+        for (const next of ["ab", "  ab", "> ab", "- ab", "    ab", "\tab", "-", "* ab", "---"])
+          yield wrap(first + gap + next);
+  }
+}
+
+function compare(suite, cases) {
   let total = 0, accepted = 0;
-  for (const text of generated()) {
+  for (const text of cases) {
     total++;
     const root = editedRegion(text, JSON.stringify(text));
     if (!root) continue;
     assert.deepEqual(root, parseTree(text), "Tree mismatch in " + JSON.stringify(text));
     accepted++;
   }
-  console.log(JSON.stringify({ version: crate.version, suite: "generated", total, accepted }));
+  console.log(JSON.stringify({ version: crate.version, suite, total, accepted }));
+}
+
+if (session && process.argv.includes("--generated")) {
+  compare("generated", generated());
+  compare("structures", structures());
 }

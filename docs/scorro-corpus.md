@@ -187,6 +187,8 @@ The [48-row table editing comparison](../bench/wasm-parser/session/tables.md) me
 
 The [session compatibility checks](../bench/wasm-parser/session/README.md#task-lists-links-and-emphasis) compare task lists, links, references and emphasis with a fresh Scorro parse. They also verify search results, checkbox selections and navigation after edits.
 
+The [code and whitespace checks](../bench/wasm-parser/session/README.md#code-whitespace-and-nested-blocks) cover indentation, fences, line breaks and nested containers. They compare the start and end of every accepted block with the reader's Markdown tree.
+
 Run the two manual cases with the same fixture and search target as the [structural update comparison](#structural-updates).
 
 ```sh

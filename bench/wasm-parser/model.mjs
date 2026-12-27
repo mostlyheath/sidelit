@@ -3,7 +3,7 @@ const names = ["", "paragraph", "heading", "text", "inlineCode", "code", "link",
   "strong", "emphasis", "list", "listItem", "table", "tableRow", "tableCell",
   "blockquote", "thematicBreak", "softBreak", "delete", "image", "display", "html", "tableCode", "raggedRow",
   "escaped", "entity", "checkedItem", "uncheckedItem", "autolink", "email",
-  "definition", "reference", "collapsed", "shortcut"];
+  "definition", "reference", "collapsed", "shortcut", "fenced", "indented", "break"];
 const entities = { "&amp;": "&", "&gt;": ">", "&lt;": "<", "&quot;": '"', "&apos;": "'" };
 const unsupported = Symbol("unsupported");
 
@@ -93,9 +93,29 @@ export function decode(text, words, parseRow) {
         node.meta = null;
         const body = raw.slice(opening[0].length, last);
         node.value = indent ? body.replace(new RegExp("^ {1," + indent + "}", "gm"), "") : body;
-      } else if (type !== "thematicBreak") {
+      } else if (type === "fenced" || type === "indented") {
+        node.type = "code";
+        node.lang = node.meta = null;
+        if (type === "fenced") {
+          const header = raw.slice(0, raw.indexOf("\n")).replace(/\r$/, "");
+          const info = /^(?:~{3,}|`{3,})[ \t]*([^ \t]+)?(?:[ \t]+([^ \t].*))?$/.exec(header);
+          if (!info || /[\\&]/.test(header)) throw unsupported;
+          node.lang = info[1] ?? null;
+          node.meta = info[2] ?? null;
+        }
+        const body = children(end);
+        if (body.length > 1 || (body.length && body[0].type !== "text")) throw unsupported;
+        node.value = body[0]?.value ?? "";
+      } else if (type !== "thematicBreak" && type !== "break") {
         node.children = children(end);
         const items = node.children;
+        // At a transition between containers, mdast may attach the
+        // next line's quote prefix to the preceding container.
+        for (let j = 1; j < items.length; j++) {
+          const prev = items[j - 1];
+          if ((prev.type === "list" || prev.type === "blockquote") &&
+              text.slice(prev.position.end.offset, items[j].position.start.offset).includes(">")) throw unsupported;
+        }
         switch (type) {
           case "paragraph":
             if (items.some(item => item.type === "display")) {
@@ -108,8 +128,8 @@ export function decode(text, words, parseRow) {
             }
             break;
           case "heading": {
-            const underline = /\n {0,3}(=+|-+)$/.exec(raw);
-            const prefix = /^(#{1,6})(?: |$)/.exec(raw);
+            const underline = /\n[ >\t]*(=+|-+)[ \t]*$/.exec(raw);
+            const prefix = /^(#{1,6})(?:[ \t]|$)/.exec(raw);
             if (underline) node.depth = underline[1][0] === "=" ? 1 : 2;
             else if (prefix) node.depth = prefix[1].length;
             else throw unsupported;
@@ -144,7 +164,7 @@ export function decode(text, words, parseRow) {
           }
           case "list": {
             if (!items.length) throw unsupported;
-            const ordered = /^(\d{1,9})[.)] /.exec(raw);
+            const ordered = /^(\d{1,9})[.)](?:\s|$)/.exec(raw);
             node.position.end = { ...items.at(-1).position.end };
             node.start = ordered ? Number(ordered[1]) : null;
             node.ordered = !!ordered;
@@ -154,17 +174,19 @@ export function decode(text, words, parseRow) {
           case "checkedItem":
           case "uncheckedItem":
           case "listItem": {
-            if (!/^(?:[-+*]|\d{1,9}[.)]) /.test(raw) || !items.length) throw unsupported;
+            if (!/^(?:[-+*]|\d{1,9}[.)])(?:[ \t\n]|$)/.test(raw)) throw unsupported;
             // Tight lists omit paragraph events. Restore the source range
             // from the first and last inline, leaving nested blocks intact.
-            const inline = child => ["text","strong","emphasis","inlineCode","link","linkReference","delete","image"].includes(child.type);
+            const inline = child => ["text","strong","emphasis","inlineCode","link","linkReference","delete","image","break"].includes(child.type);
             for (let j = 0; j < items.length; j++) {
               if (!inline(items[j])) continue;
               let n = j + 1;
               while (n < items.length && inline(items[n])) n++;
               const run = items.slice(j, n);
+              let stop = run.at(-1).position.end.offset;
+              while (stop < to && (text[stop] === " " || text[stop] === "\t")) stop++;
               items.splice(j, n - j, { type: "paragraph", children: run, position: {
-                start: { ...run[0].position.start }, end: { ...run.at(-1).position.end },
+                start: { ...run[0].position.start }, end: point(stop),
               } });
             }
             node.type = "listItem";
