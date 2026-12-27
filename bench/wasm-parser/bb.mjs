@@ -5,13 +5,25 @@ import { readFile } from "node:fs/promises";
 import { openPlugin } from "../../extensions/scorro/bb-test.mjs";
 
 const repeat = process.argv.includes("--repeat");
-const [rounds, baseline] = process.argv.slice(2).filter(arg => arg !== "--repeat");
+const cases = process.argv.find(arg => arg.startsWith("--cases="))?.slice(8).split(",");
+const [rounds, baseline] = process.argv.slice(2).filter(arg => arg !== "--repeat" && !arg.startsWith("--cases="));
 const runs = Number(rounds ?? 5);
 const builds = [["current", await readFile("extensions/bb-plugin-scorro/dist/app.js", "utf8")]];
 if (baseline) builds.push(["before", await readFile(baseline, "utf8")]);
 const manual = Array.from({ length: 600 }, (_, i) =>
   "## Task " + i + "\n\n- Run **step " + i + "** with `--check`.\n- Review the output before continuing.\n\n" +
   "| Name | Value |\n| --- | --- |\n| State | Running |\n| Index | " + i + " |\n\n").join("");
+const varied = Array.from({ length: 1600 }, (_, i) =>
+  i % 40 === 0 ? "## Field notes " + i : "Station " + i + " recorded " +
+    (i % 3 ? "a clear" : "**a clear**") + " morning and " + (i % 7 + 1) + " passing clouds.").join("\n\n") + "\n\n";
+const workloads = {
+  manual, prose: "This paragraph contains some ordinary words.\n\n".repeat(2000),
+  code: "```ts\nconst count: number = 42;\n```\n\n" + manual,
+  figures: "Area $A = \\pi r^2$.\n\n~~~mermaid\nflowchart LR\nA[Alpha] --> B[Beta]\n~~~\n\n" + manual,
+  varied,
+};
+const selected = cases ?? ["manual", "prose", "code", "figures"];
+for (const name of selected) assert.ok(Object.hasOwn(workloads, name), "Unknown workload " + name);
 const browser = await chromium.launch();
 async function* measure(code, text, name) {
   const page = await browser.newPage();
@@ -77,7 +89,9 @@ async function* measure(code, text, name) {
     const native = await reader.evaluate(() => {
       const start = performance.now();
       if (!window.find("Final target")) throw Error("Native Find missed the end");
-      return performance.now() - start;
+      const elapsed = performance.now() - start;
+      if (getSelection()?.toString() !== "Final target") throw Error("Native Find selected the wrong text");
+      return elapsed;
     });
     await frame.getByRole("button", { name: "Find in document" }).click();
     const find = await reader.evaluate(() => {
@@ -117,12 +131,8 @@ async function* measure(code, text, name) {
 
 try {
   for (let round = 0; round < runs; round++) {
-    for (const [name, body] of [
-      ["manual", manual],
-      ["prose", "This paragraph contains some ordinary words.\n\n".repeat(2000)],
-      ["code", "```ts\nconst count: number = 42;\n```\n\n" + manual],
-      ["figures", "Area $A = \\pi r^2$.\n\n~~~mermaid\nflowchart LR\nA[Alpha] --> B[Beta]\n~~~\n\n" + manual],
-    ]) {
+    for (const name of selected) {
+      const body = workloads[name];
       const text = "# Report\n\nInitial needle.\n\n" + body + "## Final target needle";
       for (const [build, code] of round % 2 ? builds.slice().reverse() : builds) {
         for await (const result of measure(code, text, name)) {

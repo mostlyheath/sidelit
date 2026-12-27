@@ -121,6 +121,24 @@ describe("Complete prose snapshots", () => {
     }
   });
 
+  it("keeps matches across compact search boundaries and later edits", () => {
+    const lines: string[] = Array.from({ length: 514 }, (_, i) =>
+      [0, 127, 128, 255, 256, 513].includes(i) ? "The **Kelvin** scale 😀." : "A quiet passage.");
+    let doc = proseDocument(input(lines.join("\r\n\r\n")))!;
+    for (const change of ["initial", "replace", "insert", "remove"]) {
+      if (change === "replace") lines[128] = "No longer present.";
+      if (change === "insert") lines.splice(255, 0, "The Kelvin scale 😀.");
+      if (change === "remove") lines.splice(127, 1);
+      const source = { ...input(lines.join("\r\n\r\n")), revision: change };
+      if (change !== "initial") doc = updateDocument(doc, source);
+      const expected = whole(source);
+      for (const query of ["kelvin scale", "quiet", "😀", "absent", "KELVIN"]) {
+        for (const limit of [3, 1000])
+          expect(findMatches(doc, query, limit)).toEqual(findMatches(expected, query, limit));
+      }
+    }
+  });
+
   it("declines ambiguous syntax anywhere, including after a verified opening", () => {
     const prefix = "# Opening\n\n" + "Some ordinary text.\n\n".repeat(2000);
     expect(proseDocument(input(prefix))?.root.children).toHaveLength(2001);

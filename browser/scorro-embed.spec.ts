@@ -222,7 +222,7 @@ test("a host retaining an old paragraph does not pin the closed revision", async
   }
 });
 
-for (const kind of ["paragraphs", "headings"]) test("eager desktop batches back off and recover for " + kind, async ({ page }) => {
+for (const kind of ["paragraphs", "headings", "compact prose"]) test("eager desktop batches back off and recover for " + kind, async ({ page }) => {
   const harness = await embed(page);
   const result = await harness.evaluate(async ({ a, host, controlIdle }, kind) => {
     controlIdle();
@@ -247,7 +247,10 @@ for (const kind of ["paragraphs", "headings"]) test("eager desktop batches back 
       // Headings remain direct children while paragraphs enter layout groups.
       const prefix = kind === "headings" ? "## " : "";
       const text = Array.from({ length: 3000 }, (_, i) => prefix + "Passage number " + i + ".").join("\n\n");
-      const doc = await a.open({ id: "frames", revision: "1", text });
+      const input = { id: "frames", revision: "1", text };
+      const load = (path: string) => import(path);
+      const { proseDocument } = await load("/packages/engine/src/loader.ts") as typeof import("../packages/engine/src/loader");
+      const doc = await a.open(kind === "compact prose" ? proseDocument(input)! : input);
       await Promise.resolve();
       const groups = [...article.querySelectorAll(".sc-batch")];
       return { batches, total: doc.root.children.length,
@@ -263,7 +266,42 @@ for (const kind of ["paragraphs", "headings"]) test("eager desktop batches back 
   expect(result.eager).toBe(true);
   expect(result.found).toBe(true);
   expect(result.batches.reduce((n, count) => n + count, 0)).toBe(result.total);
-  expect(result.batches.slice(0, 8)).toEqual([160, 320, 352, 288, 224, 160, 160, 192]);
+  expect(result.batches.slice(0, 8)).toEqual(kind === "compact prose"
+    ? [24, 640, 704, 352, 176, 160, 160, 224]
+    : [160, 320, 352, 288, 224, 160, 160, 192]);
+});
+
+test("nested Find preparation yields at short deadlines and retires on a structural edit", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, controlIdle }) => {
+    const { callbacks, tick } = controlIdle();
+    // Hold resize notifications so only the controlled idle callbacks run.
+    const observe = ResizeObserver.prototype.observe;
+    ResizeObserver.prototype.observe = () => {};
+    try {
+      const text = Array.from({ length: 180 }, (_, i) =>
+        "## Check " + i + "\n\n- Read **scale** " + i + "\n\n| Item |\n| --- |\n| Gauge " + i + " |").join("\n\n");
+      const input = { id: "checks", revision: "1", text };
+      await a.open(input);
+      const first = host.querySelector("h2")!;
+      const pending = callbacks.size;
+      tick(() => 1);
+      const yielded = callbacks.size;
+      // Search can run to completion even if preparation hasn't started.
+      const before = a.find("Gauge 179").matches[0];
+      await a.update({ ...input, revision: "2", text: text.replace("Gauge 179", "Updated gauge") });
+      tick(() => 1);
+      const after = a.find("Updated gauge").matches[0];
+      return { pending, yielded, remaining: callbacks.size, retained: first.isConnected,
+        stale: a.reveal(before), sameBlock: before.block === after.block,
+        visible: a.reveal(after), obsolete: a.find("Gauge 179").matches.length };
+    } finally {
+      ResizeObserver.prototype.observe = observe;
+      a.close();
+    }
+  });
+  expect(result).toEqual({ pending: 1, yielded: 1, remaining: 0, retained: true,
+    stale: false, sameBlock: true, visible: true, obsolete: 0 });
 });
 
 test("native Find keeps a distant line fixed when kerning changes the paragraph height", async ({ page }) => {

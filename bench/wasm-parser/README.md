@@ -6,9 +6,41 @@ To compare the built bb opener, save the previous `extensions/bb-plugin-scorro/d
 
 Add `--repeat` to measure a second open with the same plugin loaded. The host switches targets, remounting a fresh sandbox and restoring the initial text. This keeps the parent’s asset cache warm. Compare first opens and repeat opens separately.
 
+Use `--cases=prose,varied,manual,code` to choose inputs in order. The default is `manual,prose,code,figures`. The optional field notes case (`varied`) contains 1,600 blocks with changing paragraph text, section headings and emphasis. Each input places one search hit near the start and one at the end. Browser Find must select the exact phrase in the final heading. Scorro Find must show two matches, then one after refreshing the first paragraph.
+
 The `gap` field records the interval between the first paragraph entering the DOM and the ready signal on that same open. Compute the median from individual gaps. Subtracting the two column medians can give a different result.
 
 The TypeScript case waits for the first keyword highlight before running Find. The figures case records when the first typeset equation and diagram SVG enter the DOM. These events can occur before or after the reader signals ready. They measure DOM insertion, excluding any remaining font loading or paint.
+
+### Prose latency and Find in bb
+
+On the 2,000-paragraph input, a frame trace showed six appends after the first screen. Allowing more compact paragraphs per frame brought that down to three. The renderer still backs off after slow frames. Limiting each verified source range to 128 blocks lets Scorro Find skip middle sections when the search term occurs only at the ends.
+
+The first version also prepared list and table text while drawing. In the [first comparison](results/bb-prose-find.jsonl) against `2379c86`, Scorro Find was faster in 81 of 96 pairs, but the TypeScript manual took longer to reach ready on fresh opens (745.45 → 808.15 ms) and repeats (582.55 → 657.95 ms). In a [separate prose comparison](results/bb-prose-control.jsonl) against `6a0447b`, before the earlier slowdown, that version shortened the gap in all 16 pairs and reached ready faster in 12. This measures the improvement from fewer appends without isolating the cause of the original slowdown.
+
+The [final comparison](results/bb-find-idle.jsonl) moves list and table preparation into time left over after browser Find preparation in layout and idle callbacks. It compares `2379c86` with the revised reader in headless Chromium using ten alternating pairs with `--repeat --cases=manual,code,prose,varied`. Each cell shows baseline → revised median milliseconds. First measures time to the first paragraph.
+
+| Open | Input | First | Gap | Ready | Browser Find | Scorro Find | Refresh |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fresh | Prose | 196.6 → 192.9 | 91.55 → 70.9 | 292.65 → 269.2 | 11.9 → 9.1 | 5.85 → 6.15 | 10.75 → 10.35 |
+| Fresh | Field notes | 193.7 → 187.95 | 82.7 → 73.4 | 271.35 → 257.5 | 10.5 → 9.05 | 8.4 → 5.25 | 9.2 → 9.9 |
+| Fresh | Manual | 254.95 → 277.75 | 352.75 → 378.2 | 620.75 → 650.95 | 25.75 → 25.7 | 8.55 → 5.75 | 17.35 → 18.5 |
+| Fresh | TypeScript manual | 249.65 → 248.5 | 474.9 → 454.7 | 728.35 → 714 | 29.95 → 27.1 | 9.15 → 5.25 | 13.75 → 14.55 |
+| Repeat | Prose | 92.75 → 85.35 | 95 → 65.45 | 185.15 → 144.5 | 9.3 → 9.9 | 3.15 → 2.15 | 5.85 → 5.65 |
+| Repeat | Field notes | 84.45 → 91.1 | 74.25 → 58.7 | 168.6 → 146.2 | 8.45 → 9.7 | 3.5 → 2.45 | 6.6 → 5.55 |
+| Repeat | Manual | 159 → 171.15 | 443.05 → 395.85 | 618.55 → 570.7 | 23.4 → 22.1 | 5.3 → 2.9 | 9.55 → 10.45 |
+| Repeat | TypeScript manual | 166.8 → 150.3 | 438 → 436.5 | 611.1 → 584.1 | 22.45 → 24.85 | 4.9 → 3.3 | 12.65 → 8.85 |
+
+Scorro Find was faster in 70 of 80 pairs. Browser Find was faster in 43. All 160 opens selected the final target and retained the heading and correct match count after refresh. The prose gap shrank in 17 of 20 pairs. The fresh manual took longer to open, and the 90th percentile of ready time across fresh and repeat opens rose for both manuals (651.8 → 838.1 ms for plain Markdown and 900.9 → 964.8 ms with TypeScript).
+
+The table below uses nearest-rank p90 in milliseconds over ten fresh and ten repeat opens per build and input. This small sample shows fewer slow Scorro searches on both manuals and the field notes. Browser Find still had slower outliers on both prose inputs.
+
+| Input | Browser Find p90 | Scorro Find p90 |
+| --- | ---: | ---: |
+| Prose | 14.7 → 15.9 | 7.3 → 7.3 |
+| Field notes | 13.2 → 16.6 | 9.9 → 6.1 |
+| Manual | 42.8 → 31.7 | 13.5 → 6.6 |
+| TypeScript manual | 36.1 → 32.9 | 10.6 → 8.3 |
 
 ### From first paragraph to ready in bb
 

@@ -428,11 +428,13 @@ export function collectBlocks(input: ScorroInput) {
       children.length = prose.length = 0;
     },
     append(batch: ParsedBlock[]) {
-      // A word in one batch needn't trigger flattening later chapters.
+      // The synchronous parser can deliver thousands of lines in one batch.
+      // A hit at either end shouldn't force Find to flatten the entire run.
       const first = children.length;
       for (const block of batch) {
         if (block.type === "prose") {
-          if (children.length > first && prose.at(-1) === children.length) prose[prose.length - 1]++;
+          if (children.length > first && prose.at(-1) === children.length &&
+              children.length - prose[prose.length - 2] < 128) prose[prose.length - 1]++;
           else prose.push(children.length, children.length + 1);
           if (!block.depth) {
             children.push(compactParagraph(input.text, block));

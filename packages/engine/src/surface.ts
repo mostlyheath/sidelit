@@ -1,7 +1,7 @@
 import type { Nodes } from "mdast";
 import { isRowFragment, sameTableHeader } from "./row-fragment";
 import { patchRows, reindexBlocks } from "./render-anchor";
-import { type BlockEdit, assemble, blockOffset, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
+import { type BlockEdit, assemble, blockOffset, blockText, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
 import { prosePreview } from "./prose";
 import { loadDocument, prepareParser } from "./loader";
 import { createPatchRenderer, createRenderer, installMathSelection, type ScorroRenderer } from "./render";
@@ -151,14 +151,20 @@ const eagerBlockLimit = 8192;
 // without retaining the returned text. Idle time catches up on missed groups.
 // Deferred pages instead measure a child to lay out just its skipped subtree.
 function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal, eagerGroups: boolean) {
-  layoutRevision.set(page, next => { doc = next; });
+  // Prepare nested search text only in the spare time left after browser
+  // Find. Stop on structural edits so we never walk a translated revision.
+  let search = 0;
+  let searchEnd = eagerGroups && doc.input.text.length <= 256 * 1024 &&
+    doc.root.children.some(node => node.type === "list" || node.type === "table") ? doc.root.children.length : 0;
+  layoutRevision.set(page, next => { doc = next; searchEnd = 0; });
   // Record groups as they are built. A live class collection rescans the
   // article after each append.
   const groups: HTMLElement[] = [];
   let next = 0, idle = 0, timer = 0;
   let reflow = false;
+  const pending = () => next < groups.length || search < searchEnd;
   function schedule() {
-    if (!idle && !timer && !signal.aborted && !document.hidden && next < groups.length)
+    if (!idle && !timer && !signal.aborted && !document.hidden && pending())
       idle = requestIdleCallback(measure);
   }
   function read(limit: number, until: number, deadline?: IdleDeadline) {
@@ -177,6 +183,11 @@ function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal,
       if (prime) void group.innerText;
       else first.getBoundingClientRect();
     }
+    while (search < searchEnd && (!deadline || deadline.timeRemaining() >= 3) && performance.now() < until) {
+      const node = doc.root.children[search];
+      if (node.type === "list" || node.type === "table") blockText(doc, search);
+      search++;
+    }
   }
   function measure(deadline: IdleDeadline) {
     idle = 0;
@@ -188,7 +199,7 @@ function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal,
   // Busy frames can leave no idle time. ResizeObserver sees newly laid
   // out groups before the next append can invalidate their line boxes.
   const observer = eagerGroups ? new ResizeObserver(() => {
-    if (!signal.aborted && !reflow && next < groups.length && !document.hidden &&
+    if (!signal.aborted && !reflow && pending() && !document.hidden &&
         page.parentElement && page.parentElement.clientWidth >= 560)
       read(Math.min(next + 8, groups.length), performance.now() + 2);
   }) : undefined;
@@ -202,6 +213,7 @@ function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal,
   if (eagerGroups) remeasure.set(page, () => {
     cancel();
     reflow = true;
+    searchEnd = 0;
     next = 0;
     // Let the reader finish adjusting the type before measuring new lines.
     timer = window.setTimeout(() => { timer = 0; schedule(); }, 750);
@@ -641,9 +653,11 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
     let appendRows: (() => boolean) | undefined;
     const deferRows = (append: () => boolean) => { appendRows = append; };
     const deadline = performance.now() + 32;
-    // The construction timer excludes browser layout. Grow the next slice
-    // only while the previous append and its layout fit in two 60 Hz frames.
-    let budget = 320, previous = 0;
+    const compact = prepared && eagerGroups && doc.input.text.length <= 128 * 1024 && doc.headings.length <= 128 &&
+      doc.root.children.every(node => node.type === "heading" || isCompact(node));
+    // Compact paragraphs have already passed the bounded prose parser.
+    // Spend fewer frames on short lines, keeping the time and text limits.
+    let budget = compact ? 640 : 320, previous = 0;
     function paint() {
       if (signal.aborted) return;
       try {
@@ -667,10 +681,13 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
         const now = performance.now();
         const until = now + 7;
         if (eagerGroups && !first) {
+          // Construction time excludes layout. Use the elapsed frame time
+          // to back off quickly if larger batches cost more than two frames.
           if (previous) {
             const elapsed = now - previous;
-            if (elapsed > 50) budget = Math.max(160, budget - 64);
-            else if (elapsed < 34) budget = Math.min(352, budget + 32);
+            if (compact && elapsed > 34) budget = Math.max(160, budget >> 1);
+            else if (elapsed > 50) budget = Math.max(160, budget - 64);
+            else if (elapsed < 34) budget = Math.min(compact ? 704 : 352, budget + (compact ? 64 : 32));
           }
           previous = now;
         }
