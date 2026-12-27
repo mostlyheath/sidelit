@@ -53,7 +53,7 @@ await reader.update({
 });
 ```
 
-A verified change emits a single `ready` event. A text edit in an isolated paragraph can preserve even the text node. Scorro can also insert, remove or replace isolated paragraphs, headings, lists and tables. It keeps unaffected blocks mounted and adjusts the outline, fragment links, search index and source positions. Keep the reader's DOM under its control.
+A verified change emits a single `ready` event. A text edit in an isolated paragraph can preserve even the text node. Scorro can also insert, remove or replace isolated paragraphs, headings, blockquotes, thematic breaks, lists and tables. It keeps unaffected blocks mounted and adjusts the outline, fragment links, search index and source positions. Keep the reader's DOM under its control.
 
 After an incremental update, the first read of `doc.root.children` builds the frozen block array for that revision. Individual blocks with shifted source positions are translated as you read them. For a live preview, use `doc.headings`, `reader.find()` and the `total` from the ready event when those give you what you need. They can skip building the array entirely.
 

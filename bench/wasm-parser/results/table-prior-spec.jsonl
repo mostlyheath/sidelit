@@ -1,0 +1,5 @@
+{"version":"0.13.0","suite":"spec","total":652,"accepted":102,"mismatches":["spec_test_109","spec_test_256","spec_test_262","spec_test_277","spec_test_294","spec_test_296","spec_test_307","spec_test_316","spec_test_319","spec_test_323","spec_test_325","spec_test_326"]}
+{"version":"0.13.0","suite":"gfm_table","total":9,"accepted":3}
+{"version":"0.13.0","suite":"table","total":28,"accepted":9}
+{"version":"0.13.0","suite":"gfm_strikethrough","total":3,"accepted":0}
+{"version":"0.13.0","suite":"gfm_tasklist","total":2,"accepted":0}

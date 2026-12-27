@@ -56,16 +56,52 @@ function textRange(raw: string, value: string, start: number, end: number): Sour
   if (decodeString(raw) === value) return { start: from, end: to };
 }
 
+// A soft wrap in a block quote can merge two lines into one text leaf.
+// Only strip continuation markers when the entire leaf round-trips.
+function quoteLines(raw: string, value: string) {
+  if (!raw.includes("\n> ") || decodeString(raw) === value) return;
+  const body = raw.replaceAll("\n> ", "\n");
+  if (decodeString(body) === value) return body;
+}
+
+// GFM consumes the slash in an escaped table pipe even inside inline code.
+// Verify the entire decoded value before using this boundary map.
+function pipeCode(raw: string, value: string) {
+  if (!raw.startsWith("`") || !raw.endsWith("`") || !raw.includes("\\|")) return;
+  const body = raw.slice(1, -1);
+  if (body.includes("`") || body.replaceAll("\\|", "|") !== value) return;
+  const points = [1];
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === "\\" && body[i + 1] === "|") i++;
+    points.push(i + 2);
+  }
+  return points;
+}
+
 function sourcePart(doc: ScorroDocument, node: Nodes, value: string, from: number, to: number): SourceRange | undefined {
   const start = node.position?.start.offset, end = node.position?.end.offset;
   if (start === undefined || end === undefined) return;
   const raw = doc.input.text.slice(start, end);
   if (raw === value) return { start: start + from, end: start + to };
   if (node.type === "text") {
-    const decoded = textRange(raw, value, from, to);
-    return decoded && { start: start + decoded.start, end: start + decoded.end };
+    const body = quoteLines(raw, value);
+    const decoded = textRange(body ?? raw, value, from, to);
+    if (!decoded) return;
+    if (body === undefined) return { start: start + decoded.start, end: start + decoded.end };
+    let shift = 0;
+    for (const m of raw.matchAll(/\n> /g)) {
+      const at = m.index - shift + 1;
+      if (at > decoded.start) {
+        if (at < decoded.end) return;
+        break;
+      }
+      shift += 2;
+    }
+    return { start: start + shift + decoded.start, end: start + shift + decoded.end };
   }
   if (node.type === "code" || node.type === "inlineCode") {
+    const points = node.type === "inlineCode" && pipeCode(raw, value);
+    if (points) return { start: start + points[from], end: start + points[to] };
     const at = raw.indexOf(value);
     if (at !== -1 && at === raw.lastIndexOf(value)) return { start: start + at + from, end: start + at + to };
     // A fence's info string can itself contain the code. Never include it as a fallback.
@@ -108,8 +144,13 @@ export function matchSourceText(doc: ScorroDocument, { start, end }: SourceRange
     const from = node.position?.start.offset, to = node.position?.end.offset;
     if (!value || from === undefined || to === undefined || start < from || end > to) return;
     const raw = doc.input.text.slice(from, to);
-    const index = raw === value ? start - from : node.type === "text"
-      ? decodeString(raw.slice(0, start - from)).length : start - from - raw.indexOf(value);
+    const points = node.type === "inlineCode" && pipeCode(raw, value);
+    let index = start - from;
+    if (points) index = points.indexOf(index);
+    else if (raw !== value && node.type === "text") {
+      const prefix = raw.slice(0, index);
+      index = decodeString(quoteLines(raw, value) === undefined ? prefix : prefix.replaceAll("\n> ", "\n")).length;
+    } else if (raw !== value) index -= raw.indexOf(value);
     if (index < 0 || !value.startsWith(text, index)) return;
     const span = sourcePart(doc, node, value, index, index + text.length);
     if (span?.start === start && span.end === end) {

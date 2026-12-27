@@ -34,8 +34,9 @@ export function planEdit(previous, input) {
 
 export function simpleFragment(previous, plan) {
   if (!plan.root) return incremental.simpleFragment(previous, plan);
-  // Only the engine's independent row verifier can authorize DOM reuse.
-  const rows = plan.remove === 1 && rowFragment(previous, plan.first, plan.source);
+  // The reader validates table boundaries before reusing any mounted row.
+  const rows = plan.remove === 1 && plan.root.children[0]?.type === "list" &&
+    rowFragment(previous, plan.first, plan.source);
   if (rows) return rows;
   documents.freezeTree(plan.root);
   return documents.assemble(plan.source, plan.root);

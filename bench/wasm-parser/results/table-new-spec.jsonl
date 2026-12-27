@@ -1,0 +1,5 @@
+{"version":"0.13.0","suite":"spec","total":652,"accepted":139}
+{"version":"0.13.0","suite":"gfm_table","total":9,"accepted":4}
+{"version":"0.13.0","suite":"table","total":28,"accepted":9}
+{"version":"0.13.0","suite":"gfm_strikethrough","total":3,"accepted":1}
+{"version":"0.13.0","suite":"gfm_tasklist","total":2,"accepted":0}

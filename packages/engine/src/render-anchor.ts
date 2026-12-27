@@ -1,4 +1,4 @@
-import type { Nodes } from "mdast";
+import type { Nodes, Table, TableRow } from "mdast";
 import { createAnchor, type ScorroAnchor } from "./anchors";
 import { blockAt, blockCount, childSeparator, plainText, type ScorroDocument } from "./document";
 import { activeRange } from "./render-selection";
@@ -194,43 +194,76 @@ export function reindexBlocks(previous: ScorroDocument, next: ScorroDocument, pa
   return true;
 }
 
+// Only omit unchanged rows from the staging render when their mounted
+// cells still have the exact simple structure produced by the renderer.
+function plainRow(tr: HTMLTableRowElement, row: TableRow, align: Table["align"]) {
+  if (tr.attributes.length || tr.childNodes.length !== row.children.length || tr.cells.length !== row.children.length) return false;
+  for (let j = 0; j < row.children.length; j++) {
+    const td = tr.cells[j], content = row.children[j].children;
+    const alignment = align?.[j];
+    if (td.tagName !== "TD" || td.attributes.length !== (alignment ? 1 : 0) ||
+        (alignment && (td.style.length !== 1 || td.style.textAlign !== alignment || td.style.getPropertyPriority("text-align"))) ||
+        content.length !== 1 || content[0].type !== "text" ||
+        !(td.firstChild instanceof Text) || td.firstChild.nextSibling || td.firstChild.data !== content[0].value) return false;
+  }
+  return true;
+}
+
 // Keep unambiguous, unchanged rows attached so a live range inside one
 // survives an insertion elsewhere in the list or table.
 export function patchRows(previous: ScorroDocument, next: ScorroDocument, page: HTMLElement,
-  block: number, current: HTMLElement, replacement: HTMLElement) {
+  block: number, current: HTMLElement, render: (start?: number, tail?: number) => HTMLElement) {
   const old = blockAt(previous, block), updated = blockAt(next, block);
   if (old.type !== "list" && old.type !== "table") return false;
   if (updated.type !== old.type) return false;
   const table = old.type === "table";
   const container = (el: HTMLElement) => table ? el.querySelector(":scope > table > tbody") : el;
-  const target = container(current), source = container(replacement);
-  if (!target || !source) return false;
-  const before = Array.from(target.children), after = Array.from(source.children);
+  const target = container(current);
+  if (!target) return false;
+  const before = Array.from(target.children);
   const skip = table ? 1 : 0;
-  if (before.length + skip !== old.children.length || after.length + skip !== updated.children.length) return false;
+  const afterCount = updated.children.length - skip;
+  if (before.length + skip !== old.children.length) return false;
   if (table) {
-    for (const [i, row] of before.entries()) {
-      if (!(row instanceof HTMLTableRowElement) || row.rowIndex !== i + 1 ||
-          row.cells.length !== old.children[i + 1].children.length) return false;
+    const grid = target.parentElement;
+    if (!(grid instanceof HTMLTableElement) || grid.rows.length !== old.children.length ||
+        grid.tHead?.rows.length !== 1 || grid.tBodies.length !== 1) return false;
+    for (let i = 0; i < old.children.length; i++) {
+      const row = i ? before[i - 1] : grid.tHead.rows[0];
+      if (!(row instanceof HTMLTableRowElement) || row.rowIndex !== i ||
+          row.cells.length !== old.children[i].children.length) return false;
       for (let j = 0; j < row.cells.length; j++) {
         const id = cells.get(row.cells[j]);
-        if (id?.wrapper !== current || id.row !== i + 1 || id.col !== j) return false;
+        if (id?.wrapper !== current || id.row !== i || id.col !== j) return false;
       }
     }
   }
   const same = (i: number, j: number) => {
     const a = old.children[i + skip].position!, b = updated.children[j + skip].position!;
-    return previous.input.text.slice(a.start.offset, a.end.offset) === next.input.text.slice(b.start.offset, b.end.offset) &&
-      before[i].isEqualNode(after[j]);
+    return previous.input.text.slice(a.start.offset, a.end.offset) === next.input.text.slice(b.start.offset, b.end.offset);
   };
   let start = 0, tail = 0;
-  const limit = Math.min(before.length, after.length);
+  const limit = Math.min(before.length, afterCount);
   while (start < limit && same(start, start)) start++;
-  while (tail < limit && same(before.length - tail - 1, after.length - tail - 1)) tail++;
+  while (tail < limit && same(before.length - tail - 1, afterCount - tail - 1)) tail++;
   // Overlap means a duplicate row could have been inserted on either side.
-  if (start + tail > limit || !transferBlocks(previous, next, page, current, block)) return false;
+  if (start + tail > limit) return false;
+  const partial = updated.type === "table" && before.length >= 4 && before.every((row, i) => {
+    if (i >= start && i < before.length - tail) return true;
+    const nextIndex = i < start ? i : i + afterCount - before.length;
+    return plainRow(row as HTMLTableRowElement, updated.children[nextIndex + 1], updated.align);
+  });
+  const source = container(partial ? render(start, tail) : render());
+  if (!source) return false;
+  const after = Array.from(source.children);
+  if (after.length !== (partial ? afterCount - start - tail : afterCount)) return false;
+  if (!partial) {
+    for (let i = 0; i < start; i++) if (!before[i].isEqualNode(after[i])) return false;
+    for (let i = 1; i <= tail; i++) if (!before.at(-i)!.isEqualNode(after.at(-i)!)) return false;
+  }
+  if (!transferBlocks(previous, next, page, current, block)) return false;
   const inserted = document.createDocumentFragment();
-  inserted.append(...after.slice(start, after.length - tail));
+  inserted.append(...(partial ? after : after.slice(start, after.length - tail)));
   target.insertBefore(inserted, before[start] ?? null);
   for (let i = start; i < before.length - tail; i++) {
     const row = before[i];

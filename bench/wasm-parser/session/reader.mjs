@@ -201,3 +201,13 @@ window.guards = async index => {
     reader.dispose();
   }
 };
+
+window.tables = async args => {
+  reader.dispose();
+  return (await import("./tables.mjs")).tables(args);
+};
+
+window.compatibility = async index => {
+  reader.dispose();
+  return (await import("./tables.mjs")).compatibility(index);
+};

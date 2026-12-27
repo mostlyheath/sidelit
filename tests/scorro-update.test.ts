@@ -214,3 +214,34 @@ describe("edits inside a previously verified list or table", () => {
     }
   });
 });
+
+describe("local Markdown and table source positions", () => {
+  it.each(["> ab\n> continued ab", "> ~~ab~~\n>\n> **ab**", "***", "A &amp; ab and \\*ab\\*"])(
+    "keeps the mounted prefix and matches a new parse for %j", replacement => {
+      const start = "# Title\n\n";
+      const end = "\n\nTail.";
+      const doc = parseDocument(input(start + "Previous" + end, "1"));
+      const next = updateDocument(doc, input(start + replacement + end));
+      expect(next.root.children[0]).toBe(doc.root.children[0]);
+      expect(next).toEqual(parseDocument(next.input));
+      for (const hit of findMatches(next, "ab").matches) {
+        const [range] = sourceRanges(next, hit)!;
+        expect(next.input.text.slice(range.start, range.end)).toBe("ab");
+        expect(matchSourceText(next, range)).toEqual(hit);
+      }
+    });
+
+  it("maps escaped inline code pipes without decoding other code punctuation", () => {
+    const text = "| A | B |\n| --- | --- |\n| `東京\\|ab\\|end` | `abc` |";
+    const doc = parseDocument(input(text));
+    for (const [query, raw] of [["東京|ab", "東京\\|ab"], ["|", "\\|"], ["end", "end"]]) {
+      const hit = findMatches(doc, query).matches[0];
+      expect(createAnchor(doc, hit)?.source).toBe(raw);
+      const [range] = sourceRanges(doc, hit)!;
+      expect(text.slice(range.start, range.end)).toBe(raw);
+      if (raw === query) expect(matchSourceText(doc, range)).toEqual(hit);
+    }
+    const at = text.indexOf("|ab");
+    expect(matchSourceText(doc, { start: at, end: at + 1 })).toBeUndefined();
+  });
+});

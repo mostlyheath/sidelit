@@ -66,6 +66,8 @@ The [mounted reader trial](reader.md) delivers changed blocks to the existing re
 
 The [single-document follow-up](index-reader.md) keeps just the active search index in Rust between edits and tests the cost of renumbering mounted blocks.
 
+The [table editing and compatibility trial](tables.md) measures changing individual cells and rows, checks the lifetime of selections and compares the session parser with Scorro on pinned Markdown fixtures.
+
 ## Reproduce
 
 Run serially from the repository root with the workspace dependencies, Playwright Chromium and the `wasm32-unknown-unknown` Rust target installed.

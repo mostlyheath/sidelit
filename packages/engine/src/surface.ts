@@ -1,5 +1,5 @@
 import type { Nodes } from "mdast";
-import { isRowFragment } from "./row-fragment";
+import { isRowFragment, sameTableHeader } from "./row-fragment";
 import { patchRows, reindexBlocks } from "./render-anchor";
 import { type BlockEdit, assemble, blockOffset, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
 import { prosePreview } from "./prose";
@@ -45,15 +45,23 @@ export function patchPage(page: HTMLElement, view: HTMLElement, previous: Scorro
   if (!parent || (parent !== page && (parent.parentElement !== page || !parent.classList.contains("sc-batch")))) return false;
   const removed = blocks.slice(first, first + remove);
   if (removed.some(el => !page.contains(el))) return false;
-  const renderer = createRenderer(fragment);
-  const added = fragment.root.children.map((_, i) => renderer.renderBlock(i));
-  const shift = added.length - remove;
+  function renderRows(start?: number, tail = 0) {
+    const node = fragment.root.children[0];
+    if (start === undefined || node.type !== "table") return createRenderer(fragment).renderBlock(0);
+    const children = [node.children[0], ...node.children.slice(1 + start, node.children.length - tail)];
+    const root = { ...fragment.root, children: [{ ...node, children }] };
+    return createRenderer({ ...fragment, root }).renderBlock(0);
+  }
   const spot = view.scrollTop > 0 ? place(view, page) : undefined;
-  if (isRowFragment(fragment) && patchRows(previous, next, page, first, anchor, added[0])) {
+  if (remove === 1 && (isRowFragment(fragment) || sameTableHeader(previous, first, fragment)) &&
+      patchRows(previous, next, page, first, anchor, renderRows)) {
     layoutRevision.get(page)?.(next);
     if (spot && spot.block > first) reveal(view, page, spot);
     return true;
   }
+  const renderer = createRenderer(fragment);
+  const added = fragment.root.children.map((_, i) => renderer.renderBlock(i));
+  const shift = added.length - remove;
   if (!reindexBlocks(previous, next, page, blocks, first, remove, added)) return false;
   anchor.before(...added);
   for (const old of removed) {

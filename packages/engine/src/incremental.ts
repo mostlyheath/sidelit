@@ -73,9 +73,9 @@ function difference(old: string, text: string) {
 // consume definitions, nor leave an open construct at either boundary.
 function local(node: Nodes): boolean {
   switch (node.type) {
-    case "text": case "inlineCode": case "break": return true;
+    case "text": case "inlineCode": case "break": case "thematicBreak": return true;
     case "heading": case "paragraph": case "emphasis": case "strong": case "delete":
-    case "list": case "listItem": case "table": case "tableRow": case "tableCell":
+    case "blockquote": case "list": case "listItem": case "table": case "tableRow": case "tableCell":
       return node.children.every(local);
     default: return false;
   }

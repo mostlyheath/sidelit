@@ -34,6 +34,8 @@ enum Kind {
     Comment,
     TableCode,
     RaggedRow,
+    Escaped,
+    Entity,
 }
 
 // Most bytes are ASCII. Store only changes to the byte-to-UTF-16 delta.
@@ -85,6 +87,10 @@ fn plain_text(source: &[u8], start: usize, raw: &[u8]) -> bool {
 }
 
 fn parse_into(text: &str, out: &mut Vec<u32>) -> Option<()> {
+    parse_records(text, out, false)
+}
+
+fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
     // Tight list items omit paragraph events. Trailing whitespace changes
     // their paragraph bounds independently of the last inline's bounds.
     if text.len() > MAX_BYTES
@@ -225,6 +231,39 @@ fn parse_into(text: &str, out: &mut Vec<u32>) -> Option<()> {
             }
             Event::Html(_) if comment => continue,
             Event::Text(_) if fence => continue,
+            // pulldown omits the escaping slash from a literal event.
+            // Include it in the range so the reader can map selections.
+            Event::Text(value)
+                if session
+                    && value.as_ref() == raw
+                    && start > 0
+                    && text.as_bytes()[start - 1] == b'\\'
+                    && raw
+                        .as_bytes()
+                        .first()
+                        .is_some_and(|c| b"*_|~()".contains(c)) =>
+            {
+                if (start > 1 && text.as_bytes()[start - 2] == b'\\')
+                    || !plain_text(text.as_bytes(), start + 1, &raw.as_bytes()[1..])
+                {
+                    return None;
+                }
+                start -= 1;
+                Kind::Escaped
+            }
+            Event::Text(value)
+                if session
+                    && matches!(
+                        (raw, value.as_ref()),
+                        ("&amp;", "&")
+                            | ("&lt;", "<")
+                            | ("&gt;", ">")
+                            | ("&quot;", "\"")
+                            | ("&apos;", "'")
+                    ) =>
+            {
+                Kind::Entity
+            }
             Event::Text(value) if value.as_ref() == raw => {
                 if !plain_text(text.as_bytes(), start, raw.as_bytes()) {
                     return None;

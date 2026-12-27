@@ -11,12 +11,15 @@ const count = Number(process.argv[2] ?? 1000);
 const rounds = Number(process.argv[3] ?? 2);
 const audit = process.argv.includes("--audit");
 const guards = process.argv.includes("--guards");
+const compatibility = process.argv.includes("--compatibility");
 const rustFirst = process.argv.includes("--rust-first");
 const profiling = process.argv.includes("--profile");
 const useRegistry = process.argv.includes("--registry");
 const candidateRegistry = process.argv.includes("--candidate-registry");
 const index = process.argv.includes("--index");
 const shiftFind = process.argv.includes("--shift-find");
+const rows = Number(process.argv.find(arg => arg.startsWith("--tables="))?.split("=")[1] ?? 0);
+assert(Number.isInteger(rows) && (rows === 0 || (rows >= 2 && rows <= 60)));
 assert(Number.isInteger(count) && count > 0 && count <= 10000 && count % 100 === 0);
 assert(Number.isInteger(rounds) && rounds > 0);
 const edits = changes(count);
@@ -59,7 +62,19 @@ async function measure(round, rust) {
   const registered = useRegistry || (rust && candidateRegistry);
   await page.evaluate(flag => { window.useBlockRegistry = flag; }, registered);
   const empty = await memory();
-  if (profiling) await page.evaluate(() => { window.reindexes = []; });
+  if (profiling) await page.evaluate(() => { window.reindexes = []; window.tableTimes = []; });
+  if (rows) {
+    const { times, ...result } = await page.evaluate(args => window.tables(args), { count, rust, index, rows });
+    const byKind = Object.fromEntries([...new Set(times.map(t => t[0]))].map(kind =>
+      [kind, stats(times.filter(t => t[0] === kind).map(t => t[1]))]));
+    assert.equal(times.length, count);
+    const phases = profiling ? await page.evaluate(() => window.tableTimes.reduce(([r,p], [a,b]) =>
+      [r + a, p + b], [0, 0])) : undefined;
+    console.log(JSON.stringify({ round, rust, index: rust && index, phases, rows, count, chromium: browser.version(),
+      ...result, edits: stats(times.map(t => t[1])), byKind }));
+    await page.close();
+    return;
+  }
   const init = await page.evaluate(args => window.start(args), { text, edits, rust, index });
   const opened = workers;
   const probe = () => page.evaluate(() => window.probe());
@@ -100,6 +115,16 @@ async function measure(round, rust) {
 }
 try {
   browser = await chromium.launch();
+  if (compatibility) {
+    for (const mode of [false, true]) {
+      const page = await browser.newPage();
+      await page.goto(server.resolvedUrls.local[0] + "reader.html");
+      await page.evaluate(flag => { window.useBlockRegistry = flag; }, useRegistry || candidateRegistry);
+      const cases = await page.evaluate(index => window.compatibility(index), mode);
+      console.log(JSON.stringify({ chromium: browser.version(), index: mode, cases }));
+      await page.close();
+    }
+  }
   if (guards || audit) {
     const page = await browser.newPage();
     await page.goto(server.resolvedUrls.local[0] + "reader.html");
@@ -108,7 +133,7 @@ try {
     await page.close();
     console.error("Reader selection, stale revision and fallback checks passed");
   }
-  for (let round = 1; !guards && round <= rounds; round++) {
+  for (let round = 1; !guards && !compatibility && round <= rounds; round++) {
     const first = round % 2 ? rustFirst : !rustFirst;
     for (const rust of [first, !first]) await measure(round, rust);
   }

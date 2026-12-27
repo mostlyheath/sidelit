@@ -1,12 +1,17 @@
 //! Isolated experiment on generated, blank-line-separated technical manuals.
 //! Offsets at the API boundary are UTF-16 units, as in the editor and DOM.
-use super::{parse_into, Kind, BUFFERS, MAX_WORDS};
+#[cfg(test)]
+use super::parse_into;
+use super::{parse_records, Kind, BUFFERS, MAX_WORDS};
 use std::cell::RefCell;
 
 mod index;
 
 const LIMIT: usize = 4 * 1024 * 1024;
 const MAX_HITS: usize = 1000;
+// Escapes and entities occupy more than one source unit. The full-model
+// wire format declines matches touching them. The reader maps them in JS.
+const EXPANDED: u32 = 1 << 31;
 
 #[derive(Debug, PartialEq)]
 struct Block {
@@ -36,6 +41,41 @@ impl Block {
         if kind == Kind::Text as u32 || kind == Kind::SoftBreak as u32 {
             return self.append(source, from, to);
         }
+        if kind == Kind::Escaped as u32 {
+            let first = self.positions.len();
+            self.append(source, from + 1, to)?;
+            *self.positions.get_mut(first)? |= EXPANDED;
+            return Some(());
+        }
+        if kind == Kind::Entity as u32 {
+            let raw = String::from_utf16(source.get(from..to)?).ok()?;
+            let value = match raw.as_str() {
+                "&amp;" => '&',
+                "&lt;" => '<',
+                "&gt;" => '>',
+                "&quot;" => '"',
+                "&apos;" => '\'',
+                _ => return None,
+            };
+            self.visible.push(value as u16);
+            self.positions.push(from as u32 | EXPANDED);
+            return Some(());
+        }
+        if kind == Kind::TableCode as u32 {
+            for i in from + 1..to - 1 {
+                if source[i] == 92 && source[i + 1] == 124 {
+                    continue;
+                }
+                self.visible.push(source[i]);
+                let escape = source[i] == 124 && source[i - 1] == 92;
+                self.positions
+                    .push(i as u32 | if escape { EXPANDED } else { 0 });
+            }
+            return Some(());
+        }
+        if kind == Kind::Rule as u32 {
+            return Some(());
+        }
         if kind == Kind::InlineCode as u32 {
             return self.append(source, from + 1, to.checked_sub(1)?);
         }
@@ -47,13 +87,19 @@ impl Block {
             let start = raw.iter().position(|&u| u == 10)? + 1;
             return self.append(source, from + start, to - 4);
         }
-        let separate = [Kind::List, Kind::Table, Kind::Row]
-            .into_iter()
-            .any(|k| k as u32 == kind);
+        let separate = [
+            Kind::List,
+            Kind::Table,
+            Kind::Row,
+            Kind::Blockquote,
+            Kind::Item,
+        ]
+        .into_iter()
+        .any(|k| k as u32 == kind);
         if !separate
             && ![
                 Kind::Paragraph,
-                Kind::Item,
+                Kind::Deleted,
                 Kind::Heading,
                 Kind::Link,
                 Kind::Strong,
@@ -67,7 +113,20 @@ impl Block {
         }
         let mut child = at + 4;
         while child < end {
-            if separate && child > at + 4 {
+            if separate
+                && child > at + 4
+                && (kind != Kind::Item as u32
+                    || [
+                        Kind::List,
+                        Kind::Paragraph,
+                        Kind::Blockquote,
+                        Kind::Code,
+                        Kind::Heading,
+                        Kind::Rule,
+                    ]
+                    .into_iter()
+                    .any(|k| self.tree[child] == k as u32))
+            {
                 self.visible.push(10);
                 self.positions.push(u32::MAX);
             }
@@ -81,7 +140,7 @@ impl Block {
 fn blocks(source: &[u16]) -> Option<Vec<Block>> {
     let text = String::from_utf16(source).ok()?;
     let mut tree = vec![];
-    parse_into(&text, &mut tree)?;
+    parse_records(&text, &mut tree, true)?;
     let mut result = vec![];
     let mut at = 0;
     let mut cursor = 0;
@@ -420,7 +479,10 @@ pub extern "C" fn session_hits() -> usize {
                 }
                 for hit in &d.hits {
                     // This wire format only represents one contiguous source span.
-                    if hit[4] - hit[3] != hit[2] - hit[1] {
+                    if hit[3] & EXPANDED != 0
+                        || hit[4] & EXPANDED != 0
+                        || hit[4] - hit[3] != hit[2] - hit[1]
+                    {
                         b.nodes.clear();
                         return usize::MAX;
                     }
@@ -486,6 +548,40 @@ mod tests {
         assert_eq!(doc.blocks, fresh.blocks);
         assert_eq!(doc.words, fresh.words);
         assert_eq!(doc.hits, fresh.hits);
+    }
+
+    #[test]
+    fn formatted_regions_match_visible_text_and_rebase_utf16() {
+        let source = "> 東京 ~~ab~~\n>\n> ab\n\n***\n\n- **ab** and ~~ab~~\n- ab";
+        let mut doc = Session::open(units(source)).unwrap();
+        assert_eq!(doc.blocks[0].visible, units("東京 ab\nab"));
+        assert!(doc.blocks[1].visible.is_empty());
+        assert_eq!(doc.blocks[2].visible, units("ab and ab\nab"));
+        doc.find(&units("ab")).unwrap();
+        assert_eq!(doc.hits.len(), 5);
+        for h in &doc.hits {
+            let start = doc.starts[h[0] as usize];
+            assert_eq!(
+                doc.source[start + h[3] as usize..start + h[4] as usize],
+                units("ab")
+            );
+        }
+    }
+
+    #[test]
+    fn table_code_and_escaped_text_skip_only_verified_syntax() {
+        let source = "| A | B |\n| - | - |\n| `😀\\|ab` | \\|ab &amp; ~~ab~~ |";
+        let mut doc = Session::open(units(source)).unwrap();
+        assert_eq!(doc.blocks[0].visible, units("A\nB\n😀|ab\n|ab & ab"));
+        doc.find(&units("ab")).unwrap();
+        assert_eq!(doc.hits.len(), 3);
+        for h in &doc.hits {
+            assert_eq!(doc.source[h[3] as usize..h[4] as usize], units("ab"));
+        }
+        doc.find(&units("|")).unwrap();
+        DOC.with_borrow_mut(|slot| *slot = Some(doc));
+        assert_eq!(session_hits(), usize::MAX);
+        session_close();
     }
 
     #[test]

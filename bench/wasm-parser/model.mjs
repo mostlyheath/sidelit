@@ -1,7 +1,9 @@
 // Benchmark adapter only. Never use approximate positions for a real selection.
 const names = ["", "paragraph", "heading", "text", "inlineCode", "code", "link",
   "strong", "emphasis", "list", "listItem", "table", "tableRow", "tableCell",
-  "blockquote", "thematicBreak", "softBreak", "delete", "image", "display", "html", "tableCode", "raggedRow"];
+  "blockquote", "thematicBreak", "softBreak", "delete", "image", "display", "html", "tableCode", "raggedRow",
+  "escaped", "entity"];
+const entities = { "&amp;": "&", "&gt;": ">", "&lt;": "<", "&quot;": '"', "&apos;": "'" };
 const unsupported = Symbol("unsupported");
 
 export function decode(text, words, parseRow) {
@@ -26,18 +28,20 @@ export function decode(text, words, parseRow) {
       if (!type || from >= to || to > text.length || end < i || end > limit || end % 4) throw Error("Invalid Wasm node");
       const node = { type, position: position(from, to) };
       const raw = text.slice(from, to);
-      if (type === "text" || type === "softBreak") {
+      if (type === "text" || type === "softBreak" || type === "escaped" || type === "entity") {
+        const value = type === "escaped" ? raw.slice(1) : type === "entity" ? entities[raw] : raw;
+        if (typeof value !== "string") throw unsupported;
         // remark combines adjacent text across soft wraps, omitting the
         // continuation indent and quote markers from the decoded value.
         const last = result.at(-1);
         if (last?.type === "text") {
           if (i !== end) throw Error("Invalid Wasm text");
-          last.value += raw;
+          last.value += value;
           last.position.end = node.position.end;
           continue;
         }
         node.type = "text";
-        node.value = raw;
+        node.value = value;
       } else if (type === "raggedRow") {
         // Only an explicit, complete top-level row can be read independently.
         // Limit parser startups if the whole table is irregular.

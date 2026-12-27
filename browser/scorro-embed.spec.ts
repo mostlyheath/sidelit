@@ -953,3 +953,77 @@ test("a detached cell cannot recover its old identity after a row replacement", 
   });
   expect(result).toEqual({ kept: true, quote: "Oak", rejected: true });
 });
+
+test("table patches stage only changed rows and keep original selection coordinates", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host }) => {
+    let text = "# Log\n\n| Name | Unit |\n| --- | ---: |\n" +
+      Array.from({ length: 12 }, (_, i) => "| Key " + i + " | " + i + " |").join("\n") + "\n\nEnd.";
+    let revision = 0;
+    const input = () => ({ id: "log", text, revision: String(revision) });
+    await a.open(input());
+    const grid = host.querySelector("table")!;
+    const cell = grid.rows[10].cells[0];
+    document.getSelection()!.setBaseAndExtent(cell.firstChild!, 0, cell.firstChild!, 5);
+    const create = document.createElement.bind(document);
+    let rows = 0;
+    document.createElement = ((tag: string, options?: ElementCreationOptions) => {
+      if (tag === "tr") rows++;
+      return create(tag, options);
+    }) as typeof document.createElement;
+    const counts = [];
+    try {
+      for (const [from, to] of [
+        ["| Key 1 | 1 |", "| Key 1 | **changed** |"],
+        ["| Key 1 | **changed** |", "| Key 1 | 1 |"],
+        ["| Key 4 |", "| Added | 12 |\n| Key 4 |"],
+        ["| Added | 12 |\n", ""],
+        ["| Key 2 | 2 |", "| Key 2 | `x\\|y` |"],
+      ]) {
+        rows = 0;
+        revision++;
+        text = text.replace(from, to);
+        await a.update(input());
+        const selected = a.selection();
+        if (!grid.isConnected || !cell.isConnected || selected?.quote !== "Key 9" ||
+          selected.revision !== String(revision) || selected.ranges[0].start !== text.indexOf("Key 9"))
+          throw Error("Lost selection at " + revision);
+        counts.push(rows);
+      }
+    } finally {
+      document.createElement = create;
+    }
+    const value = grid.rows[3].cells[1];
+    return { counts, aligned: value.style.textAlign, code: value.querySelector("code")?.textContent,
+      hit: a.find("x|y").matches.length, length: grid.rows.length };
+  });
+  expect(result).toMatchObject({ aligned: "right", code: "x|y", hit: 1, length: 13 });
+  expect(result.counts.every(n => n <= 2)).toBe(true);
+});
+
+test("duplicate rows, moved cells and header changes retire the old table", async ({ page }) => {
+  const harness = await embed(page);
+  await harness.evaluate(async ({ a, host }) => {
+    const original = "# Log\n\n| A | B |\n| --- | --- |\n| a | 1 |\n| b | 2 |\n| c | 3 |\n| d | 4 |\n\nEnd.";
+    for (const [i, text] of [
+      original.replace("| b | 2 |", "| b | 2 |\n| b | 2 |"),
+      original.replace("| c | 3 |", "| c | 30 |"),
+      original.replace("| --- | --- |", "| --- | ---: |"),
+      original.replace("| d | 4 |", "| d | 40 |"),
+    ].entries()) {
+      const id = "table-" + i;
+      await a.open({ id, text: original, revision: "0" });
+      const grid = host.querySelector("table")!;
+      const stale = grid.rows[1].cells[0];
+      if (i === 1) grid.rows[1].append(stale);
+      if (i === 3) grid.rows[0].cells[0].replaceWith(grid.rows[0].cells[0].cloneNode(true));
+      await a.update({ id, text, revision: "1" });
+      if (grid.isConnected) throw Error("Kept unsafe table " + i);
+      const updated = host.querySelector("table")!;
+      if (i === 2 && updated.rows[1].cells[1].style.textAlign !== "right") throw Error("Lost alignment");
+      updated.rows[1].cells[0].replaceWith(stale);
+      document.getSelection()!.setBaseAndExtent(stale.firstChild!, 0, stale.firstChild!, 1);
+      if (a.selection()) throw Error("Old cell accepted");
+    }
+  });
+});

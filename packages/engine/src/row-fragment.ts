@@ -67,6 +67,23 @@ export function isRowFragment(doc: ScorroDocument) {
   return verified.has(doc);
 }
 
+// An independently parsed table may include richer inline syntax than
+// dataRow accepts. Keep the header only when both physical lines match.
+export function sameTableHeader(previous: ScorroDocument, first: number, fragment: ScorroDocument) {
+  const nodes = fragment.root.children;
+  if (nodes.length !== 1 || nodes[0].type !== "table") return false;
+  const old = blockAt(previous, first), next = nodes[0];
+  if (old.type !== "table" || !old.position || !next.position) return false;
+  const a = old.children[1]?.position?.start, b = next.children[1]?.position?.start;
+  if (a?.offset === undefined || b?.offset === undefined || a.column !== 1 || b.column !== 1 ||
+      old.position.start.column !== 1 || next.position.start.offset !== 0 ||
+      a.line !== old.position.start.line + 2 || b.line !== 3) return false;
+  const width = next.children[0].children.length;
+  return next.children.length * width <= 256 && old.children.length * width <= 256 &&
+    old.children.every(row => row.children.length === width) && next.children.every(row => row.children.length === width) &&
+    previous.input.text.slice(old.position.start.offset, a.offset) === fragment.input.text.slice(0, b.offset);
+}
+
 export function rowFragment(previous: ScorroDocument, first: number, source: ScorroInput) {
   const block = blockAt(previous, first);
   if (block.type !== "list" && block.type !== "table") return;
