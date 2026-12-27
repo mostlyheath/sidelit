@@ -1,0 +1,58 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MATNE44SFDBC2XTKMA1TSPQR",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "bench/wasm-parser/model.mjs",
+    "bench/wasm-parser/results/links-compat.jsonl",
+    "bench/wasm-parser/results/links-manual.jsonl",
+    "bench/wasm-parser/results/links-spec.jsonl",
+    "bench/wasm-parser/session/README.md",
+    "bench/wasm-parser/session/adapter.mjs",
+    "bench/wasm-parser/session/tables.mjs",
+    "bench/wasm-parser/spec.mjs",
+    "bench/wasm-parser/src/lib.rs",
+    "bench/wasm-parser/src/session.rs",
+    "bench/wasm-parser/src/session/index.rs",
+    "browser/scorro-embed.spec.ts",
+    "docs/scorro-corpus.md",
+    "packages/engine/README.md",
+    "packages/engine/src/incremental.ts",
+    "packages/engine/src/render-anchor.ts",
+    "packages/engine/src/render.ts",
+    "packages/engine/src/surface.ts",
+    "tests/scorro-update.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 124262,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 7992510,
+    "output_tokens": 28736,
+    "api_call_count": 87
+  },
+  "redaction": {
+    "replacements": 13,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 1,
+      "credentialed_uri": 0,
+      "entropy": 12,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
