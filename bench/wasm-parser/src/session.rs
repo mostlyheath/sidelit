@@ -25,6 +25,16 @@ struct Block {
 }
 
 impl Block {
+    // A literal opening bracket can become a link against a definition
+    // outside the fragment. Only a whole parse has that information.
+    fn unresolved(&self) -> bool {
+        self.tree
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|node| node[0] == Kind::Unresolved as u32)
+    }
+
     fn end(&self) -> usize {
         self.tree[2] as usize
     }
@@ -40,7 +50,11 @@ impl Block {
         let from = self.tree[at + 1] as usize;
         let to = self.tree[at + 2] as usize;
         let end = self.tree[at + 3] as usize;
-        if kind == Kind::Text as u32 || kind == Kind::SoftBreak as u32 {
+        if kind == Kind::Text as u32
+            || kind == Kind::Unresolved as u32
+            || kind == Kind::SoftBreak as u32
+            || kind == Kind::Html as u32
+        {
             return self.append(source, from, to);
         }
         if kind == Kind::Escaped as u32 {
@@ -49,18 +63,14 @@ impl Block {
             *self.positions.get_mut(first)? |= EXPANDED;
             return Some(());
         }
-        if kind == Kind::Entity as u32 {
-            let raw = String::from_utf16(source.get(from..to)?).ok()?;
-            let value = match raw.as_str() {
-                "&amp;" => '&',
-                "&lt;" => '<',
-                "&gt;" => '>',
-                "&quot;" => '"',
-                "&apos;" => '\'',
-                _ => return None,
-            };
-            self.visible.push(value as u16);
-            self.positions.push(from as u32 | EXPANDED);
+        if kind & 0xff == Kind::Entity as u32 {
+            for record in self.tree[at..end].as_chunks::<4>().0 {
+                let scalar = char::from_u32(record[0] >> 8)?;
+                self.visible
+                    .extend_from_slice(scalar.encode_utf16(&mut [0; 2]));
+                self.positions
+                    .resize(self.visible.len(), from as u32 | EXPANDED);
+            }
             return Some(());
         }
         if kind == Kind::TableCode as u32 {
@@ -102,6 +112,8 @@ impl Block {
                 Kind::Deleted,
                 Kind::Heading,
                 Kind::Link,
+                Kind::Image,
+                Kind::ImageReference,
                 Kind::Autolink,
                 Kind::Email,
                 Kind::Reference,
@@ -325,7 +337,10 @@ impl Session {
             return None;
         }
         let mut replacement = blocks(&region)?;
-        if replacement.first()?.gap != 0 {
+        if replacement.first()?.gap != 0
+            || ((first != 0 || last + 1 != self.blocks.len())
+                && replacement.iter().any(Block::unresolved))
+        {
             return None;
         }
         replacement[0].gap = self.blocks[first].gap;
@@ -612,6 +627,60 @@ mod tests {
     }
 
     #[test]
+    fn html_is_searchable_literal_source_with_verified_boundaries() {
+        let before = "Old\n\nLast ab";
+        let mut doc = Session::open(units(before)).unwrap();
+        doc.find(&units("ab")).unwrap();
+        for fragment in [
+            "<!-- ab",
+            "<![CDATA[ab>",
+            "<?ab",
+            "<Script>ab</div>",
+            "<pre>ab</PRE>\nTail",
+            "- Use <b>\nab\n</b>",
+        ] {
+            assert!(doc.edit(0, 0, 3, &units(fragment)).is_none(), "{fragment}");
+            check_rebuild(&doc, before);
+        }
+        let block = "<!-- 東京\r\nab -->\n\nUse <b>ab</b>";
+        doc.edit(0, 0, 3, &units(block)).unwrap();
+        assert_eq!(doc.blocks[0].visible, units("<!-- 東京\r\nab -->"));
+        assert_eq!(doc.blocks[1].visible, units("Use <b>ab</b>"));
+        assert_eq!(doc.hits.len(), 3);
+        check_rebuild(&doc, &before.replace("Old", block));
+    }
+
+    #[test]
+    fn ragged_tables_index_only_source_cells_and_preserve_utf16_positions() {
+        let source = "A | B\r\n--|--\r\nab\r\n| 東京 | ab | ab |";
+        let mut doc = Session::open(units(source)).unwrap();
+        assert_eq!(doc.blocks[0].visible, units("A\nB\nab\n東京\nab\nab"));
+        doc.find(&units("ab")).unwrap();
+        assert_eq!(doc.hits.len(), 3);
+        for hit in &doc.hits {
+            assert_eq!(doc.source[hit[3] as usize..hit[4] as usize], units("ab"));
+        }
+        for row in ["a | b | **ab**", "a | b | &amp;", "    a | b", "<a>"] {
+            assert!(Session::open(units(&format!("a|b\n--|--\n{row}"))).is_none());
+        }
+    }
+
+    #[test]
+    fn decoded_entities_preserve_scalars_and_unresolved_labels_require_context() {
+        let text = "a&#98; &ngE; &#x1f600; &copy; ab";
+        let mut doc = Session::open(units(text)).unwrap();
+        doc.find(&units("ab")).unwrap();
+        assert_eq!(doc.blocks[0].visible, units("ab ≧\u{0338} 😀 © ab"));
+        assert_eq!(doc.hits.len(), 2);
+        assert_ne!(doc.hits[0][4] & EXPANDED, 0);
+        let before = "Plain ab\n\n[title]: /ab";
+        let mut doc = Session::open(units(before)).unwrap();
+        doc.find(&units("ab")).unwrap();
+        assert!(doc.edit(0, 0, 8, &units("[title]")).is_none());
+        check_rebuild(&doc, before);
+    }
+
+    #[test]
     fn table_code_and_escaped_text_skip_only_verified_syntax() {
         let source = "| A | B |\n| - | - |\n| `😀\\|ab` | \\|ab &amp; ~~ab~~ |";
         let mut doc = Session::open(units(source)).unwrap();
@@ -790,6 +859,22 @@ mod tests {
             assert_eq!(doc.revision, 0);
             check_rebuild(&doc, before);
         }
+    }
+
+    #[test]
+    fn image_hits_use_only_visible_alt_text() {
+        let source = "![東京 *ab* ![ab](ab) [ab](ab)](ab \"ab\") ![](ab) ![ab][map] ![Map][] ![Map]\n\n[map]: /ab";
+        let mut doc = Session::open(units(source)).unwrap();
+        assert_eq!(doc.blocks[0].visible, units("東京 ab ab ab  ab Map Map"));
+        doc.find(&units("ab")).unwrap();
+        assert_eq!(doc.hits.len(), 4);
+        for hit in &doc.hits {
+            assert_eq!(doc.source[hit[3] as usize..hit[4] as usize], units("ab"));
+        }
+        let end = doc.blocks[0].end();
+        doc.edit(0, 0, end, &units("![a  \nb](ab)")).unwrap();
+        assert_eq!(doc.blocks[0].visible, units("ab"));
+        check_rebuild(&doc, "![a  \nb](ab)\n\n[map]: /ab");
     }
 
     #[test]

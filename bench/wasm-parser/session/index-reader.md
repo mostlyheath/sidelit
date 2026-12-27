@@ -67,7 +67,7 @@ The first Rust session parsed the entire source again after the reader opened an
 
 For each change the [adapter](adapter.mjs) locates a bounded region using the reader's immutable block offsets. It reuses the previous region during repeated typing. It sends the updated region of at most 8,192 UTF-16 units to Rust as UTF-8. Rust parses the replacement, rescans its visible text, removes obsolete matches and shifts later hit positions when the block count changes. The reader takes the packed replacement tree synchronously before the next Wasm call. Rust releases the temporary fragment. This trades slightly more input per edit for avoiding a second full document and parse at startup.
 
-A stale revision, invalid coordinates or a hit count above 1,000 cannot partially replace the Rust index. Unsupported replacements retire the session and the reader continues in JS. Only the generated grammar and the fixed query `ab` are covered by this integration. General Markdown, arbitrary searches and concurrent editing remain outside this experiment.
+A stale revision, invalid coordinates or a hit count above 1,000 cannot partially replace the Rust index. Unsupported replacements retire the index. The standard reader handles that edit and the next edit can seed a fresh index from the published document. The adapter accepts Rust hits only for the exact model committed to the page. This integration accelerates the fixed query `ab`. Other searches use the standard reader. See the [compatibility checks](README.md#reader-compatibility) for the tested Markdown inputs.
 
 ## Reproduce
 

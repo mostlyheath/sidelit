@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { findMatches, parseDocument, sourceRanges, updateDocument, type ScorroDocument } from "@sidelit/scorro";
 import { scorroReport } from "../bench/scorro-report";
+import { resumeSearch } from "../packages/engine/src/search-index";
 
 function input(text: string, revision = "0") {
   return { text, id: "stations", revision };
@@ -16,6 +17,28 @@ function compare(doc: ScorroDocument, query: string, limit = 1000) {
 }
 
 describe("incremental literal search", () => {
+  it("keeps a full set of 1,000 matches when a separate block changes", () => {
+    const base = "hit ".repeat(500).trim();
+    const before = parseDocument(input(base + "\n\nOld.\n\n" + base));
+    const original = findMatches(before, "hit");
+    const revised = updateDocument(before, input(before.input.text.replace("Old", "New"), "1"));
+    const scanned: number[] = [];
+    const reused = resumeSearch(revised, "hit", 1000, block => { scanned.push(block); return true; }, []);
+    expect(scanned).toEqual([1]);
+    expect(reused).toEqual(original);
+    reused!.matches[998].start = 10000;
+    expect(findMatches(revised, "hit")).toEqual(original);
+    expect(findMatches(before, "hit")).toEqual(original);
+
+    const more = updateDocument(revised, input(revised.input.text.replace("New", "hit"), "2"));
+    expect(findMatches(more, "hit").truncated).toBe(true);
+    const complete = findMatches(more, "hit", 1001);
+    expect(complete.matches).toHaveLength(1001);
+    expect(complete.truncated).toBe(false);
+    expect(complete.matches[500]).toEqual({ block: 1, start: 0, end: 3 });
+    expect(findMatches(more, "hit").truncated).toBe(true);
+  });
+
   it("rebases hits and pending blocks across multiple edits between searches", () => {
     const parts = ["# Start", "One kelvin.", "Another.", "- Test\n- Kelvin", "| Name |\n| --- |\n| Kelvin |", "Kelvin kelvin."];
     let doc = parseDocument(input(parts.join("\n\n")));

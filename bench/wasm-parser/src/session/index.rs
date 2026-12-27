@@ -49,7 +49,7 @@ impl Index {
             && fragment
                 .blocks
                 .iter()
-                .any(|b| b.tree[0] == Kind::Definition as u32)
+                .any(|b| b.tree[0] == Kind::Definition as u32 || b.unresolved())
         {
             return None;
         }

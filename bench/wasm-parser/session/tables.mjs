@@ -103,6 +103,11 @@ export async function compatibility(index) {
     ["inline ticks", "Use `` a`ab `` then ` ab `."],
     ["inline lines", "Run ``\nab\nab\n`` now."],
     ["inline CRLF", "Try ` ab\r\nab `."],
+    ["inline html", "See <b>ab</b> and <br/> here."],
+    ["list html", "- <span>ab</span>\n- more ab"],
+    ["html comment", "<!-- 東京\n\nab -->"],
+    ["html block", "<div>\r\nab 😀\r\n</div>"],
+    ["html inert", '<script>ab</script>\n\n<img src="ab" onerror="ab"/>'],
     ["empty fence", "```\n```"],
     ["quoted code", "> ~~~js\n> ab\n>   ab\n> ~~~"],
     ["indent", "    ab\n      ab"],
@@ -139,6 +144,10 @@ export async function compatibility(index) {
         check(session.patches === rev + 1 && title.isConnected && (!grid || grid.isConnected), "remount or fallback");
         check(canonical(doc.root) === canonical(expected.root) &&
           canonical(doc.headings) === canonical(expected.headings), "tree");
+        if (!rev && name === "html inert") {
+          const host = document.querySelector("main");
+          check(!host.querySelector("script,img") && host.textContent.includes(to.split("\n")[0]), "inert markup");
+        }
         if (!rev && name === "tasks") {
           const tasks = [...document.querySelectorAll("input.scorro-task")];
           check(tasks.length === 3 && tasks.every((el, i) => el.disabled && el.checked === (i !== 1)), "task state");
@@ -169,7 +178,8 @@ export async function compatibility(index) {
       reader.close();
     }
   }
-  for (const [prior, insert] of [["- One", "    ab"], ["    first", "    ab"], ["# Notes", "~~~~\nab\n~~~"]]) {
+  for (const [prior, insert] of [["- One", "    ab"], ["    first", "    ab"], ["# Notes", "~~~~\nab\n~~~"],
+    ["# Notes", "<!-- ab"], ["# Notes", "<script>ab</div>"]]) {
     const prefix = prior + "\n\n";
     const text = prefix + "Before\n\nLast ab.";
     await reader.open({ text, revision: "0", id: "boundary" });

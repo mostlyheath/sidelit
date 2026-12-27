@@ -16,7 +16,6 @@ export function planEdit(previous, input) {
   const patch = staged.get(previous);
   if (!patch || patch.input.text !== input.text || patch.input.id !== input.id ||
       patch.input.revision !== input.revision) return incremental.planEdit(previous, input);
-  patch.used = true;
   const { first, remove, offset, line, lineDelta, source, root } = patch;
   const old = documents.blockAt(previous, first);
   const node = root.children[0];
@@ -27,9 +26,19 @@ export function planEdit(previous, input) {
       old.children[0].type === "text" && node.children[0].type === "text") {
     const paragraph = documents.translated(node, offset, line - 1, input.text);
     const doc = documents.replaceParagraph(previous, input, first, paragraph);
+    patch.doc = doc;
     if (doc) return { doc, block: first, child: 0, before: old.children[0].value, after: node.children[0].value };
   }
   return { first, remove, offset, line, lineDelta, source, root };
+}
+
+// A rejected fragment or retired DOM can cause reader.update to reopen
+// even after planning succeeds. Only its exact published model owns our hits.
+export function finishBlocks(previous, input, plan, fragment) {
+  const result = incremental.finishBlocks(previous, input, plan, fragment);
+  const patch = staged.get(previous);
+  if (patch && plan.root === patch.root) patch.doc = result?.doc;
+  return result;
 }
 
 export function simpleFragment(previous, plan) {
@@ -109,7 +118,10 @@ function indexOnly(w, doc) {
   const { send, words } = buffers(w);
   const initial = documents.findMatches(doc, query);
   if (initial.truncated || !w.index_open(documents.blockCount(doc), send(query)) ||
-      !initial.matches.every(m => w.index_seed(m.block, m.start, m.end))) throw Error("index seed rejected");
+      !initial.matches.every(m => w.index_seed(m.block, m.start, m.end))) {
+    w.index_close();
+    return;
+  }
   return {
     close: () => w.index_close(),
     hits(revision) {
@@ -117,7 +129,7 @@ function indexOnly(w, doc) {
       if (n < 0) throw Error("index revision mismatch");
       return words(n);
     },
-    patch(op, revision, previous, cache) {
+    patch(op, revision, previous, cache, nextRevision) {
       const first = locate(previous, op.from), last = locate(previous, op.to);
       if (first < 0 || last < first || last - first >= 16) return;
       const offset = documents.blockOffset(previous, first, "start");
@@ -148,27 +160,28 @@ function indexOnly(w, doc) {
            documents.blockKind(previous, last + 1) === "list")) return;
       const delta = root.position.end.line - 1 - (documents.blockAt(previous, last).position.end.line -
         documents.blockAt(previous, first).position.start.line);
-      return assemblePatch(revision + 1, previous, cache, first, remove, offset, oldEnd, raw, root, delta);
+      return assemblePatch(nextRevision, previous, cache, first, remove, offset, oldEnd, raw, root, delta);
     },
   };
 }
 
 export async function attach(reader, index = false) {
   const w = await wasm();
-  const model = index ? indexOnly(w, reader.document) : rust(w, reader.document.input.text, false, query);
-  const cache = {};
-  let revision = 0;
+  let model = index ? indexOnly(w, reader.document) : rust(w, reader.document.input.text, false, query, true);
+  let cache = {};
+  let revision = 0, wireRevision = 0;
   let current = reader.document;
   const session = {
     patches: 0, searches: 0, fallback: 0,
     stride: index ? 3 : 5,
-    hits: () => index ? model.hits(revision) : model.hits(true),
-    source: index ? undefined : () => model.source(),
+    hits: () => index ? model?.hits(wireRevision) : model?.hits(true),
+    get source() { return index ? undefined : model?.source; },
     linear: () => w.memory.buffer.byteLength,
     close() {
       sessions.delete(current);
       current = undefined;
-      model.close();
+      model?.close();
+      model = undefined;
     },
     async apply(op, expected) {
       const previous = reader.document;
@@ -177,17 +190,17 @@ export async function attach(reader, index = false) {
       if (!Number.isSafeInteger(op.from) || !Number.isSafeInteger(op.to) || op.from < 0 ||
           op.from > op.to || op.to > previous.input.text.length || typeof op.insert !== "string")
         throw RangeError("invalid edit");
-      if (session.fallback) {
-        const doc = await reader.update(replace(previous.input, op, revision + 1));
-        current = doc;
-        revision++;
-        return doc;
-      }
       sessions.delete(previous);
       let patch;
       try {
-        if (op.insert.length <= 8192 && op.insert.isWellFormed()) {
-          if (index) patch = model.patch(op, revision, previous, cache);
+        // Re-seed a retired index from the actual reader revision. A full
+        // Rust session cannot assume it can parse the whole document again.
+        if (index && !model) {
+          model = indexOnly(w, previous);
+          wireRevision = 0;
+        }
+        if (model && op.insert.length <= 8192 && op.insert.isWellFormed()) {
+          if (index) patch = model.patch(op, wireRevision, previous, cache, revision + 1);
           else if (model.edit(op, revision, true)) patch = patchFor(w, revision + 1, previous, cache);
         }
       } catch (error) {
@@ -197,22 +210,23 @@ export async function attach(reader, index = false) {
           throw error;
         }
       }
-      if (!patch) {
-        session.fallback++;
-        session.close();
-        current = await reader.update(replace(previous.input, op, revision + 1));
-        revision++;
-        return current;
-      }
-      staged.set(previous, patch);
+      if (patch) staged.set(previous, patch);
       try {
-        const doc = await reader.update(patch.input);
-        if (!patch.used || reader.document !== doc || doc.input.revision !== String(revision + 1))
+        const doc = await reader.update(patch?.input ?? replace(previous.input, op, revision + 1));
+        if (reader.document !== doc || doc.input.revision !== String(revision + 1))
           throw Error("patch was superseded");
         revision++;
         current = doc;
-        sessions.set(current, session);
-        session.patches++;
+        if (patch?.doc === doc) {
+          wireRevision++;
+          sessions.set(current, session);
+          session.patches++;
+        } else {
+          session.fallback++;
+          model?.close();
+          model = undefined;
+          cache = {};
+        }
         return doc;
       } catch (error) {
         session.close();
@@ -222,7 +236,7 @@ export async function attach(reader, index = false) {
       }
     },
   };
-  sessions.set(current, session);
+  if (model) sessions.set(current, session);
   return session;
 }
 

@@ -180,12 +180,31 @@ describe("structural updates", () => {
       expect(updateDocument(parseDocument(input(a, "1")), input(b))).toEqual(parseDocument(input(b)));
     });
 
+  it.each(["See <b>ab</b> and <br/>.", "<!-- ab\n\n東京 -->", "<div>\nab\n</div>",
+    "<SCRIPT>\nab\n</ScRiPt>", "<![CDATA[ab]]>", "<?ab?>", "- Try <i>ab</i>"])(
+    "keeps bounded HTML literal and local for %j", value => {
+      const first = parseDocument(input("# Start\n\nOld.\n\nLast ab.", "1"));
+      findMatches(first, "ab");
+      const next = updateDocument(first, input(first.input.text.replace("Old.", value)));
+      expect(next.root.children[0]).toBe(first.root.children[0]);
+      expect(next.root).toEqual(parseTree(next.input.text));
+      const matches = findMatches(next, "ab").matches;
+      expect(matches).toHaveLength(2);
+      const start = next.input.text.indexOf("ab");
+      expect(sourceRanges(next, matches[0])).toEqual([{ start, end: start + 2 }]);
+      const undone = updateDocument(next, input(first.input.text, "3"));
+      expect(undone.root).toEqual(first.root);
+      expect(undone.root.children[0]).toBe(first.root.children[0]);
+    });
+
   it.each([["Plain\n\n\tcode", "Plain\n\n1. Item\n\n\tcode"],
     ["- Item\n\nBetween\n\n    code", "- Item\n\n    code"],
     ["- One\n\nDivider\n\n- Two", "- One\n\n- Two"],
     ["# A\n\nPlain\n\n[ref]: url", "# A\n\n[ref]\n\n[ref]: url"],
     ["# A\n\nPlain\n\nTail", "# A\n\n~~~\n\nTail"],
     ["# A\n\nPlain\n\nTail", "# A\n\n<div>\n\nTail"],
+    ...["<!-- ab", "<?ab", "<![CDATA[ab>", "<script>ab</div>", "<pre>ab<br/>", "<textarea>ab"].map(
+      opener => ["# A\n\nPlain\n\nTail", "# A\n\n" + opener + "\n\nTail"]),
     ["# A\n\nPlain\n\nTail", "# A\n\n~~~\n    ~~~\n\nTail"],
     ["# A\n\nPlain\n\nTail", "# A\n\n```mermaid\ngraph TD\n```\n\nTail"],
     ["- A\n\nPlain\n\nTail", "- A\n\n    indented\n\nTail"],

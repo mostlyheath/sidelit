@@ -31,7 +31,7 @@ enum Kind {
     Deleted,
     Image,
     Display,
-    Comment,
+    Html,
     TableCode,
     RaggedRow,
     Escaped,
@@ -47,6 +47,8 @@ enum Kind {
     Fenced,
     Indented,
     HardBreak,
+    ImageReference,
+    Unresolved,
 }
 
 // Most bytes are ASCII. Store only changes to the byte-to-UTF-16 delta.
@@ -67,7 +69,13 @@ fn offsets(text: &str) -> impl Fn(usize) -> u32 {
 
 // A literal event may start *after* an escape. Inspect its neighbors in
 // the source and check possible GFM constructs in one pass over the bytes.
-fn plain_text(source: &[u8], start: usize, raw: &[u8], literal_emphasis: bool) -> bool {
+fn plain_text(
+    source: &[u8],
+    start: usize,
+    raw: &[u8],
+    literal_emphasis: bool,
+    session: bool,
+) -> bool {
     if start > 0 && source[start - 1] == b'\\' {
         return false;
     }
@@ -75,6 +83,23 @@ fn plain_text(source: &[u8], start: usize, raw: &[u8], literal_emphasis: bool) -
         let at = start + i;
         match byte {
             b'*' | b'_' if literal_emphasis => continue,
+            b'[' if session && source.get(at + 1) != Some(&b'^') => continue,
+            b']' | b'>' | b'`' if session => continue,
+            // A literal strike run can change whether a neighboring
+            // emphasis marker opens or closes under GFM.
+            b'~' if session
+                && !matches!(source.get(at + 1), Some(b'*' | b'_'))
+                && !(at > 0 && matches!(source[at - 1], b'*' | b'_'))
+                && (source.get(at + 1) == Some(&b'~') || (at > 0 && source[at - 1] == b'~')) =>
+            {
+                continue
+            }
+            b'\\' if session && !source.get(at + 1).is_some_and(u8::is_ascii_punctuation) => {
+                continue
+            }
+            b'<' if session && !source.get(at + 1).is_some_and(|c| matches!(c, b'!' | b'?')) => {
+                continue
+            }
             b'$' | b'[' | b']' | b'>' | b'~' | b'\\' | b'*' | b'`' => return false,
             b':' if raw[i..].starts_with(b"://") => return false,
             b'w' | b'W'
@@ -169,6 +194,116 @@ fn fence_body_end(raw: &str) -> Option<usize> {
         .then_some(body.len())
 }
 
+// Most HTML blocks stop at a blank line. The other forms can consume
+// later blocks even across a gap, so require a terminator in this region.
+fn bounded_html(raw: &str) -> bool {
+    let s = raw.trim_start_matches(' ');
+    for (open, close) in [
+        ("<!--", "-->"),
+        ("<?", "?>"),
+        ("<![CDATA[", "]]>"),
+        ("<!", ">"),
+    ] {
+        if let Some(body) = s.strip_prefix(open) {
+            return body
+                .split_once(close)
+                .is_some_and(|(_, rest)| !rest.contains('\n'));
+        }
+    }
+    for (open, close) in [
+        ("<pre", "</pre>"),
+        ("<script", "</script>"),
+        ("<style", "</style>"),
+        ("<textarea", "</textarea>"),
+    ] {
+        if s.get(..open.len())
+            .is_some_and(|p| p.eq_ignore_ascii_case(open))
+        {
+            // Pulldown can miss a mixed-case closer. A later paragraph
+            // must never be swallowed as part of the raw text.
+            let lower = s.to_ascii_lowercase();
+            return lower.split_once(close).is_some_and(|(body, rest)| {
+                !rest.contains('\n')
+                    && !["</pre>", "</script>", "</style>", "</textarea>"]
+                        .iter()
+                        .any(|tag| body.contains(tag))
+            });
+        }
+    }
+    s.starts_with('<')
+}
+
+// Pulldown drops body cells beyond the header width. Restore only plain
+// trailing cells for which the literal source also gives the visible text.
+fn extra_cells(
+    mut rest: &str,
+    mut start: usize,
+    out: &mut Vec<u32>,
+    utf16: &impl Fn(usize) -> u32,
+) -> Option<()> {
+    while !rest.is_empty() {
+        let after = rest.strip_prefix('|')?;
+        let (raw, tail) = after.split_once('|').unwrap_or((after, ""));
+        let final_cell = tail.trim_matches([' ', '\t']).is_empty();
+        let width = if final_cell {
+            rest.len()
+        } else {
+            1 + raw.len()
+        };
+        let trimmed = raw.trim_start_matches([' ', '\t']);
+        let value = trimmed.trim_end_matches([' ', '\t']);
+        let from = start + 1 + raw.len() - trimmed.len();
+        let next = out.len() + if value.is_empty() { 4 } else { 8 };
+        if next > MAX_WORDS || !value.chars().all(|c| c.is_alphanumeric() || c == ' ') {
+            return None;
+        }
+        out.extend([
+            Kind::Cell as u32,
+            utf16(start),
+            utf16(start + width),
+            next as u32,
+        ]);
+        if !value.is_empty() {
+            out.extend([
+                Kind::Text as u32,
+                utf16(from),
+                utf16(from + value.len()),
+                next as u32,
+            ]);
+        }
+        start += width;
+        rest = &rest[width..];
+    }
+    Some(())
+}
+
+fn possible_table(raw: &str) -> bool {
+    if !raw.contains('\n') || !raw.contains(['|', ':']) {
+        return false;
+    }
+    let mut prev = "";
+    for line in raw.lines() {
+        let line = line
+            .trim_start_matches(['>', ' ', '\t'])
+            .trim_end_matches([' ', '\t']);
+        if !prev.is_empty()
+            && line.contains('-')
+            && line.contains(['|', ':'])
+            && line.trim_matches([' ', '\t', '|', ':', '-']).is_empty()
+        {
+            let columns = |s: &str| {
+                let left = s.strip_prefix('|').unwrap_or(s);
+                left.strip_suffix('|').unwrap_or(left).split('|').count()
+            };
+            if prev.contains('\\') || columns(prev) == columns(line) {
+                return true;
+            }
+        }
+        prev = line;
+    }
+    false
+}
+
 fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
     if session && text.len() <= MAX_BYTES && text.contains('\r') {
         // Pulldown normalizes CRLF inside code events. Parse a single
@@ -208,21 +343,28 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
         options |= Options::ENABLE_TASKLISTS;
     }
     let mut literal_emphasis = false;
+    let mut possible_destination = false;
     let parser = Parser::new_ext(text, options);
     // Pulldown resolves references but omits their definitions from the
-    // event stream. Restore only isolated, single-line top-level records.
+    // event stream. Restore top-level definitions, including adjacent
+    // ones and those with a destination or title on the following line.
     let mut definitions = Vec::new();
     for (_, def) in parser.reference_definitions().iter() {
-        let span = def.span.clone();
+        let mut span = def.span.clone();
         let raw = text.get(span.clone())?;
+        let indent = text[..span.start].rsplit('\n').next()?;
         if !session
             || raw.starts_with("[^")
-            || raw.contains('\n')
-            || (span.start != 0 && !text[..span.start].ends_with("\n\n"))
-            || (!matches!(&text[span.end..], "" | "\n") && !text[span.end..].starts_with("\n\n"))
+            || indent.len() > 3
+            || !indent.trim_matches(' ').is_empty()
         {
             return None;
         }
+        let rest = text[span.end..].trim_start_matches([' ', '\t']);
+        if !rest.is_empty() && !rest.starts_with('\n') {
+            return None;
+        }
+        span.end = text.len() - rest.len();
         definitions.push(span);
     }
     definitions.sort_unstable_by_key(|s| s.start);
@@ -231,11 +373,13 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
     let mut stack = Vec::new();
     let mut fence = false;
     let mut code_end = None;
-    let mut comment = false;
+    let mut html_block = false;
     let mut cell = false;
     let mut columns = 0;
+    let mut row = 0..0;
+    let mut table_indent = "";
     let mut skip_row = false;
-    let mut events = parser.into_offset_iter();
+    let mut events = parser.into_offset_iter().peekable();
     loop {
         let next = events.next();
         if stack.is_empty() {
@@ -244,12 +388,26 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                 if out.len() >= MAX_WORDS {
                     return None;
                 }
+                // mdast can start a setext heading at the preceding
+                // definition, giving two blocks overlapping positions.
+                if matches!(next, Some((Event::Start(Tag::Heading { .. }), _)))
+                    && !text[boundary..].starts_with('#')
+                    && text[span.end..boundary].matches('\n').nth(1).is_none()
+                {
+                    return None;
+                }
                 out.extend([
                     Kind::Definition as u32,
                     utf16(span.start),
                     utf16(span.end),
                     (out.len() + 4) as u32,
                 ]);
+            }
+            // Never move a list or quote's definition to the root.
+            if let Some((_, range)) = &next {
+                if definitions.peek().is_some_and(|s| s.start < range.end) {
+                    return None;
+                }
             }
         }
         let Some((event, range)) = next else { break };
@@ -263,12 +421,31 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
         let raw = text.get(range)?;
         if session && stack.is_empty() && matches!(event, Event::Start(_)) {
             literal_emphasis = allow_literal_emphasis(raw.as_bytes())?;
+            possible_destination = raw.contains("](");
         }
         let mut end = start + raw.trim_end_matches('\n').len();
         let mut container = false;
         let kind = match event {
             Event::End(tag) => {
                 let i: usize = stack.pop()?;
+                if session && tag == TagEnd::TableRow && !row.is_empty() {
+                    extra_cells(text.get(row.clone())?, row.start, out, &utf16)?;
+                }
+                if tag == TagEnd::Table {
+                    // A lone pipe or other continuation can extend a GFM
+                    // table even if pulldown ended it at the previous row.
+                    let rest = &text[end..];
+                    let interrupted = session
+                        && (rest.starts_with("\n>\n")
+                            || (stack.is_empty()
+                                && matches!(
+                                    events.peek(),
+                                    Some((Event::Start(Tag::List(_) | Tag::BlockQuote(None)), _))
+                                )));
+                    if !matches!(rest, "" | "\n") && !rest.starts_with("\n\n") && !interrupted {
+                        return None;
+                    }
+                }
                 out[i + 3] = out.len() as u32;
                 // The list event can extend into the indentation before
                 // the next block. Its final item owns the actual end.
@@ -277,7 +454,7 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                 }
                 fence = false;
                 code_end = None;
-                comment = false;
+                html_block = false;
                 if out[i] == Kind::Cell as u32 {
                     cell = false;
                 }
@@ -286,8 +463,20 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
             Event::Start(tag) => {
                 container = true;
                 match tag {
-                    // A single top-level comment on its own line is inert
-                    // mdast HTML. Leave inline and multiline HTML to remark.
+                    // Keep HTML as a single literal, never as elements. Nested
+                    // blocks can omit container prefixes inside the payload.
+                    Tag::HtmlBlock if session && stack.is_empty() => {
+                        let line = text[..start].rfind('\n').map_or(0, |i| i + 1);
+                        if !text[line..start].trim_matches(' ').is_empty()
+                            || !bounded_html(&text[line..end])
+                        {
+                            return None;
+                        }
+                        start = line;
+                        html_block = true;
+                        Kind::Html
+                    }
+                    // The standalone trial accepts only a single-line comment.
                     Tag::HtmlBlock
                         if stack.is_empty()
                             && (start == 0 || text.as_bytes()[start - 1] == b'\n')
@@ -296,8 +485,13 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                                 .and_then(|s| s.strip_suffix(" -->"))
                                 .is_some_and(|s| !s.contains(['<', '>', '\n'])) =>
                     {
-                        comment = true;
-                        Kind::Comment
+                        html_block = true;
+                        Kind::Html
+                    }
+                    // GFM can interrupt a paragraph with a table even when
+                    // pulldown kept its header and delimiter as prose.
+                    Tag::Paragraph | Tag::Heading { .. } if session && possible_table(raw) => {
+                        return None
                     }
                     Tag::Paragraph => Kind::Paragraph,
                     Tag::Heading { .. } if session || raw.starts_with('#') => Kind::Heading,
@@ -375,17 +569,40 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                         link_type: LinkType::Inline,
                         title,
                         ..
-                    } if title.is_empty() => Kind::Image,
+                    } if session || title.is_empty() => Kind::Image,
+                    Tag::Image { link_type, .. } if session => {
+                        match link_type {
+                            LinkType::Reference | LinkType::Shortcut => {}
+                            LinkType::Collapsed => {
+                                text.get(end..)?.strip_prefix("[]")?;
+                                end += 2;
+                            }
+                            _ => return None,
+                        }
+                        Kind::ImageReference
+                    }
                     Tag::Strong => Kind::Strong,
                     Tag::Emphasis => Kind::Emphasis,
                     Tag::Table(cols) => {
-                        // A lone pipe or other continuation can extend a GFM
-                        // table even if pulldown ended it at the previous row.
-                        if !matches!(&text[end..], "" | "\n") && !text[end..].starts_with("\n\n") {
+                        // Parsers disagree about pipes after a run of
+                        // escapes, including inside link destinations.
+                        if raw.contains(r"\\|") {
                             return None;
                         }
+                        table_indent = text[..start].rsplit('\n').next()?;
                         columns = cols.len();
                         Kind::Table
+                    }
+                    Tag::TableHead | Tag::TableRow if session => {
+                        let indent = text[..start].rsplit('\n').next()?;
+                        if raw.starts_with('<')
+                            || indent.contains('\t')
+                            || (indent.ends_with("    ") && indent != table_indent)
+                        {
+                            return None;
+                        }
+                        row = start..end;
+                        Kind::Row
                     }
                     // Pulldown pads or truncates to the header width. GFM
                     // source positions require the cells actually present.
@@ -404,6 +621,38 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                         if raw.starts_with('|') && raw.trim_end_matches('\n').ends_with('|') =>
                     {
                         Kind::Row
+                    }
+                    Tag::TableCell if session => {
+                        // Ignore synthetic padding. Real cells own their
+                        // preceding pipe and any final pipe and whitespace.
+                        if row.is_empty() {
+                            if !raw.is_empty()
+                                || !matches!(events.next()?, (Event::End(TagEnd::TableCell), _))
+                            {
+                                return None;
+                            }
+                            continue;
+                        }
+                        let left = row.start;
+                        let prefix = text.get(left..start)?;
+                        if !matches!(prefix, "" | "|") {
+                            return None;
+                        }
+                        start = left;
+                        let tail = text.get(end..row.end)?;
+                        if let Some(rest) = tail.strip_prefix('|') {
+                            if raw.ends_with('\\') {
+                                return None;
+                            }
+                            if rest.trim_matches([' ', '\t']).is_empty() {
+                                end = row.end;
+                            }
+                        } else if !tail.is_empty() {
+                            return None;
+                        }
+                        row.start = end;
+                        cell = true;
+                        Kind::Cell
                     }
                     Tag::TableCell => {
                         // mdast includes the opening pipe and the last closing pipe.
@@ -447,14 +696,48 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
             }
             Event::Rule => Kind::Rule,
             Event::HardBreak if session && raw.ends_with('\n') => {
+                // mdast omits hard breaks while flattening an image label.
+                if stack
+                    .iter()
+                    .any(|&i| out[i] == Kind::Image as u32 || out[i] == Kind::ImageReference as u32)
+                {
+                    continue;
+                }
                 end = start + raw.len();
+                // After a failed link destination mdast can include the
+                // following list indent in the hard break's source span.
+                if possible_destination
+                    && matches!(text.as_bytes().get(end), Some(b' ' | b'\t'))
+                    && stack.iter().any(|&i| out[i] == Kind::List as u32)
+                {
+                    return None;
+                }
                 Kind::HardBreak
             }
             Event::SoftBreak if raw == "\n" => {
                 end = start + 1;
                 Kind::SoftBreak
             }
-            Event::Html(_) if comment => continue,
+            Event::Html(_) if html_block => continue,
+            Event::InlineHtml(value)
+                if session
+                    && value.as_ref() == raw
+                    && (!raw.contains('\n')
+                        || (stack.len() == 1 && !raw.contains("\n ") && !raw.contains("\n\t"))) =>
+            {
+                // A stand-alone tag on a lazy continuation line can end
+                // a list or quote instead of extending its paragraph.
+                if text[..start]
+                    .trim_end_matches([' ', '\t', '>'])
+                    .ends_with('\n')
+                    && stack
+                        .iter()
+                        .any(|&i| out[i] == Kind::List as u32 || out[i] == Kind::Blockquote as u32)
+                {
+                    return None;
+                }
+                Kind::Html
+            }
             Event::Text(_) if fence => continue,
             Event::Text(value) if code_end.is_some() => {
                 // Keep literal spans, including interior newlines, so that
@@ -476,10 +759,7 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                     && value.as_ref() == raw
                     && start > 0
                     && text.as_bytes()[start - 1] == b'\\'
-                    && raw
-                        .as_bytes()
-                        .first()
-                        .is_some_and(|c| b"*_|~()".contains(c)) =>
+                    && raw.as_bytes().first().is_some_and(u8::is_ascii_punctuation) =>
             {
                 if (start > 1 && text.as_bytes()[start - 2] == b'\\')
                     || !plain_text(
@@ -487,6 +767,7 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                         start + 1,
                         &raw.as_bytes()[1..],
                         literal_emphasis,
+                        session,
                     )
                 {
                     return None;
@@ -496,27 +777,47 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
             }
             Event::Text(value)
                 if session
-                    && matches!(
-                        (raw, value.as_ref()),
-                        ("&amp;", "&")
-                            | ("&lt;", "<")
-                            | ("&gt;", ">")
-                            | ("&quot;", "\"")
-                            | ("&apos;", "'")
-                    ) =>
+                    && raw.starts_with('&')
+                    && raw.ends_with(';')
+                    && value.as_ref() != raw =>
             {
-                Kind::Entity
+                // One or two Unicode scalars, each packed above the low
+                // byte of a record tag. Both refer to the same raw span.
+                let n = value.chars().count();
+                let next = out.len() + n * 4;
+                if !(1..=2).contains(&n) || next > MAX_WORDS || stack.len() >= 63 {
+                    return None;
+                }
+                for c in value.chars() {
+                    out.extend([
+                        Kind::Entity as u32 | (c as u32) << 8,
+                        utf16(start),
+                        utf16(end),
+                        next as u32,
+                    ]);
+                }
+                continue;
             }
             Event::Text(value) if value.as_ref() == raw => {
                 let autolink = stack.last().is_some_and(|&i| {
                     out[i] == Kind::Autolink as u32 || out[i] == Kind::Email as u32
                 });
                 if !autolink
-                    && !plain_text(text.as_bytes(), start, raw.as_bytes(), literal_emphasis)
+                    && !plain_text(
+                        text.as_bytes(),
+                        start,
+                        raw.as_bytes(),
+                        literal_emphasis,
+                        session,
+                    )
                 {
                     return None;
                 }
-                Kind::Text
+                if session && !autolink && raw.contains('[') {
+                    Kind::Unresolved
+                } else {
+                    Kind::Text
+                }
             }
             Event::Code(value) => {
                 let code = raw.strip_prefix('`')?.strip_suffix('`')?;
@@ -672,7 +973,7 @@ mod tests {
             &mut words,
         )
         .unwrap();
-        assert_eq!(&words[..4], &[Kind::Comment as u32, 0, 11, 4]);
+        assert_eq!(&words[..4], &[Kind::Html as u32, 0, 11, 4]);
         assert!(words
             .as_chunks::<4>()
             .0

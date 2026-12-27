@@ -94,9 +94,11 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
       return true;
     }
     if (node.type === "definition") return !range!.intersectsNode(el);
-    if (node.type === "text" || node.type === "inlineCode" || node.type === "code") {
+    if (node.type === "text" || node.type === "inlineCode" || node.type === "code" || node.type === "html") {
       const value = node.value;
       if (node.type === "code" && el.nodeName !== "PRE") return false;
+      if (node.type === "html" && (!(el instanceof HTMLElement) || !el.matches("code.scorro-source") ||
+          el.firstChild?.nodeType !== Node.TEXT_NODE)) return false;
       if (el.textContent !== value) return false;
       // Code has one or two wrappers. Element boundaries count children, text boundaries count UTF-16.
       let leaf = el;

@@ -9,6 +9,9 @@ interface Index {
 }
 const active = new WeakMap<ScorroDocument, Index>();
 const capacity = 1000;
+// A single structural edit may add 16 unsearched blocks even when
+// the cached query already has exactly the maximum number of hits.
+const entryLimit = capacity + 16;
 
 export function rememberSearch(doc: ScorroDocument, needle: string, hits: ScorroMatch[]) {
   if (hits.length > capacity) return;
@@ -21,8 +24,14 @@ export function rememberSearch(doc: ScorroDocument, needle: string, hits: Scorro
   });
 }
 
-function numberOf(entry: Entry) {
-  return typeof entry === "number" ? entry : entry.block;
+function lowerBound(entries: Entry[], block: number, lo = 0) {
+  let hi = entries.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1, entry = entries[mid];
+    if ((typeof entry === "number" ? entry : entry.block) < block) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 export function reviseSearch(previous: ScorroDocument, next: ScorroDocument,
@@ -31,16 +40,20 @@ export function reviseSearch(previous: ScorroDocument, next: ScorroDocument,
   if (!index) return;
   const entries = index.entries;
   const shift = added - removed;
-  let start = 0;
-  while (start < entries.length && numberOf(entries[start]) < first) start++;
+  const start = lowerBound(entries, first);
   if (removed === 1 && added === 1 && entries[start] === first) {
     // Another keystroke in the same pending paragraph needs no new work.
     active.set(next, index);
     return;
   }
-  let end = start;
-  while (end < entries.length && numberOf(entries[end]) < first + removed) end++;
-  if (entries.length - (end - start) + added > capacity) return;
+  const end = lowerBound(entries, first + removed, start);
+  if (entries.length - (end - start) + added > entryLimit) return;
+  if (removed === 1 && added === 1) {
+    const updated = entries.slice();
+    updated.splice(start, end - start, first);
+    active.set(next, { needle: index.needle, entries: updated });
+    return;
+  }
   const updated = entries.slice(0, start);
   for (let i = first; i < first + added; i++) updated.push(i);
   for (let i = end; i < entries.length; i++) {
@@ -56,16 +69,22 @@ export function resumeSearch(doc: ScorroDocument, needle: string, limit: number,
   scan: (block: number) => boolean, matches: ScorroMatch[]) {
   const index = active.get(doc);
   if (index?.needle !== needle) return;
-  let changed = false;
-  for (const entry of index.entries) {
+  // Share unchanged private hits across revisions. Only new results and
+  // the copies handed to the caller need their own match objects.
+  let updated: Entry[] | undefined;
+  for (let i = 0; i < index.entries.length; i++) {
+    const entry = index.entries[i];
     if (typeof entry === "number") {
-      changed = true;
+      const before = matches.length;
       if (!scan(entry)) return { matches, truncated: true };
+      updated ??= index.entries.slice(0, i);
+      for (let j = before; j < matches.length && j < capacity; j++) updated.push({ ...matches[j] });
     } else {
       if (matches.length >= limit) return { matches, truncated: true };
       matches.push({ ...entry });
+      updated?.push(entry);
     }
   }
-  if (changed) rememberSearch(doc, needle, matches);
+  if (updated && matches.length <= capacity) active.set(doc, { needle: index.needle, entries: updated });
   return { matches, truncated: false };
 }

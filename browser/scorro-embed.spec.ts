@@ -891,6 +891,38 @@ test("editing quoted code preserves the page and maps repeated text past its con
     detached: true, revision: "2", reopened: true, swallowed: true });
 });
 
+test("local HTML edits stay literal and searchable while open blocks trigger a fresh parse", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host }) => {
+    const input = (body: string, revision: string) => ({
+      id: "literal", revision, text: "# Start\n\n" + body + "\n\n## Tail",
+    });
+    await a.open(input("Change me.", "0"));
+    const title = host.querySelector("h1")!;
+    const sample = '<div>\n<img src="never.png" onerror="throw 1">\n</div>\n\nSee <b>ab</b>.';
+    await a.update(input(sample, "1"));
+    const inline = host.querySelector("p .scorro-source")!;
+    const leaf = inline.firstChild!;
+    document.getSelection()!.setBaseAndExtent(leaf, 0, leaf, 3);
+    const selection = a.selection();
+    const wrapper = document.createElement("span");
+    wrapper.append(leaf);
+    inline.append(wrapper);
+    document.getSelection()!.setBaseAndExtent(leaf, 0, leaf, 3);
+    const rejected = !a.selection();
+    inline.replaceChildren(leaf);
+    const patched = { same: title.isConnected, literal: host.textContent!.includes("never.png"),
+      elements: host.querySelectorAll("img,b").length, hits: a.find("never.png").matches.length,
+      quote: selection?.quote, start: selection?.ranges[0].start, expected: a.document!.input.text.indexOf("<b>") };
+    const next = await a.update(input("<!-- open", "2"));
+    return { patched, rejected, detached: !title.isConnected, headings: next.headings.length,
+      tail: host.querySelector("h2") !== null };
+  });
+  expect(result.patched).toEqual({ same: true, literal: true, elements: 0, hits: 1,
+    quote: "<b>", start: result.patched.expected, expected: expect.any(Number) });
+  expect(result).toMatchObject({ rejected: true, detached: true, headings: 1, tail: false });
+});
+
 test("syntax colors respect the fence language, selection, theme and pane lifetime", async ({ page }) => {
   const harness = await embed(page);
   const sample = '# Example\n\n~~~RS\npub fn answer() -> i32 { 42 } // 東京\n~~~\n\nTail.';

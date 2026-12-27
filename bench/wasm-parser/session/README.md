@@ -2,6 +2,39 @@
 
 Can Scorro keep the document and live search results in Rust between edits, without rebuilding a JavaScript tree on every keystroke? This benchmark uses the optional `session` feature of the [Wasm parser crate](../Cargo.toml). It changes no public API. The standalone page runs in headless Chromium on Linux.
 
+## Reader compatibility
+
+Run `pnpm test:scorro:compat` from the repository root with the workspace dependencies, Playwright Chromium and the Rust `wasm32-unknown-unknown` target installed. It builds the engine and the session module, checks the parser and exercises real reader updates in Chromium.
+
+The [mounted results](../results/reader-conformance.jsonl) cover 694 inputs from the pinned pulldown-cmark 0.13.0 test suites. Each input replaces a paragraph, both as a complete file and between unchanged blocks. The test preserves final newlines, reverses the edit and checks both revisions against a fresh Scorro parse. It verifies the source, tree including positions, headings, mounted block count, three searches, source ranges and rejection of stale navigation.
+
+| Reader | Whole file | Between blocks |
+| --- | ---: | ---: |
+| Standard reader | 694/694 | 694/694 |
+| Rust session with fallback | 694/694 | 694/694 |
+| Rust index with fallback | 694/694 | 694/694 |
+
+The oracle is Scorro's existing Markdown behavior. These results measure parity with that behavior. They do not establish compliance with every CommonMark or GFM rule. The Rust module and adapter remain exclusive to this trial.
+
+The [isolated comparison](../results/reader-spec.jsonl) accepted **643 of 694** inputs directly through the Rust session and JavaScript decoder, retaining all 483 previous matches. It also accepted 59,129 of 92,128 generated inputs without a mismatch. Additions include formatted image alternatives, adjacent definitions, Unicode labels, character references, escaped destinations, optional outer table pipes and uneven rows.
+
+The mounted reader applies stricter checks. For example, a local edit cannot safely change a definition used by a distant link. Out of 694 forward replacements between blocks, the index variant published 484 Rust patches. The standard reader handled the other 210. On undo, the index published 573 patches because it can restart from a verified reader revision after a fallback. The full session stays in JavaScript after a decline. See the [adapter](adapter.mjs) and [mounted checks](reader.mjs).
+
+### Performance after the compatibility changes
+
+Each comparison alternates the run order for four pairs of 1,000 edits. The reader searches for `ab` after every edit. Native Chromium Find runs once at the end of each sequence. The edit metric below is the median of four per-run p99 values. Four native probes per build can expose a possible regression but are too few to certify the native Find budget.
+
+With the [experimental block registry](../results/reader-manual.jsonl), the standard reader and index variant measured 8.25 ms and 3.70 ms for edits. Native Find medians were 68.40 ms and 78.75 ms respectively. This exceeded the 10% budget in this sample. Both builds returned 5,860 cumulative matches per run and indexed Find p99 stayed at 0.1 ms.
+
+With [standard DOM attributes on both sides](../results/reader-same-dom.jsonl), median edit p99 was 8.0 ms for the standard reader and 6.4 ms for the index variant. Median cumulative update and search time fell from 901.6 ms to 379.9 ms. Indexed Find p99 remained 0.1 ms. Native Find medians were 66.15 ms and 67.45 ms, a difference of about 2%. Keep the standard attributes for further integration testing.
+
+To reproduce the comparison, build the engine and session module first with `pnpm test:scorro:compat`, then run these commands serially.
+
+```sh
+pnpm exec node bench/wasm-parser/session/run-reader.mjs 1000 4 --index --candidate-registry
+pnpm exec node bench/wasm-parser/session/run-reader.mjs 1000 4 --index
+```
+
 ## What the four versions do
 
 | Model | Input for one edit | State kept between edits |
@@ -104,6 +137,14 @@ In [one mixed 1,000-edit run](../results/code-manual.jsonl), the index handled e
 The [session comparison](../results/syntax-spec.jsonl) retained all 416 previous matches and added 14 for **430 of 694** pinned inputs. The remaining 264 require fallback. The session verifies the parser's normalized code against the source before retaining literal backticks, padding boundaries and physical line endings. The generated code span suite accepted 1,006 of 1,440 inputs with no mismatches. Both Rust modes passed [38 mounted edits and reversals](../results/syntax-compat.jsonl).
 
 Highlighting runs in the reader independently of the parser. In [one mixed run](../results/syntax-manual.jsonl) with highlighting enabled, both readers reported 5,860 cumulative hits and a search p99 of 0.1 ms. The Rust index handled all 1,000 patches and searches, with edit p99 of 2.4 ms and a maximum of 5.7 ms. The single native Find probes took 63.6 ms for the standard reader and 68.8 ms for the index variant. This run also varies DOM bookkeeping and does not isolate the cost of highlighting.
+
+## Literal HTML
+
+The [session comparison](../results/html-spec.jsonl) matched **483 of 694** pinned inputs, preserving all 430 earlier matches and adding 53. The other 211 inputs need fallback. A separate generated suite combined tags, comments, raw text and declarations with surrounding Markdown and LF or CRLF. Of 5,040 cases, 3,795 matched and 1,245 were declined. No accepted case differed from the JavaScript tree, visible text or search results.
+
+HTML stays searchable literal text. Raw text and comments can cross blank lines, so edits require a terminator within the region. The trial declines uncertain boundaries, including a mixed-case closing tag when the parser continues past it and a standalone inline tag on a lazy list or quote continuation. The [mounted checks](../results/html-compat.jsonl) cover 43 edits and their reversals per Rust mode. The checks also verify that a script and an image remain text and that open comments and raw text trigger fallback.
+
+In [one 1,000-edit run](../results/html-manual.jsonl), both paths returned 5,860 cumulative hits with search p99 at 0.1 ms. The index variant handled every patch and query. Its edit p99 was 3.8 ms and its maximum was 10.1 ms. The standard reader measured 7.8 ms and 37.2 ms respectively. The variant also changes DOM bookkeeping. This comparison cannot attribute the difference to Rust alone.
 
 ## Reproduce
 

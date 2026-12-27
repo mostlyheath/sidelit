@@ -1,18 +1,14 @@
-// Use the input strings shipped with the pinned parser, without copying
-// upstream test files into this repository. Scorro's mdast is the oracle.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { inlineCases } from "./inline-cases.mjs";
+import { linkCases } from "./link-cases.mjs";
+import { tableCases } from "./table-cases.mjs";
+import { fixtures, version } from "./fixtures.mjs";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parseTree } from "../../packages/engine/dist/parse.js";
 import { plainText } from "../../packages/engine/dist/document.js";
 import { createParser, decode, recoverRow } from "./model.mjs";
 
-const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--offline", "--locked",
-  "--format-version", "1", "--manifest-path", "bench/wasm-parser/Cargo.toml"], { encoding: "utf8" }));
-const crate = metadata.packages.find(pkg => pkg.name === "pulldown-cmark");
-const dir = join(dirname(crate.manifest_path), "tests/suite");
 const session = process.argv[2] === "--session";
 const path = session ? process.argv.slice(3).find(arg => !arg.startsWith("--")) ??
   "test-results/scorro-session/cargo/wasm32-unknown-unknown/release/scorro_wasm_trial.wasm"
@@ -96,14 +92,10 @@ function* generated() {
   }
 }
 
-for (const suite of ["spec", "gfm_table", "table", "gfm_strikethrough", "gfm_tasklist"]) {
-  const source = readFileSync(join(dir, suite + ".rs"), "utf8");
-  const inputs = [...source.matchAll(/fn (\w+)\(\) \{\s+let original = r##"([\s\S]*?)"##;/g)];
-  assert.ok(inputs.length);
-  assert.equal(inputs.length, source.match(/^fn /gm).length);
+for (const { suite, inputs } of fixtures()) {
   let accepted = 0;
   const mismatches = [];
-  for (const [, name, input] of inputs) {
+  for (const { name, input } of inputs) {
     const text = session ? input.replace(/\n$/, "") : input;
     try {
       const root = session ? editedRegion(text, name) : parse(text, rowParser);
@@ -117,7 +109,7 @@ for (const suite of ["spec", "gfm_table", "table", "gfm_strikethrough", "gfm_tas
       process.exitCode = 1;
     }
   }
-  console.log(JSON.stringify({ version: crate.version, suite, total: inputs.length, accepted,
+  console.log(JSON.stringify({ version, suite, total: inputs.length, accepted,
     ...(mismatches.length && { mismatches }) }));
 }
 
@@ -152,6 +144,25 @@ function* codeSpans() {
   }
 }
 
+function* html() {
+  for (const [start, close] of [
+    ["<div>", "</div>"], ["<table>", "</table>"], ["<span>", "</span>"], ["<b>", "</b>"],
+    ["<br/>", ""], ['<i title="a > b">', "</i>"], ["<SCRIPT type='text/plain'>", "</script>"],
+    ["<pre>", "</PRE>"], ["<style>", "</style>"], ["<textarea>", "</textarea>"],
+    ["<!--", "-->"], ["<?", "?>"], ["<![CDATA[", "]]>"], ["<!DOCTYPE ", ">"],
+  ]) {
+    for (const body of ["", "ab", " 東京 😀 ", "*ab*", "&amp;", "\nab\n", "\n\nab\n", "ab\n  cd", "<br/>"]) {
+      for (const prefix of ["", "  ", "See ", "- Use ", "> Try ", "# Heading "]) {
+        for (const suffix of ["", "\nTail.", "\n\nTail.", " ab"]) {
+          const text = prefix + start + body + close + suffix;
+          yield text;
+          if (text.includes("\n")) yield text.replaceAll("\n", "\r\n");
+        }
+      }
+    }
+  }
+}
+
 function compare(suite, cases) {
   let total = 0, accepted = 0;
   for (const text of cases) {
@@ -161,11 +172,15 @@ function compare(suite, cases) {
     assert.deepEqual(root, parseTree(text), "Tree mismatch in " + JSON.stringify(text));
     accepted++;
   }
-  console.log(JSON.stringify({ version: crate.version, suite, total, accepted }));
+  console.log(JSON.stringify({ version, suite, total, accepted }));
 }
 
 if (session && process.argv.includes("--generated")) {
+  compare("inline", inlineCases());
+  compare("links", linkCases());
+  compare("tables", tableCases());
   compare("generated", generated());
   compare("structures", structures());
   compare("codeSpans", codeSpans());
+  compare("html", html());
 }

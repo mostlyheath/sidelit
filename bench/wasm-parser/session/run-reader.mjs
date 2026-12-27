@@ -11,6 +11,7 @@ const count = Number(process.argv[2] ?? 1000);
 const rounds = Number(process.argv[3] ?? 2);
 const audit = process.argv.includes("--audit");
 const guards = process.argv.includes("--guards");
+const conformance = process.argv.includes("--conformance");
 const compatibility = process.argv.includes("--compatibility");
 const rustFirst = process.argv.includes("--rust-first");
 const profiling = process.argv.includes("--profile");
@@ -115,6 +116,19 @@ async function measure(round, rust) {
 }
 try {
   browser = await chromium.launch();
+  if (conformance) {
+    const { fixtures, version } = await import("../fixtures.mjs");
+    const cases = [...fixtures()].flatMap(s => s.inputs);
+    const runs = [[null, false], [null, true], [false, false], [false, true], [true, false], [true, true]];
+    await Promise.all(runs.map(async ([mode, surround]) => {
+      const page = await browser.newPage();
+      await page.goto(server.resolvedUrls.local[0] + "reader.html");
+      const result = await page.evaluate(args => window.conformance(args), { cases, index: mode, surround });
+      console.log(JSON.stringify({ chromium: browser.version(), version, mode: mode === null ? "reader" : mode ? "index" : "session", surround, ...result }));
+      if (result.errors.length) process.exitCode = 1;
+      await page.close();
+    }));
+  }
   if (compatibility) {
     for (const mode of [false, true]) {
       const page = await browser.newPage();
@@ -133,7 +147,7 @@ try {
     await page.close();
     console.error("Reader selection, stale revision and fallback checks passed");
   }
-  for (let round = 1; !guards && !compatibility && round <= rounds; round++) {
+  for (let round = 1; !guards && !conformance && !compatibility && round <= rounds; round++) {
     const first = round % 2 ? rustFirst : !rustFirst;
     for (const rust of [first, !first]) await measure(round, rust);
   }

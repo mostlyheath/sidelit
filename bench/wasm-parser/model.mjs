@@ -1,27 +1,48 @@
 // Benchmark adapter only. Never use approximate positions for a real selection.
+import { decodeString } from "micromark-util-decode-string";
+
 const names = ["", "paragraph", "heading", "text", "inlineCode", "code", "link",
   "strong", "emphasis", "list", "listItem", "table", "tableRow", "tableCell",
   "blockquote", "thematicBreak", "softBreak", "delete", "image", "display", "html", "tableCode", "raggedRow",
   "escaped", "entity", "checkedItem", "uncheckedItem", "autolink", "email",
-  "definition", "reference", "collapsed", "shortcut", "fenced", "indented", "break"];
-const entities = { "&amp;": "&", "&gt;": ">", "&lt;": "<", "&quot;": '"', "&apos;": "'" };
+  "definition", "reference", "collapsed", "shortcut", "fenced", "indented", "break", "imageReference", "text"];
 const unsupported = Symbol("unsupported");
 
-// Pulldown has validated the syntax. Only reconstruct values that can
-// be sliced verbatim, without decoding escapes, entities or continuations.
+// Pulldown supplies the span. Split it before decoding character references
+// and escapes so an encoded quote cannot start or end a title.
 function destination(node, source) {
-  const value = source.replace(/^ +| +$/g, "");
-  if (/[\\\n]|&(?:#\w+|[a-zA-Z]\w*);/.test(value)) throw unsupported;
-  const match = /^(?:<([^<>]*)>|([^\s<>]*))(?: +(?:"([^"]*)"|'([^']*)'|\(([^()]*)\)))?$/.exec(value);
-  if (!match) throw unsupported;
-  node.url = match[1] ?? match[2];
-  node.title = (match[3] ?? match[4] ?? match[5]) || null;
+  if (/\n[ \t]*>/.test(source)) throw unsupported;
+  const url = /^[ \t\r\n]*(?:<((?:[^<>\\\r\n]|\\[^\r\n])*)>|([^\x00-\x20\x7f<>]*))(?=[ \t\r\n]|$)/.exec(source);
+  if (!url) throw unsupported;
+  node.url = decodeString(url[1] ?? url[2]);
+  node.title = null;
+  const rest = source.slice(url[0].length).replace(/^[ \t\r\n]+/, "");
+  if (!rest) return;
+  const title = /^(?:"((?:[^"\\]|\\[^\r\n])*)"|'((?:[^'\\]|\\[^\r\n])*)'|\(((?:[^()\\]|\\[^\r\n])*)\))[ \t\r\n]*$/.exec(rest);
+  if (!title) throw unsupported;
+  const value = title[1] ?? title[2] ?? title[3];
+  if (value) node.title = decodeString(value.replace(/\n[ \t]+/g, "\n"));
 }
 
 function label(node, value) {
-  if (!/^[a-zA-Z0-9*._ -]+$/.test(value) || !value.trim()) throw unsupported;
-  node.label = value;
-  node.identifier = value.trim().replace(/ +/g, " ").toLowerCase();
+  if (value.length > 999 || !/^(?:[^[\]\\]|\\[^\r\n])+$/.test(value) || /\n[ \t]*>/.test(value)) throw unsupported;
+  // A list item can strip continuation indentation from a reference.
+  if (node.type !== "definition" && /\n[ \t]/.test(value)) throw unsupported;
+  // Reference identity uses the source spelling, including escapes, with
+  // Markdown whitespace collapsed and Unicode case folding applied.
+  const key = value.replace(/[ \t\r\n]+/g, " ").replace(/^ | $/g, "");
+  if (!key) throw unsupported;
+  node.identifier = key.toLowerCase().toUpperCase().toLowerCase();
+  node.label = decodeString(value);
+}
+
+// Image alternatives flatten formatting, including nested links and
+// images. Titles, destinations and reference labels stay out of the text.
+function imageAlt(node) {
+  if (node.children) return node.children.map(imageAlt).join("");
+  if (node.alt !== undefined) return node.alt;
+  if (node.value !== undefined) return node.value;
+  throw unsupported;
 }
 
 export function decode(text, words, parseRow) {
@@ -42,13 +63,20 @@ export function decode(text, words, parseRow) {
   function children(limit) {
     const result = [];
     while (i < limit) {
-      const type = names[words[i++]], from = words[i++], to = words[i++], end = words[i++];
+      const tag = words[i++], type = names[tag & 255], from = words[i++], to = words[i++], end = words[i++];
       if (!type || from >= to || to > text.length || end < i || end > limit || end % 4) throw Error("Invalid Wasm node");
       const node = { type, position: position(from, to) };
       const raw = text.slice(from, to);
       if (type === "text" || type === "softBreak" || type === "escaped" || type === "entity") {
-        const value = type === "escaped" ? raw.slice(1) : type === "entity" ? entities[raw] : raw;
-        if (typeof value !== "string") throw unsupported;
+        const value = type === "escaped" ? raw.slice(1) : type === "entity" ? decodeString(raw) : raw;
+        if (type === "entity") {
+          let decoded = String.fromCodePoint(tag >>> 8);
+          if (i < end) {
+            decoded += String.fromCodePoint(words[i] >>> 8);
+            i += 4;
+          }
+          if (decoded !== value || i !== end) throw unsupported;
+        }
         // remark combines adjacent text across soft wraps, omitting the
         // continuation indent and quote markers from the decoded value.
         const last = result.at(-1);
@@ -71,10 +99,10 @@ export function decode(text, words, parseRow) {
         result.push(row);
         continue;
       } else if (type === "definition") {
-        const split = raw.indexOf("]:");
-        if (split < 2 || raw[0] !== "[") throw unsupported;
-        label(node, raw.slice(1, split));
-        destination(node, raw.slice(split + 2));
+        const prefix = /^\[((?:[^[\]\\]|\\[^\r\n])+)\]:/.exec(raw);
+        if (!prefix) throw unsupported;
+        label(node, prefix[1]);
+        destination(node, raw.slice(prefix[0].length));
       } else if (type === "html") {
         node.value = raw;
       } else if (type === "tableCode") {
@@ -100,9 +128,9 @@ export function decode(text, words, parseRow) {
         if (type === "fenced") {
           const header = raw.slice(0, raw.indexOf("\n")).replace(/\r$/, "");
           const info = /^(?:~{3,}|`{3,})[ \t]*([^ \t]+)?(?:[ \t]+([^ \t].*))?$/.exec(header);
-          if (!info || /[\\&]/.test(header)) throw unsupported;
-          node.lang = info[1] ?? null;
-          node.meta = info[2] ?? null;
+          if (!info) throw unsupported;
+          node.lang = info[1] ? decodeString(info[1]) : null;
+          node.meta = info[2] ? decodeString(info[2]) : null;
         }
         const body = children(end);
         if (body.length > 1 || (body.length && body[0].type !== "text")) throw unsupported;
@@ -145,20 +173,32 @@ export function decode(text, words, parseRow) {
             break;
           case "reference":
           case "shortcut":
-          case "collapsed":
+          case "collapsed": {
+            const split = items.at(-1)?.position.end.offset - from || 1;
+            if (raw[split] !== "]" || !raw.endsWith("]")) throw unsupported;
             node.type = "linkReference";
             node.referenceType = type === "reference" ? "full" : type;
-            label(node, type === "reference" ? raw.slice(raw.lastIndexOf("[") + 1, -1)
-              : raw.slice(1, type === "collapsed" ? -3 : -1));
+            label(node, type === "reference" ? raw.slice(split + 2, -1) : raw.slice(1, split));
             break;
+          }
+          case "imageReference": {
+            const split = items.at(-1)?.position.end.offset - from || 2;
+            if (!raw.startsWith("![") || raw[split] !== "]" || !raw.endsWith("]")) throw unsupported;
+            const suffix = raw.slice(split + 1);
+            if (suffix && suffix[0] !== "[") throw unsupported;
+            node.referenceType = !suffix ? "shortcut" : suffix === "[]" ? "collapsed" : "full";
+            label(node, node.referenceType === "full" ? suffix.slice(1, -1) : raw.slice(2, split));
+            node.alt = imageAlt(node);
+            delete node.children;
+            break;
+          }
           case "image":
           case "link": {
             const split = items.at(-1)?.position.end.offset - from || (type === "image" ? 2 : 1);
             if (!raw.startsWith("](", split) || !raw.endsWith(")")) throw unsupported;
             destination(node, raw.slice(split + 2, -1));
             if (type === "image") {
-              if (items.length > 1 || (items.length && items[0].type !== "text")) throw unsupported;
-              node.alt = items[0]?.value ?? "";
+              node.alt = imageAlt(node);
               delete node.children;
             }
             break;
@@ -178,7 +218,7 @@ export function decode(text, words, parseRow) {
             if (!/^(?:[-+*]|\d{1,9}[.)])(?:[ \t\n]|$)/.test(raw)) throw unsupported;
             // Tight lists omit paragraph events. Restore the source range
             // from the first and last inline, leaving nested blocks intact.
-            const inline = child => ["text","strong","emphasis","inlineCode","link","linkReference","delete","image","break"].includes(child.type);
+            const inline = child => ["text","strong","emphasis","inlineCode","link","linkReference","delete","image","imageReference","break","html"].includes(child.type);
             for (let j = 0; j < items.length; j++) {
               if (!inline(items[j])) continue;
               let n = j + 1;
@@ -205,17 +245,19 @@ export function decode(text, words, parseRow) {
             break;
           }
           case "table": {
-            const marker = /^ *\|([^\n]+)\|$/.exec(raw.split("\n", 2)[1]);
-            if (!marker) throw unsupported;
-            node.align = marker[1].split("|").map(cell => {
+            const marker = raw.split("\n", 2)[1]?.replace(/^[> \t]+/, "").trimEnd();
+            // A dash followed by a space would start a list in remark.
+            if (!marker || /^-(?:[ \t]|$)/.test(marker)) throw unsupported;
+            node.align = marker.replace(/^\||\|$/g, "").split("|").map(cell => {
               const value = cell.trim();
               if (!/^:?-+:?$/.test(value)) throw unsupported;
               if (value.startsWith(":")) return value.endsWith(":") ? "center" : "left";
               return value.endsWith(":") ? "right" : null;
             });
-            // pulldown can truncate a ragged row to the header width.
+            // Ragged rows must still cover the entire physical line.
             if (items[0].children.length !== node.align.length ||
-                !items.every(row => (repaired.has(row) || row.children.length === node.align.length) &&
+                !items.every(row => (repaired.has(row) || row.children.every((cell, n) =>
+                  cell.position.start.offset === (n ? row.children[n-1].position.end.offset : row.position.start.offset))) &&
                   row.children.at(-1)?.position.end.offset === row.position.end.offset)) throw unsupported;
             break;
           }

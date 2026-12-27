@@ -69,11 +69,25 @@ function difference(old: string, text: string) {
   return first;
 }
 
+// Authored HTML stays literal. Unlike ordinary blocks, raw text, comments
+// and declarations can absorb a later paragraph across a blank line.
+function boundedHtml(value: string) {
+  const raw = value.trimStart();
+  if (raw.startsWith("<!--")) return raw.includes("-->", 4);
+  if (raw.startsWith("<?")) return raw.includes("?>", 2);
+  if (raw.startsWith("<![CDATA[")) return raw.includes("]]>", 9);
+  if (raw.startsWith("<!")) return raw.includes(">", 2);
+  const tag = /^<(pre|script|style|textarea)\b/i.exec(raw);
+  if (tag) return raw.toLowerCase().includes("</" + tag[1].toLowerCase() + ">");
+  return /<\/[a-z][\w-]*\s*>|\/>/i.test(raw);
+}
+
 // A fragment parsed without the rest of the file must neither supply nor
 // consume definitions, nor leave an open construct at either boundary.
 export function isLocalBlock(node: Nodes, source: string): boolean {
   switch (node.type) {
     case "text": case "inlineCode": case "break": case "thematicBreak": return true;
+    case "html": return boundedHtml(node.value);
     case "code": {
       if (!node.position || node.lang?.toLowerCase() === "mermaid") return false;
       const raw = source.slice(node.position.start.offset, node.position.end.offset);
@@ -87,7 +101,10 @@ export function isLocalBlock(node: Nodes, source: string): boolean {
       return (lines === 2 && !node.value) || lines === node.value.split("\n").length + 2;
     }
     case "heading": case "paragraph": case "emphasis": case "strong": case "delete": case "link":
-    case "blockquote": case "list": case "listItem": case "table": case "tableRow": case "tableCell":
+    case "tableCell":
+      // Inline tags are already bounded by their phrasing container.
+      return node.children.every(child => child.type === "html" || isLocalBlock(child, source));
+    case "blockquote": case "list": case "listItem": case "table": case "tableRow":
       return node.children.every(child => isLocalBlock(child, source));
     default: return false;
   }
@@ -100,7 +117,7 @@ function independentLabels(fragment: ScorroDocument) {
   if (!text.includes("[")) return true;
   let remaining = text.split("[").length - 1;
   function visit(node: Nodes) {
-    if (node.type === "code" || node.type === "inlineCode")
+    if (node.type === "code" || node.type === "inlineCode" || node.type === "html")
       remaining -= text.slice(node.position!.start.offset, node.position!.end.offset).split("[").length - 1;
     if (node.type === "listItem" && node.checked != null) remaining--;
     if (node.type === "link" && text[node.position!.start.offset!] === "[") remaining--;

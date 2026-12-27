@@ -21,9 +21,13 @@ export function buffers(w) {
   return { send, words };
 }
 
-export function rust(w, text, full, query) {
+export function rust(w, text, full, query, allowDecline = false) {
   const { send, words } = buffers(w);
-  check(w.session_open(send(text)) && w.session_find(send(query)), "Rust declined open");
+  if (!w.session_open(send(text)) || !w.session_find(send(query))) {
+    w.session_close();
+    if (allowDecline) return;
+    throw Error("Rust declined open");
+  }
   let snapshot = full ? text : null;
   return {
     edit(op, r, allowDecline = false) {
@@ -56,6 +60,12 @@ export function rust(w, text, full, query) {
   };
 }
 
+let compiled;
 export async function wasm() {
-  return (await WebAssembly.instantiateStreaming(fetch(url))).instance.exports;
+  // Share only compiled code. Each pane needs its own mutable session.
+  compiled ??= WebAssembly.compileStreaming(fetch(url)).catch(error => {
+    compiled = undefined;
+    throw error;
+  });
+  return (await WebAssembly.instantiate(await compiled)).exports;
 }

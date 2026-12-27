@@ -195,7 +195,25 @@ window.guards = async index => {
     check(trial.fallback === 1 && fallback.input.text.includes("[[Tail."), "unsupported syntax");
     await change(fallback.input.text.indexOf("Tail."), "ab ", 3);
     check(reader.find("ab").matches.length === 4 && trial.patches === 2, "stale index after fallback");
+    const resumed = await change(reader.document.input.text.indexOf("stable"), "ab ", 4);
+    check(trial.patches === (index ? 3 : 2) && reader.find("ab").matches.length === 5, "lost search after handoff");
+    verifyTree(resumed);
     verifyTree(old);
+    trial.close();
+    // A refused open or truncated seed must not prevent the next edit.
+    const text = index ? "ab ".repeat(1001).trim() : "~~~js\nab";
+    await reader.open({ id: "declined", revision: "0", text });
+    const declined = await attach(reader, index);
+    try {
+      const doc = await declined.apply({ from: 0, to: text.length, insert: "Next ab" }, 0);
+      verifyTree(doc);
+      check(declined.fallback === 1 && reader.find("ab").matches.length === 1, "declined open");
+      const after = await declined.apply({ from: 7, to: 7, insert: " ab" }, 1);
+      verifyTree(after);
+      check(reader.find("ab").matches.length === 2 && declined.patches === Number(index), "declined seed recovery");
+    } finally {
+      declined.close();
+    }
   } finally {
     trial.close();
     reader.dispose();
@@ -210,4 +228,67 @@ window.tables = async args => {
 window.compatibility = async index => {
   reader.dispose();
   return (await import("./tables.mjs")).compatibility(index);
+};
+
+// Replace a real mounted block with each complete input, then reverse the
+// change. Keep the original final newline outside the edit when present.
+window.conformance = async ({ cases, index, surround }) => {
+  const prefix = surround ? "# Before ab\n\n" : "";
+  const tail = surround ? "\n\nAfter ab." : "";
+  const original = "Old ab.";
+  const errors = [];
+  let patched = 0, reversed = 0;
+  const same = (a, b, field) => {
+    const left = canonical(a), right = canonical(b);
+    if (left === right) return;
+    let i = 0;
+    while (left[i] === right[i]) i++;
+    throw Error(field + " at " + i + " " + left.slice(i, i + 48) + " vs " + right.slice(i, i + 48));
+  };
+  function verify(doc, expected) {
+    if (reader.document !== doc || doc.partial) throw Error("unpublished");
+    same(doc.input, expected.input, "source");
+    same(doc.root, expected.root, "tree");
+    same(doc.headings, expected.headings, "headings");
+    if (blocksOf(document.querySelector("article")).length !== doc.root.children.length) throw Error("DOM");
+    for (const q of ["ab", "a", "foo"]) {
+      const { matches, truncated } = reader.find(q);
+      const actual = matches.map(({ id, revision, block, start, end }) => {
+        if (id !== doc.input.id || revision !== doc.input.revision) throw Error("stale match");
+        return { block, start, end };
+      });
+      same({ matches: actual, truncated }, findMatches(expected, q), "search " + q);
+      for (const hit of actual) same(sourceRanges(doc, hit), sourceRanges(expected, hit), "range");
+    }
+  }
+  for (const { input, name } of cases) {
+    let trial;
+    try {
+      const body = input.replace(/\n$/, "");
+      const snapshot = (value, n) => ({ id: name, revision: String(n),
+        text: prefix + value + input.slice(body.length) + tail });
+      const old = parseDocument(snapshot(original, 0));
+      await reader.open(old);
+      const previous = reader.find("ab").matches[0];
+      if (index !== null) trial = await attach(reader, index);
+      const replaceBody = (from, insert, rev) => trial ? trial.apply({
+        from: prefix.length, to: prefix.length + from.length, insert,
+      }, rev) : reader.update(snapshot(insert, rev + 1));
+      const next = await replaceBody(original, body, 0);
+      verify(next, parseDocument(snapshot(body, 1)));
+      if (reader.reveal(previous)) throw Error("stale navigation");
+      const forward = trial?.patches ?? 0;
+      const undo = await replaceBody(body, original, 1);
+      verify(undo, parseDocument(snapshot(original, 2)));
+      same(old.input, snapshot(original, 0), "old snapshot");
+      patched += forward;
+      reversed += (trial?.patches ?? 0) - forward;
+    } catch (error) {
+      errors.push([name, error.message]);
+    } finally {
+      trial?.close();
+      reader.close();
+    }
+  }
+  return { total: cases.length, passed: cases.length - errors.length, ...(index !== null && { patched, reversed }), errors };
 };

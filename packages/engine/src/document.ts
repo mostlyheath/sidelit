@@ -344,7 +344,8 @@ function revise(previous: ScorroDocument, input: ScorroInput, index: number, rem
     layout = { nodes, offsets, rows };
   }
   let column = position.end.column;
-  if (edit && index + remove === count) column = edit.fragment.root.position!.end.column;
+  // A range edit can leave the file's final newline outside its fragment.
+  if (edit && index + remove === count) column = input.text.endsWith("\n") ? 1 : edit.fragment.root.position!.end.column;
   else if (!edit && position.end.line === added[0].position!.end.line) column += delta;
   const end = Object.freeze({ line: position.end.line + lineDelta, column, offset: position.end.offset + delta });
   const { root: updated, at } = revisedTree(layout, input.text, Object.freeze({ start: position.start, end }));

@@ -17,6 +17,12 @@ function whole(source: ReturnType<typeof input>) {
 }
 
 describe("Scorro document model", () => {
+  it.each(["\n", "\r\n"])("reads a lone delimiter with a final %j as Markdown", eol => {
+    expect(parse("+++" + eol).root.children).toMatchObject([{ type: "paragraph", children: [{ value: "+++" }] }]);
+    expect(parse("---" + eol).root.children).toMatchObject([{ type: "thematicBreak" }]);
+    expect(() => parse("+++" + eol + "key = 1")).toThrow(/frontmatter/);
+  });
+
   it("maps heading ranges to the original UTF-16 buffer including frontmatter and CRLF", () => {
     const source = input("\uFEFF---\r\ntitle: 🗺\r\n...\r\n\r\n# An *observation* 😀\r\n\r\n✶ The end.");
     const doc = parseDocument(source);

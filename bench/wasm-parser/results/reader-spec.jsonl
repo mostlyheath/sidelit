@@ -1,0 +1,12 @@
+{"version":"0.13.0","suite":"spec","total":652,"accepted":612}
+{"version":"0.13.0","suite":"gfm_table","total":9,"accepted":9}
+{"version":"0.13.0","suite":"table","total":28,"accepted":17}
+{"version":"0.13.0","suite":"gfm_strikethrough","total":3,"accepted":3}
+{"version":"0.13.0","suite":"gfm_tasklist","total":2,"accepted":2}
+{"version":"0.13.0","suite":"inline","total":6810,"accepted":6215}
+{"version":"0.13.0","suite":"links","total":2056,"accepted":1752}
+{"version":"0.13.0","suite":"tables","total":5460,"accepted":3531}
+{"version":"0.13.0","suite":"generated","total":53988,"accepted":29568}
+{"version":"0.13.0","suite":"structures","total":17334,"accepted":13046}
+{"version":"0.13.0","suite":"codeSpans","total":1440,"accepted":1174}
+{"version":"0.13.0","suite":"html","total":5040,"accepted":3843}

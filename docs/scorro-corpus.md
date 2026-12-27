@@ -301,7 +301,7 @@ pnpm --silent bench:scorro:update 60 --rows --find
 
 The live workload runs `reader.find("ab")` after every update. Typing creates a second occurrence, backspacing removes it, and each completed cycle leaves one more match. Edits at other stations move earlier hits. The benchmark checks the count, revision, order and exact Markdown offsets of every result outside the Find timer. It reports edits and searches separately. With `--active-find --check`, p95 for the indexed query must also stay below 1 ms. This workload measures a fixed query on changing text. Changing the query can require a full search.
 
-The [initial reader](../bench/corpus/update/sustained/active-before.jsonl) already deferred building the block array. It copied a text index and scanned the document on each repeated search. The [new reader](../bench/corpus/update/sustained/active.jsonl) reuses indexed text by immutable node identity and remembers one complete search. It invalidates hits inside replaced blocks, adjusts later block numbers and searches pending blocks on the next request. A 1,000-entry cap bounds the combined matches and pending blocks. The engine also reuses the position arrays during typing bursts and normalized heading titles across structural edits.
+The [initial reader](../bench/corpus/update/sustained/active-before.jsonl) already deferred building the block array. It copied a text index and scanned the document on each repeated search. The [new reader](../bench/corpus/update/sustained/active.jsonl) reuses indexed text by immutable node identity and remembers one complete search. It invalidates hits inside replaced blocks, adjusts later block numbers and searches pending blocks on the next request. In that run a 1,000-entry cap bounded the combined matches and pending blocks. The engine also reuses the position arrays during typing bursts and normalized heading titles across structural edits.
 
 Each column comes from one 10,000-edit session in headless Linux Chromium 159.0.8154.6. Times are milliseconds. The [repeat](../bench/corpus/update/sustained/active-repeat.jsonl) used the same fixture. The timer resolves to tenths of a millisecond, so a reported zero means the call completed within a timer tick.
 
@@ -320,3 +320,21 @@ Each column comes from one 10,000-edit session in headless Linux Chromium 159.0.
 The two incremental sessions retained 19.29–19.41 MiB of JavaScript heap after the first checkpoint. DOM node and listener counts stayed constant within each session. The [original workload with a search every 25 edits](../bench/corpus/update/sustained/occasional.jsonl) measured 3.0 ms edit p95, 8.4 ms p99 and a 75.6 ms maximum. Browser garbage collection overlapped several long edits in separate diagnostic traces. The maximum is sensitive to collection and machine load. These measurements exclude paint and do not guarantee a frame deadline.
 
 The [paired native Find run](../bench/corpus/update/sustained/native-after.jsonl) measured 60 alternating edit and idle pairs per case. Median Chromium Find was 82.65 ms after a list edit versus 80.35 ms idle and 80.10 ms after a table edit versus 81.80 ms idle. The median within-pair differences were +0.95 and −2.30 ms respectively. Both cases passed the 10% settled Find budget.
+
+### Find at the result limit
+
+A search returning exactly 1,000 matches used to lose its cache as soon as an edit queued one unrelated paragraph. The reader now reserves room for 16 extra pending blocks, locates the changed interval by binary search and shares private matches between revisions. Callers still own the matches they receive. A truncated search never supplies a complete index.
+
+The [dense Find benchmark](../bench/corpus/update/dense-find.mjs) uses 4,000 paragraphs and 100 warm-up edits, then measures 1,000 updates to one nonmatching paragraph. Each update includes a call to `findMatches`. Run `pnpm --dir packages/engine build` and `pnpm exec node bench/corpus/update/dense-find.mjs` from the repository root. This measures the public model API in Node, without DOM rendering or browser Find.
+
+[Three runs per version](../bench/corpus/update/dense-find.jsonl) compared the search index from `1be5737` with the revised index on the same build. Each cell is the median of the three run statistics, in milliseconds.
+
+| Matches | Total before | Total after | p99 before | p99 after |
+| ---: | ---: | ---: | ---: | ---: |
+| 6 | 138.5 | 152.1 | 0.75 | 0.50 |
+| 999 | 191.7 | 125.6 | 4.73 | 2.34 |
+| 1,000 | 713.5 | 107.8 | 4.24 | 2.18 |
+
+The six-hit case took more total time at the median. Its totals ranged from 124 to 230 ms before the change and 144 to 153 ms after it. This sample establishes no consistent improvement for sparse queries.
+
+In a separate [10,000-edit Chromium run](../bench/corpus/update/sustained/html-active.jsonl) on the standard reader with `--active-find --check`, indexed Find took 0.1 ms at p99 and no search exceeded 16 ms. Median native Find was 69.5 ms across ten post-edit probes and 71.6 ms across ten idle probes. Edit p95 was 2.8 ms and p99 was 9.3 ms. Of the 38 edits over 16 ms, 18 were pastes or section changes. The slowest edit took 87.6 ms.
