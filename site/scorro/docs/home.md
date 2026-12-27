@@ -11,11 +11,15 @@ Scorro is a reading engine for Markdown and PDF. Embed a reader in your app, sho
 
 ## How Scorro works
 
+```widget
+layers
+```
+
 For Markdown, you supply the source text, a document ID and a revision. Scorro parses the text in a worker and draws blocks as they become available. Once the document is ready you can search it, follow a heading or capture a selection.
 
 A note can survive a layout change because Scorro records the selected words and where they came from in the source. [Try inserting a paragraph](/examples/) above a highlight. Then remove the quote and watch what happens to the note.
 
-The PDF package uses PDF.js to draw pages from an authorized file. You can use either package independently. Passage anchors work with Markdown.
+The PDF package uses PDF.js to draw pages from an authorized file. You can use either package independently. Passage anchors work with Markdown. [Explore both paths in the architecture guide](/architecture/).
 
 ## What your app owns
 

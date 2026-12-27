@@ -1,5 +1,7 @@
 // Explicit embeds for the documentation generator. Markdown itself stays HTML-free.
+import { diagrams } from "./diagrams.mjs";
 export const widgets = {
+  ...diagrams,
   passage: `<div class="demo">
       <div class="bar"><span>field-notes.md</span><span id="revision">Revision 1</span></div>
       <div id="paper"></div>

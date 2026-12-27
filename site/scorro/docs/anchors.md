@@ -1,5 +1,13 @@
 An anchor records the selected words and evidence from the original Markdown. Use it to decide whether a note still belongs beside the same passage.
 
+## Follow a passage
+
+Try **Add text** and **Add heading**. Both edits move the same words down two lines. A new heading also changes the context, so Scorro asks your app to check the match. Source lines start at 1 and block indices start at 0.
+
+```widget
+revisions
+```
+
 ## Capture a selection
 
 Read the selection while it’s active, before a toolbar or dialog takes focus. For a quick test in an open reader, select a word and run the following in your app.

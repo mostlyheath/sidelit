@@ -42,6 +42,14 @@ The structural check accepts isolated regions separated by blank lines. Each sid
 
 When Scorro cannot verify the boundaries or dependencies, it reopens the document and resets the scroll position. For example, deleting the paragraph between two lists can turn them into one list. Changes to reference definitions and documents with registered local figures also use a full reopen.
 
+## Follow a passage across revisions
+
+Compare **Add text** with **Add heading**. Watch the paragraph’s block index and source line change. The [passage anchor](/anchors/) helps your app decide when to restore the highlight and when to request review.
+
+```widget
+revisions
+```
+
 ## Keep a selection in a list or table
 
 For simple changes inside a tight dash list or a pipe table, Scorro can keep unchanged rows mounted and preserve a selection in a different row. Leave the table header and alignment line intact. The shortcut checks up to 128 physical lines and a table budget of 256 cells including the delimiter line. Richer edits can still use a worker. If duplicate rows make the edit ambiguous, capture a [passage anchor](/anchors/) before updating and check its resolution afterward.

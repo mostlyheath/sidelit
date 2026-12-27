@@ -128,3 +128,18 @@ input{width:100%;min-width:0}
   td:first-child{min-width:6em}
   td,th{padding:9px 6px}
 }
+
+/* Keep the native picker and its keyboard controls on compact screens. */
+.theme-picker{position:relative;display:flex;align-items:center;color:var(--ink)}
+.theme-picker svg{display:none;position:absolute;left:0;pointer-events:none;width:19px;height:19px}
+[data-theme=system] .theme-picker svg:first-child,
+[data-theme=light] .theme-picker svg:nth-child(2),
+[data-theme=dark] .theme-picker svg:nth-child(3){display:block}
+#theme{cursor:pointer;font:inherit;color:inherit;background:transparent;border:none;padding:6px 0 6px 23px;border-radius:4px}
+#theme option{color:var(--ink);background:var(--page)}
+@media(max-width:1000px){
+  .theme-picker{width:26px;height:36px;justify-content:center}
+  .theme-picker svg{left:auto;width:21px;height:21px}
+  #theme{opacity:0;position:absolute;inset:0;padding:0;width:100%}
+  .theme-picker:focus-within{outline:2px solid var(--accent);border-radius:4px}
+}

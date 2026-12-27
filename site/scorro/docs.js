@@ -1,18 +1,5 @@
 const $ = selector => document.querySelector(selector);
-const theme = $("#theme");
 const playground = $("#playground");
-function setTheme(dark) {
-  document.documentElement.classList.toggle("dark", dark);
-  theme.setAttribute("aria-pressed", String(dark));
-  if (playground) playground.dataset.theme = dark ? "deep" : "paper";
-}
-let dark = matchMedia("(prefers-color-scheme: dark)").matches;
-try { if (localStorage.scorroTheme) dark = localStorage.scorroTheme === "dark"; } catch {}
-setTheme(dark);
-theme.onclick = () => {
-  setTheme(theme.getAttribute("aria-pressed") !== "true");
-  try { localStorage.scorroTheme = document.documentElement.classList.contains("dark") ? "dark" : "light"; } catch {}
-};
 const menu = $("#menu");
 const sidebar = $("#sidebar");
 function revealActivePage() {
@@ -125,5 +112,29 @@ if (playground) {
     document.addEventListener("fullscreenchange", () => {
       expand.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
     });
+  }
+}
+
+const revisions = $(".revisions");
+if (revisions) {
+  const outcomes = {
+    original: ["Passage anchor", "“the river” is on line 5 in the original Markdown."],
+    text: ["Anchor moved", "“the river” moved from line 5 to line 7. The highlight follows it."],
+    heading: ["Review match", "The words match, but the heading changed. Check the passage."],
+  };
+  const buttons = revisions.querySelectorAll("button");
+  for (const button of buttons) {
+    button.onclick = () => {
+      const edit = button.value;
+      revisions.dataset.edit = edit;
+      for (const other of buttons) other.setAttribute("aria-pressed", String(other === button));
+      const line = edit === "original" ? 5 : 7;
+      for (const number of revisions.querySelectorAll("[data-line]")) number.textContent = line;
+      revisions.querySelector("[data-last]").textContent = line + 2;
+      revisions.querySelector("[data-block]").textContent = edit === "original" ? 2 : 3;
+      const [title, message] = outcomes[edit];
+      revisions.querySelector("figcaption b").textContent = title;
+      revisions.querySelector("figcaption span").textContent = message;
+    };
   }
 }

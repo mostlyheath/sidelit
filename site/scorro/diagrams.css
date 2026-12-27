@@ -1,0 +1,90 @@
+.diagram {
+  --panel:#f7f8f2; --dots:#d1dfd4; --pdf:#965217;
+  --sky:#deefe6; --ridge:#9fc8b6; --peak:#408877;
+  --edge:#12594c; --base:#0c5147; --model:#abd9c6; --sheet:#e2f2e9;
+  --pin:#ffdf97; --caption:#103f38; --review:#653b1e;
+  container-type:inline-size; overflow:hidden; scroll-margin-top:calc(var(--top) + 12px); margin:24px 0 0;
+  border:1px solid var(--line); border-radius:12px;
+  background:var(--panel); color:var(--ink); line-height:1.4;
+}
+.dark .diagram {
+  --panel:#122e2b; --dots:#284f48; --pdf:#ffd179;
+  --sky:#345965; --ridge:#64978e; --peak:#488678;
+  --edge:#70b69e; --base:#143d38; --model:#6bac99; --sheet:#b1d7c8;
+  --pin:#ffdb88; --caption:#0c2522; --review:#4e301f;
+}
+.diagram svg {display:block;width:100%;height:auto;stroke:none}
+.diagram .small{display:none}
+.layers ol{margin:0 18px 22px;padding-left:26px;font-size:15px;color:var(--copy)}
+.layers li::marker{color:var(--accent);font-weight:650}
+.layers strong{display:block;font-size:17px}
+@container (max-width:580px) {
+  .diagram .small{display:block}
+  .diagram .wide{display:none}
+  .routes .small{max-width:410px;margin:auto}
+  .layers .cutaway{overflow:hidden;max-width:355px;margin:auto}
+  .layers svg{width:calc(100% * 830 / 458)} /* Show the stack (458 of 830 SVG units) with a numbered key below. */
+  .layers g.small{display:inline}
+}
+
+/* The sample is an illustration of the reader, with no application or document state. */
+.revisions {
+  --pad:clamp(12px,3.4cqw,26px);
+  --sample-size:clamp(14px,2.2cqw,18px);
+}
+.revisions > * {font-size:var(--sample-size)}
+.revisions .symbol{display:inline-block;width:1.18em;height:1.18em;vertical-align:middle}
+.revisions :is(.diagram-tools,.diagram-tools span,[role=group],.diagram-heading,.sample>div,.parse,.across,figcaption,figcaption div){display:flex;align-items:center}
+.revisions .diagram-tools{margin:0 var(--pad);padding:calc(.7 * var(--pad)) 0;justify-content:space-between;gap:9px;border-bottom:1px solid var(--line)}
+.revisions .diagram-tools span{font-weight:600;gap:.5em}
+.revisions [role=group]{border-radius:8px;background:var(--wash);padding:4px;gap:2px}
+.revisions button{font:550 .91em/1.2 var(--sans);color:var(--ink);border-radius:6px;padding:.58em .8em;justify-content:center}
+.revisions button[aria-pressed=true]{color:var(--page);background:var(--accent);box-shadow:0 1px 3px #102e2822}
+.revisions button:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.revisions .flow{display:grid;padding:var(--pad);grid-template-columns:44% 9% 47%;grid-template-rows:1fr auto auto;background:radial-gradient(var(--dots) .8px,transparent 1px) 0 0/14px 14px}
+.revisions .unit{background:var(--page);border:1px solid var(--line);border-radius:11px;box-shadow:0 2px 2px #1b3a3110,0 8px 22px #254d3b07;overflow:hidden}
+.revisions .diagram-heading{gap:.52em;font-weight:620;color:var(--accent);padding:.68em 1em;border-bottom:1px solid var(--line)}
+.revisions .source{grid-area:1/1/2/2}
+.revisions .sample{padding:.9em .7em;display:flex;flex-direction:column;gap:.5em;font-size:.94em;font-weight:470;color:var(--copy)}
+.revisions .sample>div{gap:.8em;line-height:1.45}
+.revisions .sample>div:first-child{font-weight:650;color:var(--accent)}
+.revisions .sample span:first-child{width:1.62em;border-right:1px solid var(--line);color:var(--muted);font-size:.86em;font-weight:450;text-align:center;padding-right:.7em;font-variant-numeric:tabular-nums}
+.revisions mark{background:var(--pin);color:#20382b;border-radius:2px;padding:0 .1em}
+.revisions .parse{grid-area:2/1/3/2;flex-direction:column;font-weight:570;color:var(--accent);font-size:.89em;gap:3px;line-height:1.12}
+.revisions .parse::before,.revisions .parse::after{content:"";width:1.6px;height:1em;background:currentColor}
+.revisions .parse::after{width:.8em;background:currentColor;clip-path:polygon(43% 0,57% 0,57% 80%,92% 50%,100% 60%,50% 100%,0 60%,8% 50%,43% 80%)}
+.revisions .model{grid-area:3/1/4/2;background:var(--wash)}
+.revisions .trail{font-size:.9em;margin:.9em 1em .52em;color:var(--copy)}
+.revisions .reference{font-size:.87em;margin:0 1.05em 1.1em;color:var(--copy)}
+.revisions .across{grid-area:3/2/4/3}
+.revisions .reader{grid-area:1/3/4/4}
+.revisions .preview{padding:1.1em 1.25em 1.4em}
+.revisions .sample-title{font:700 2.15em/1.12 "National Park",var(--sans);letter-spacing:-.034em;margin:0 0 .42em}
+.revisions .art{border-radius:4px;margin-bottom:1.1em}
+.revisions p{font-size:1.08em;margin:.42em 0 0;line-height:1.5}
+.revisions p mark{font-weight:650}
+.revisions p .symbol{margin-left:.48em;width:1em;height:1em;vertical-align:-.15em}
+.revisions .preview .heading{font:620 1.24em/1.2 var(--sans);margin:0 0 .4em}
+.revisions .addition{color:var(--accent);font-weight:600;background:var(--wash);border-radius:3px}
+.revisions:not([data-edit=heading]) .heading,.revisions:not([data-edit=text]) .text{display:none}
+.revisions[data-edit=heading] mark{background:var(--pin);border-bottom:2px dashed #b56622}
+.revisions[data-edit=heading] .quote .symbol{display:none}
+.revisions[data-edit=heading] figcaption{background:var(--review)}
+.revisions[data-edit=heading] .quote::after{content:"?";margin-left:.45em;display:inline-block;background:var(--pdf);color:var(--page);width:1.3em;height:1.3em;line-height:1.3em;border-radius:50%;text-align:center;font-size:.78em}
+.revisions figcaption{color:#fffefa;background:var(--caption);gap:.9em;padding:1em var(--pad)}
+.revisions figcaption .symbol{width:1.6em;height:1.6em}
+.revisions figcaption div{gap:.2em 1em;flex-wrap:wrap}
+.revisions figcaption b{color:var(--pin);font-weight:610}
+@container (max-width:579px) {
+  .revisions > *{font-size:16px}
+  .revisions .diagram-tools{padding-block:14px}
+  .revisions .diagram-tools span{display:none}
+  .revisions [role=group]{width:100%}
+  .revisions button{flex:1;white-space:nowrap;padding:.7em .35em;font-size:clamp(12px,4cqw,15px)}
+  .revisions .flow{display:flex;flex-direction:column}
+  .revisions .across{height:43px;justify-content:center}
+  .revisions .arrow{width:42px;transform:rotate(90deg)}
+  .revisions .preview{padding:1.1em}
+  .revisions figcaption{align-items:start}
+  .revisions figcaption div{align-items:start;flex-direction:column}
+}
