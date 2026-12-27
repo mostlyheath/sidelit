@@ -238,7 +238,7 @@ function revise(previous: ScorroDocument, input: ScorroInput, index: number, rem
   if (!position || position.end.offset === undefined || length > 32768) return;
   const base = origins.get(previous);
   const nodes = (base?.nodes ?? root.children).slice();
-  nodes.splice(index, remove, ...added);
+  const removed = nodes.splice(index, remove, ...added);
   const offsets = new Int32Array(length);
   const rows = lineDelta || base?.rows ? new Int32Array(length) : undefined;
   const children = nodes.slice();
@@ -256,7 +256,15 @@ function revise(previous: ScorroDocument, input: ScorroInput, index: number, rem
   const end = Object.freeze({ line: position.end.line + lineDelta, column, offset: position.end.offset + delta });
   Object.freeze(children);
   const updated = Object.freeze({ ...root, children, position: Object.freeze({ start: position.start, end }) });
-  const headings = edit ? outline(nodes) : previous.headings;
+  // Only headings participate in slug allocation. A row edit leaves the
+  // entire outline intact. Inserting prose can move later targets only.
+  let headings = previous.headings;
+  if (edit && (edit.fragment.headings.length || removed.some(node => node.type === "heading"))) {
+    headings = outline(nodes);
+  } else if (added.length !== remove && headings.length && headings[headings.length - 1].block >= index) {
+    const shift = added.length - remove;
+    headings = Object.freeze(headings.map(h => h.block < index ? h : Object.freeze({ ...h, block: h.block + shift })));
+  }
   const doc = Object.freeze({ input, root: updated, headings, partial: false });
   origins.set(doc, { nodes, offsets, rows, source: base?.source ?? previous.input.text });
   const runs = proseRuns.get(previous);

@@ -1,5 +1,5 @@
-// Production reader, identical full snapshots. Each operation starts on
-// the original revision with its search index warm and fonts ready.
+// Production reader, identical full snapshots. Begin with the search
+// index warm and fonts ready. Only the idle control starts on revision b.
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
@@ -14,7 +14,9 @@ const config = {
 };
 const meridian = scorroReport(1280);
 const manual = scorroManual();
-const rowsOnly = process.argv.includes("--rows");
+const firstFind = process.argv.includes("--first-find");
+assert(!(firstFind && process.argv.includes("--find")), "Choose first or settled Find");
+const rowsOnly = firstFind || process.argv.includes("--rows");
 const structural = rowsOnly || process.argv.includes("--structure");
 const cases = structural ? {
   insertion: [meridian, meridian.replace("## Observation 640", "Another observation arrived.\n\n## Observation 640"),
@@ -28,6 +30,14 @@ const cases = structural ? {
 };
 const rounds = Number(process.argv[2] ?? 5);
 assert(Number.isSafeInteger(rounds) && rounds > 0);
+if (firstFind) assert(rounds % 6 === 0, "Use a multiple of six rounds for --first-find");
+// Balance page order and the preceding operation every six rounds.
+// The idle control opens the final revision up front so the first native
+// search sees identical text in all three cases.
+const orders = [
+  ["idle", "update", "open"], ["update", "open", "idle"], ["open", "idle", "update"],
+  ["idle", "open", "update"], ["open", "update", "idle"], ["update", "idle", "open"],
+];
 await build(config);
 const server = await preview(config);
 let browser;
@@ -40,27 +50,28 @@ try {
       continue;
     }
     for (let round = 1; round <= rounds; round++) {
-      for (const method of round % 2 ? ["update", "open"] : ["open", "update"]) {
+      const order = firstFind ? orders[(round - 1) % orders.length] : round % 2 ? ["update", "open"] : ["open", "update"];
+      for (const method of order) {
         const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
         let workers = 0;
         page.on("worker", () => workers++);
         await page.goto(server.resolvedUrls.local[0]);
         await page.evaluate(data => { window.fixture = data; }, { text, next, query, target: LAST_REFERENCE });
-        await page.evaluate(async () => {
-          const { reader, fixture: { text, target } } = window;
-          await reader.open({ id: "bench", text, revision: "a" });
+        await page.evaluate(async idle => {
+          const { reader, fixture: { text, next, target } } = window;
+          await reader.open({ id: "bench", text: idle ? next : text, revision: idle ? "b" : "a" });
           reader.find(target);
           await document.fonts.ready;
           await new Promise(requestAnimationFrame);
           await new Promise(requestAnimationFrame);
-        });
+        }, method === "idle");
         const started = workers;
         const metrics = await page.evaluate(async method => {
           const { reader, fixture: { next, query, target } } = window;
           const input = { id: "bench", text: next, revision: "b" };
           const first = document.querySelector("article h1");
           const start = performance.now();
-          const doc = await reader[method](input);
+          const doc = method === "idle" ? reader.document : await reader[method](input);
           const ready = performance.now() - start;
           await new Promise(requestAnimationFrame);
           await new Promise(requestAnimationFrame);
@@ -74,14 +85,16 @@ try {
           document.getSelection().removeAllRanges();
           const search = performance.now();
           const found = window.find(target, true, false, true);
-          const native = performance.now() - search;
+          const end = performance.now();
+          const native = end - search;
           const anchor = reader.selection();
           if (!found || anchor?.revision !== "b" || anchor.quote !== target ||
               anchor.ranges[0].start !== next.indexOf(target)) throw Error("Wrong native Find or anchor");
-          return { blocks: doc.root.children.length, preserved: first.isConnected, ready, frames, indexed, native };
+          return { blocks: doc.root.children.length, preserved: first.isConnected, ready, frames, indexed, native,
+            throughFind: end - start };
         }, method);
-        assert.equal(metrics.preserved, method === "update");
-        if (method === "update") assert.equal(workers, started);
+        assert.equal(metrics.preserved, method !== "open");
+        if (method !== "open") assert.equal(workers, started);
         console.log(JSON.stringify({ name, bytes: Buffer.byteLength(next), chromium: browser.version(), round,
           method, workers: workers - started, rowReuse: structural, ...metrics }));
         await page.close();

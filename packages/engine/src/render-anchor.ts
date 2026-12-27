@@ -164,11 +164,12 @@ export function reindexBlocks(previous: ScorroDocument, next: ScorroDocument, pa
   }
   // A heading can reserve a footnote slug (including a generated suffix).
   // Let a full renderer recompute both sets if those names change.
-  if (targets.size > previous.headings.length) {
+  const changed = previous.headings !== next.headings;
+  if (changed && targets.size > previous.headings.length) {
     const reserved = (doc: ScorroDocument) => doc.headings.filter(h => h.id.startsWith("fn-")).map(h => h.id).join(" ");
     if (reserved(previous) !== reserved(next)) return false;
   }
-  for (const heading of previous.headings) targets.delete(heading.id);
+  if (changed) for (const heading of previous.headings) targets.delete(heading.id);
   if (shift) {
     for (const [id, block] of targets) if (block >= first + remove) targets.set(id, block + shift);
   }
@@ -179,7 +180,7 @@ export function reindexBlocks(previous: ScorroDocument, next: ScorroDocument, pa
     mounted.set(el, { mount, block: i });
     el.dataset.block = String(i);
   }
-  for (const { id, block } of next.headings) {
+  if (changed) for (const { id, block } of next.headings) {
     targets.set(id, block);
     if (blocks[block].dataset.anchor !== id) blocks[block].dataset.anchor = id;
   }

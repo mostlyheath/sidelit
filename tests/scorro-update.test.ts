@@ -95,6 +95,21 @@ describe("incremental snapshots", () => {
 });
 
 describe("structural updates", () => {
+  it("moves only later heading targets and recomputes colliding slugs on heading edits", () => {
+    const render = (middle: string) => "# Demo\n\n" + middle + "\n\n## Demo\n\n# Demo-1";
+    const first = parseDocument(input(render("One."), "0"));
+    const inserted = updateDocument(first, input(render("One.\n\nTwo."), "1"));
+    expect(inserted.headings[0]).toBe(first.headings[0]);
+    expect(inserted.headings.map(h => h.block)).toEqual([0, 3, 4]);
+    expect(Object.isFrozen(inserted.headings)).toBe(true);
+    expect(inserted.headings.every(Object.isFrozen)).toBe(true);
+    const renamed = updateDocument(inserted, input(render("One.\n\n# Demo"), "2"));
+    expect(renamed.headings).toEqual(parseDocument(renamed.input).headings);
+    const removed = updateDocument(renamed, input(render("One.\n\nTwo."), "3"));
+    expect(removed.headings).toEqual(inserted.headings);
+    expect(updateDocument(removed, input(render("One."), "4")).headings).toEqual(first.headings);
+  });
+
   it.each(["\n", "\r\n"])("matches fresh trees across block insertion, replacement and removal (%j)", eol => {
     const render = (section: string) => ["# Start", section, "## End", "Tail marker.", "[link]: dest.md"]
       .filter(Boolean).join("\n\n").replaceAll("\n", eol);
@@ -163,6 +178,7 @@ describe("edits inside a previously verified list or table", () => {
         const next = input(render(value ? value + "\n" : ""), String(n + 1));
         const updated = updateDocument(doc, next);
         expect(updated.root.children[0]).toBe(doc.root.children[0]);
+        expect(updated.headings).toBe(doc.headings);
         expect(updated.root).toEqual(parseTree(next.text));
         doc = updated;
       }

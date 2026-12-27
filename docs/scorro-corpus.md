@@ -199,3 +199,47 @@ Both updates used the existing document and started zero workers. The [fresh-pag
 | Add table row | 8.9 | 1,324.3 | 1.9 / 5.8 | 70.9 / 77.9 | 60.05 / 59.70 |
 
 The earlier worker-based samples recorded 49.5 ms and 44.2 ms to update the list and table respectively. Those came from separate runs, so machine load can affect the difference. The list's first native search took 22.8 ms longer after editing than after reopening in this run. The difference was under one millisecond for both settled-page comparisons.
+
+### First native Find after a row edit
+
+Use a multiple of six rounds to test each ordering of three operations equally often.
+
+```sh
+pnpm --silent bench:scorro:update 12 --first-find > /tmp/scorro-first.jsonl
+pnpm exec node bench/corpus/update/summary.mjs --first-find /tmp/scorro-first.jsonl
+```
+
+Each round uses three fresh pages. Two open the original manual and then update or reopen it. The idle control opens the final text immediately. All three warm Scorro's index, wait for fonts and two animation frames, then start the timer. After the operation and two more frames, the benchmark verifies the changed text with indexed Find and searches for the last reference with the first call to `window.find`. It checks the resulting native selection against the final revision, quote and source offset.
+
+The `native` timer covers just the browser call. The `throughFind` timer covers the operation, both frames, indexed lookup, DOM checks and native call. It excludes the initial open and subsequent source mapping check. For each comparison the summary also subtracts the control time from the update time within each round, then takes the median. A positive paired difference means a slower search after editing. These values can differ from subtracting two independent medians.
+
+[Initial control run](../bench/corpus/update/rows-first-find.jsonl) on the [d4da212 engine](https://github.com/mostlyheath/sidelit/commit/d4da212) in headless Linux Chromium 159.0.8154.6. All times below are medians in milliseconds. Each edit used twelve rounds of three fresh pages.
+
+| Edit | Native after edit / idle / reopen | Paired difference vs idle / reopen | Through Find after edit / idle / reopen |
+| --- | ---: | ---: | ---: |
+| Add list item | 73.30 / 77.45 / 76.60 | −2.20 / +1.10 | 103.75 / 108.85 / 1,712.75 |
+| Add table row | 67.50 / 70.75 / 62.80 | +3.05 / +4.15 | 101.55 / 101.85 / 1,561.45 |
+
+The original three-pair list difference of 22.8 ms did not repeat at that size. Native Find after a list edit was slower than idle in six of twelve rounds. The table edit was slower than idle in seven of twelve and slower than reopening in ten of twelve. The spread warrants reporting the native timer separately from time to ready.
+
+### Outline reuse
+
+A row edit leaves the order and block numbers of headings unchanged. Scorro can reuse the frozen outline. Inserting or deleting prose shifts the block numbers of later headings but preserves their IDs. An edit that adds or removes a heading recalculates the outline so repeated titles and literal suffixes still resolve correctly.
+
+Reproduce the [first-search samples](../bench/corpus/update/outline-first-find.jsonl) and [settled samples](../bench/corpus/update/outline-find.jsonl) with the same manual.
+
+```sh
+pnpm --silent bench:scorro:update 12 --rows --find > /tmp/scorro-settled.jsonl
+pnpm --silent bench:scorro:update 12 --first-find > /tmp/scorro-first.jsonl
+pnpm exec node bench/corpus/update/summary.mjs --first-find /tmp/scorro-first.jsonl
+pnpm exec node bench/corpus/update/summary.mjs /tmp/scorro-first.jsonl /tmp/scorro-settled.jsonl
+```
+
+Medians in milliseconds on headless Linux Chromium 159.0.8154.6, with twelve fresh-page rounds and twelve settled pairs per edit.
+
+| Edit | Update ready | First native Find after edit / idle / reopen | Through Find after edit / idle / reopen | Settled Find after edit / idle |
+| --- | ---: | ---: | ---: | ---: |
+| Add list item | 7.20 | 72.05 / 74.50 / 71.60 | 102.00 / 104.70 / 1,595.70 | 78.75 / 84.30 |
+| Add table row | 5.65 | 62.70 / 65.40 / 64.05 | 96.90 / 98.60 / 1,418.75 | 77.35 / 79.80 |
+
+First native Find had a paired median difference of −6.20 ms for lists and −5.95 ms for tables against idle. Against reopening the differences were +4.95 ms and +0.30 ms. Both edits met the settled Find budget. Browser load varied across the two builds, so the differences between runs cannot establish a change in native search speed.
