@@ -5,12 +5,19 @@ Ask an agent to **open the report here in Scorro**. The agent requests a new rea
 ## Build from the checkout
 
 ```sh
+rustup target add wasm32-unknown-unknown
 pnpm install --frozen-lockfile
 pnpm --dir extensions/bb-plugin-scorro install --ignore-workspace --ignore-scripts --frozen-lockfile
 pnpm scorro:plugins
 ```
 
-The build uses the bb CLI and its matching plugin SDK. For Tern or Rex alone, run `pnpm exec node extensions/scorro/build.mjs` after the root install. The generated assets stay beside each adapter and are ignored by Git. Rebuild them when switching checkouts or updating the reader. Use Python 3.10 or later for the launcher. No JavaScript server runs alongside the reader.
+The build uses Cargo, the bb CLI and its matching plugin SDK. For Tern or Rex alone, run `pnpm exec node extensions/scorro/build.mjs` after the root install. The generated assets stay beside each adapter and are ignored by Git. Rebuild them when switching checkouts or updating the reader. Use Python 3.10 or later for the launcher. No JavaScript server runs alongside the reader.
+
+## Markdown parsing and refresh
+
+The bb and Tern Markdown readers include [Scorro’s Rust parser](../../packages/engine/wasm/src/lib.rs) as WebAssembly inside their offline worker. The opening preview and compact prose paths stay in JavaScript. The worker compiles its local bytes on demand for structured regions of 256 to 65,536 UTF-16 units. It retries unsupported syntax, failed compilation or a trap through the standard parser. Only the Markdown frame permits Wasm compilation. The script hash, sandbox, network restrictions and inert handling of authored HTML remain in place.
+
+For a refresh of the same file, the reader compares complete snapshots and uses Scorro’s incremental edits and search index. An edit can replace a text leaf, a row or a bounded run of blocks. Uncertain boundaries, figures and global definitions can trigger a full parse. The query survives, and navigation targets from the previous revision are discarded. The separate Rust session index remains experimental.
 
 ## Connect a host
 
@@ -45,4 +52,4 @@ tern plugin test extensions/tern-scorro
 rex config check extensions/rex-scorro/open.lua
 ```
 
-The browser check mounts the built bb plugin with a simulated file SDK and loads the Tern snapshot over loopback. It checks navigation between Find matches, settings, raw HTML containment and offline operation in Chromium and WebKit. The Python suite starts a disposable Rex server on its own Unix socket and tests a real split. Tern's headless scenario exercises the palette guard. For an end-to-end check run the launcher in a Tern pane, check Find and confirm the reader remains usable after the launcher exits.
+The browser check mounts the built bb plugin with a simulated file SDK and loads the Tern snapshot over loopback. It checks actual Rust parser use, fallback with WebAssembly unavailable, block reuse, Find across refresh, settings, raw HTML containment and offline operation in Chromium and WebKit. The Python suite starts a disposable Rex server on its own Unix socket and tests a real split. Tern's headless scenario exercises the palette guard. For an end-to-end check run the launcher in a Tern pane, check Find and confirm the reader remains usable after the launcher exits.

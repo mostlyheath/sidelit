@@ -7,9 +7,9 @@ import { gzipSync } from "node:zlib";
 import { assemble, freezeTree, snapshot, findMatches } from "../../packages/engine/dist/document.js";
 import { parseDocument, parseTree } from "../../packages/engine/dist/parse.js";
 import { createAnchor, sourceRanges } from "../../packages/engine/dist/anchors.js";
-import { createParser, recoverRow } from "./model.mjs";
+import { createParser, recoverRow } from "../../packages/engine/wasm/model.mjs";
 
-const wasm = readFileSync(new URL("./target/wasm32-unknown-unknown/release/scorro_wasm_trial.wasm", import.meta.url));
+const wasm = readFileSync(new URL("../../packages/engine/wasm/target/wasm32-unknown-unknown/release/scorro_parser.wasm", import.meta.url));
 const { instance } = await WebAssembly.instantiate(wasm);
 const parse = createParser(instance);
 
@@ -23,7 +23,7 @@ for (const source of [
   "\\## foo\n", "```\naaa\n    ```\n", ">>- one\n>>\n  >  > two\n",
   "| Table | Header |\n|-------|--------|\n|\n", "| f\\|oo |\n| --- |\n| a |",
   "x".repeat(4194305), "A &amp; B", "| A | B |\n| - | - |\n| a | b | extra |",
-  "![**rich**](foo.png)", "$$\nfirst\nsecond\n$$", "a $x$ inline",
+  "$$\nfirst\nsecond\n$$", "a $x$ inline",
 ]) assert.equal(parse(source), undefined, "Expected a fallback");
 
 for (const source of [
@@ -36,7 +36,7 @@ for (const source of [
   "Read `foo_bar` now.\n\n| Item | Result |\n| --- | --- |\n| A | `done` |",
   "3. Wrap a line\n   here\n4. End\n   - Nested", "3) Hello\n4) Goodbye", "* One\n* Two",
   "> 東京 😀\n> continues\n>\n> Another paragraph.", "Before\n\n***\n\nAfter",
-  "A & B use foo_bar and ~~strike~~. ![A plot](plot.png)",
+  "A & B use foo_bar and ~~strike~~. ![A plot](plot.png)", "![**rich**](foo.png)",
   "| Left | Center | Right |\n| :--- | :---: | ---: |\n| A | B | C |",
   "$$\nI = \\sum_{i=1}^{n} w_i x_i\n$$",
 ]) assert.deepEqual(parse(source), parseTree(source));

@@ -142,10 +142,22 @@ function sameNames(expected: Set<string>, actual: Set<string>) {
   return true;
 }
 
+export type RegionParser = (body: string) => Root | undefined;
+
+// A shortcut label can resolve against a definition in another section.
+// Keep any such section with the seeded Markdown parser.
+function parseRegion(body: string, labels: Labels, region?: RegionParser) {
+  if (region && (!(labels.links.size || labels.notes.size) || !body.includes("["))) {
+    const root = region(body);
+    if (root) return root;
+  }
+  return parseBody(body, labels);
+}
+
 // Only a top-level ATX heading after a blank line can start a new section
 // here. Parse through the candidate's whole physical line. If a fence, math
 // block or HTML swallowed it, retry with a geometrically larger region.
-export function* sectionBlocks(text: string): Generator<ParsedBlock[], Root | undefined> {
+export function* sectionBlocks(text: string, region?: RegionParser): Generator<ParsedBlock[], Root | undefined> {
   const offset = bodyOffset(text);
   let lines = text.slice(0, offset).split("\n").length - 1;
   const next = /\n\r?\n(#{1,6}[ \t][^\r\n]*(?:\r\n?|\n|$))/g;
@@ -187,7 +199,7 @@ export function* sectionBlocks(text: string): Generator<ParsedBlock[], Root | un
       ? text.slice(start, end) : undefined;
     const repeated = key !== undefined && key === previous;
     const part = repeated && template ? structuredClone(template) :
-      parseBody(text.slice(start, match ? next.lastIndex : end), labels);
+      parseRegion(text.slice(start, match ? next.lastIndex : end), labels, region);
     if (!repeated) template = undefined;
     previous = key;
     const previousLines = lines;
@@ -215,11 +227,11 @@ export function* sectionBlocks(text: string): Generator<ParsedBlock[], Root | un
 
 // Only the return value commits the pending blocks. If a late definition
 // contradicts the hints, discard them before starting the whole-file parse.
-export function* reportBlocks(text: string): Generator<ParsedBlock[] | null, Root> {
+export function* reportBlocks(text: string, region?: RegionParser): Generator<ParsedBlock[] | null, Root> {
   // Structured notes can benefit from section parsing even when they're
   // short enough to skip the separate opening preview.
   if (text.length >= sectionSize) {
-    const root = yield* sectionBlocks(text);
+    const root = yield* sectionBlocks(text, region);
     if (root) return root;
     yield null;
   }
@@ -228,7 +240,7 @@ export function* reportBlocks(text: string): Generator<ParsedBlock[] | null, Roo
   const offset = bodyOffset(text);
   const lines = text.slice(0, offset).split("\n").length - 1;
   const tail = text.length >= sectionSize ? yield* leadingProse(text, offset, lines) : { offset, lines };
-  const root = parseBody(text.slice(tail.offset), { links: new Set(), notes: new Set() });
+  const root = parseRegion(text.slice(tail.offset), { links: new Set(), notes: new Set() }, region);
   normalize(root, text, tail.offset, tail.lines);
   if (tail.offset > offset) root.position!.start = { line: lines + 1, column: 1, offset };
   yield root.children;

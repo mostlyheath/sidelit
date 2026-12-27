@@ -17,9 +17,9 @@ export function trial(useSplit = split) {
     if (!active) return;
     if (id.endsWith("/bench/wasm-parser/bridge.mjs") && (useSplit || eager)) {
       // Retain the original static adapter in the two earlier comparisons.
-      assert.ok(code.includes('import("./model.mjs")'));
-      return 'import * as adapterModule from "./model.mjs";\n' +
-        code.replace('import("./model.mjs")', 'adapterModule');
+      assert.ok(code.includes('import("../../packages/engine/wasm/model.mjs")'));
+      return 'import * as adapterModule from "../../packages/engine/wasm/model.mjs";\n' +
+        code.replace('import("../../packages/engine/wasm/model.mjs")', 'adapterModule');
     }
     if (id.endsWith("/packages/engine/src/parse.ts")) {
       const next = code.replace("function parseBody(body: string, labels?: Labels) {",

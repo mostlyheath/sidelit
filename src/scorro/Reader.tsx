@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
 import { resolveAnchors, SCORRO_LIMIT, type ScorroInput } from "@sidelit/scorro";
+import { updatePage } from "@sidelit/scorro/reader";
+import { loadDocument } from "@sidelit/scorro/loader";
 import { Appearance, useReadingPreferences, readingStyle, type ReadingPreferences } from "./Appearance";
 import { Questions } from "./Questions";
 import type { ReadingMemory, QuestionLibrary, ReadingTarget } from "./memory";
@@ -21,6 +23,8 @@ import "./reader.css";
 
 export interface ReaderProps {
   input: ScorroInput;
+  /** Saved snapshots of one read-only file may reuse their mounted blocks. */
+  refreshable?: boolean;
   title: string;
   detail?: string;
   onClose?: () => void;
@@ -46,11 +50,13 @@ export function Reader(props: ReaderProps) {
 }
 
 export function ConfiguredReader({ preferences, ...props }: ReaderProps & { preferences: ReadingPreferences }) {
-  // Keep the reader's typography across files, but never reuse a different revision's locations.
-  return <ReadingSession key={JSON.stringify([props.input.id, props.input.revision])} {...props} preferences={preferences} />;
+  const refreshable = !!props.refreshable && !props.workspace && !props.memory && !props.history &&
+    !props.library && !props.destination && !props.loadImage && !props.bundledFigure;
+  const key = JSON.stringify([props.input.id, refreshable ? null : props.input.revision]);
+  return <ReadingSession key={key} {...props} refreshable={refreshable} preferences={preferences} />;
 }
 
-function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bundledFigure, tools, workspace, memory, library, destination, onReady, history, occupied, preferences }: ReaderProps & {
+function ReadingSession({ input, refreshable, title, detail, onClose, onLink, loadImage, bundledFigure, tools, workspace, memory, library, destination, onReady, history, occupied, preferences }: ReaderProps & {
   preferences: ReadingPreferences;
 }) {
   const [prefs, setPrefs, notice, beforeTypeChange, layoutOwner] = preferences;
@@ -81,7 +87,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
   const resume = useRef(prefs.resume);
   useLayoutEffect(() => { resume.current = prefs.resume; }, [prefs.resume]);
   const [missing, setMissing] = useState(false);
-  useEffect(() => { if (complete) onReady?.(revision); }, [complete, revision, onReady]);
+  useEffect(() => { if (complete && doc?.input.revision === revision) onReady?.(revision); }, [complete, doc, revision, onReady]);
   useLayoutEffect(() => {
     if (!navigable || !doc || !target) return;
     if (target.noteId && !memory?.notes.some(q => q.id === target.noteId)) setMissing(true);
@@ -122,7 +128,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
   const { bookmarks, marked, toggle, remove, notice: bookmarkNotice } = useBookmarks(navigable ? doc : undefined, current, memory);
 
   useFigures(complete ? doc : undefined, complete ? page.current : null, loadImage, bundledFigure);
-  useTables(complete ? page.current : null);
+  useTables(complete ? page.current : null, doc);
 
   const capture = useCallback(() => capturePlace(view.current!, page.current!, navigable ? doc : undefined), [doc, navigable]);
   const originRef = workspace?.origin;
@@ -216,50 +222,90 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
     return () => observer.disconnect();
   }, []);
   useLayoutEffect(() => { view.current?.focus({ preventScroll: true }); }, []);
+  const mounted = useRef<ReadingState["doc"]>(undefined);
+  const release = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => () => {
+    release.current?.();
+    release.current = undefined;
+    mounted.current = undefined;
+  }, []);
   useLayoutEffect(() => {
-    if (text.length > SCORRO_LIMIT) {
-      setReading({ stage: "failed", error: "This file is too large for Reading View. Open Source to read it." });
-      return;
-    }
     const pane = view.current!;
     const article = page.current!;
-    let interrupted = false;
-    let stop: (() => void) | undefined;
-    // Replacing a preview can deliver a scroll notification at the origin.
-    // A real movement, even one followed by Home, wins over restoration.
-    const interrupt = () => { if (pane.scrollTop !== 0) interrupted = true; };
-    pane.addEventListener("scroll", interrupt);
-    const unmount = mountPage(article, pane, { id, revision, text }, state => {
-      // Only desktop panes that already defer wrapping can afford some
-      // real line layout. Keep large individual blocks and dense files lazy.
-      if (import.meta.env.SIDELIT_PLATFORM === "darwin" && state.stage === "drawing" &&
-          state.doc && state.doc.root.children.length <= 16384 && article.querySelector(".sc-unread") &&
-          state.doc.root.children.every(({ position }) => position?.start.offset !== undefined &&
-            position.end.offset !== undefined && position.end.offset - position.start.offset <= 8192)) {
-        article.classList.add("sc-partial-layout");
-      }
-      if (state.stage === "failed") {
-        stop?.();
-        stop = undefined;
-      }
-      if (!stop && (state.stage === "ready" || state.navigable) && state.doc && history) {
-        pane.removeEventListener("scroll", interrupt);
-        const selection = window.getSelection();
-        if (selection && !selection.isCollapsed && article.contains(selection.anchorNode)) interrupted = true;
-        stop = followPlace(pane, article, state.doc, history, () => resume.current, interrupted || !!target, () => setMissing(true));
+    function publish(state: ReadingState) {
+      mounted.current = state.stage === "ready" ? state.doc : undefined;
+      if (refreshable && (state.stage === "ready" || state.stage === "loading")) {
+        // History and references contain positions and elements from the old revision.
+        setPast([]);
+        setFuture([]);
+        setRef(undefined);
+        setPanel(panel => panel === "reference" || panel === "margin" ? undefined : panel);
       }
       setReading(state);
-    }, (href, label, block, origin) => {
-      setRef({ href, label, block, origin });
-      setPanel("reference");
-    }, layoutOwner);
-    return () => {
-      pane.removeEventListener("scroll", interrupt);
-      stop?.();
-      article.classList.remove("sc-partial-layout");
-      unmount();
-    };
-  }, [id, revision, text, history, target, layoutOwner]);
+    }
+    function open() {
+      release.current?.();
+      release.current = undefined;
+      if (text.length > SCORRO_LIMIT) {
+        publish({ stage: "failed", error: "This file is too large for Reading View. Open Source to read it." });
+        return;
+      }
+      if (refreshable) {
+        pane.scrollTop = 0;
+        setCurrent(0);
+        publish({ stage: "loading" });
+      }
+      let interrupted = false;
+      let stop: (() => void) | undefined;
+      // Replacing a preview can deliver a scroll notification at the origin.
+      // A real movement, even one followed by Home, wins over restoration.
+      const interrupt = () => { if (pane.scrollTop !== 0) interrupted = true; };
+      pane.addEventListener("scroll", interrupt);
+      const unmount = mountPage(article, pane, { id, revision, text }, state => {
+        // Only desktop panes that already defer wrapping can afford some
+        // real line layout. Keep large individual blocks and dense files lazy.
+        if (import.meta.env.SIDELIT_PLATFORM === "darwin" && state.stage === "drawing" &&
+            state.doc && state.doc.root.children.length <= 16384 && article.querySelector(".sc-unread") &&
+            state.doc.root.children.every(({ position }) => position?.start.offset !== undefined &&
+              position.end.offset !== undefined && position.end.offset - position.start.offset <= 8192)) {
+          article.classList.add("sc-partial-layout");
+        }
+        if (state.stage === "failed") {
+          stop?.();
+          stop = undefined;
+        }
+        if (!stop && (state.stage === "ready" || state.navigable) && state.doc && history) {
+          pane.removeEventListener("scroll", interrupt);
+          const selection = window.getSelection();
+          if (selection && !selection.isCollapsed && article.contains(selection.anchorNode)) interrupted = true;
+          stop = followPlace(pane, article, state.doc, history, () => resume.current, interrupted || !!target, () => setMissing(true));
+        }
+        publish(state);
+      }, (href, label, block, origin) => {
+        setRef({ href, label, block, origin });
+        setPanel("reference");
+      }, layoutOwner);
+      release.current = () => {
+        pane.removeEventListener("scroll", interrupt);
+        stop?.();
+        article.classList.remove("sc-partial-layout");
+        unmount();
+      };
+    }
+    const previous = mounted.current;
+    if (!refreshable || !previous || text.length > SCORRO_LIMIT) return open();
+    const patch = updatePage(article, pane, previous, { id, revision, text });
+    if (!patch) return open();
+    if (!("apply" in patch)) return publish({ stage: "ready", doc: patch });
+    const controller = new AbortController();
+    void loadDocument(patch.source, controller.signal).then(fragment => {
+      if (controller.signal.aborted || mounted.current !== previous) return;
+      const next = patch.apply(fragment);
+      if (next) publish({ stage: "ready", doc: next });
+      else open();
+    }).catch(() => { if (!controller.signal.aborted) open(); });
+    return () => controller.abort();
+  }, [id, revision, text, refreshable, history, target, layoutOwner]);
   useEffect(() => observePosition(view.current!, page.current!, (spot, fraction) => {
     setCurrent(spot.block);
     if (progress.current) progress.current.style.transform = "scaleX(" + fraction + ")";
@@ -402,7 +448,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
       {!focus && (bookmarkNotice || missing) && <div className="sc-load sc-return-notice" role="status">
         {bookmarkNotice ?? (target ? "The saved passage couldn’t be verified in this document." : "This document changed. Your last passage couldn’t be located.")}
       </div>}
-      {complete && doc && page.current && (!memory || memory.update) && <Questions library={library} memory={memory} session={occupied} host={marksHost} summaryHost={summaryHost}
+      {complete && doc && page.current && (!memory || memory.update) && <Questions key={doc.input.revision} library={library} memory={memory} session={occupied} host={marksHost} summaryHost={summaryHost}
         hasBookmarks={bookmarks.length > 0} onPickPassage={pickPassage} margins={prefs.margins}
         doc={doc} article={page.current} go={go}
         visible={!focus && (!panel || panel === "margin") && !(compact && sidebar)}

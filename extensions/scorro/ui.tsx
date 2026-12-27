@@ -124,7 +124,7 @@ function Session({ titles, initial, read, monitor }: {
     }
   }
   const label = ended ? "Refresh unavailable. Reopen to reconnect." : "Refresh document";
-  return <Reader input={input} title={titles[index]} detail={state}
+  return <Reader refreshable={!!read} input={input} title={titles[index]} detail={state}
     tools={read && <>
       {titles.length > 1 && <select aria-label="Session document" value={index} disabled={busy || ended}
         style={{ maxWidth: "30vw", font: "inherit", color: "inherit", background: "transparent" }}

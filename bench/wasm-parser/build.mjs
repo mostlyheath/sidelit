@@ -39,6 +39,6 @@ for (const [name, configFile] of [
       console.log(name, "base worker", control.length, "trial worker", bytes.length,
         "lazy adapter", adapter ? readFileSync(resolve(outDir, "assets", adapter)).length : 0);
     }
-    assert.equal(assets.some(a => a.startsWith("scorro_wasm_trial-") && a.endsWith(".wasm")), candidate);
+    assert.equal(assets.some(a => a.startsWith("scorro_parser-") && a.endsWith(".wasm")), candidate);
   }
 }

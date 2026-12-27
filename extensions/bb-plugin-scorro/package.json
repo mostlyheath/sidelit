@@ -21,7 +21,6 @@
   },
   "bbMarketplace": {},
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.255",
     "@pierre/diffs": "~1.7.2",
     "@radix-ui/react-alert-dialog": "^1.2.2",
     "@radix-ui/react-context-menu": "^2.4.2",
@@ -46,5 +45,8 @@
     "typescript": "^5.7.0",
     "vaul": "^1.1.2",
     "zod": "4.6.7"
+  },
+  "dependencies": {
+    "@get-bb/plugin-sdk": "0.6.255"
   }
 }

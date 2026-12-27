@@ -1,4 +1,4 @@
-//! Benchmark-only parser. Unsupported Markdown declines the current region.
+//! Scorro worker parser. Unsupported Markdown declines the current region.
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use std::cell::RefCell;
 
@@ -908,13 +908,38 @@ pub extern "C" fn reserve(bytes: usize) -> *mut u8 {
 
 #[no_mangle]
 pub extern "C" fn parse(bytes: usize) -> usize {
+    parse_buffer(bytes, parse_into)
+}
+
+// Use the extended grammar for bounded worker regions without retaining a
+// second document or its search results after the worker finishes.
+#[no_mangle]
+pub extern "C" fn parse_region(bytes: usize) -> usize {
+    if bytes > 3 * 65536 {
+        return 0;
+    }
+    parse_buffer(bytes, |text, out| {
+        // Pulldown omits repeated definitions and trims whitespace-only
+        // lines from indented code. Both change source offsets in mdast.
+        if text.contains("]:")
+            || text
+                .lines()
+                .any(|line| !line.is_empty() && line.trim_matches([' ', '\t']).is_empty())
+        {
+            return None;
+        }
+        parse_records(text, out, true)
+    })
+}
+
+fn parse_buffer(bytes: usize, parser: fn(&str, &mut Vec<u32>) -> Option<()>) -> usize {
     BUFFERS.with_borrow_mut(|b| {
         b.nodes.clear();
         // encodeInto may fill only part of the reserved slice.
         if b.input
             .get(..bytes)
             .and_then(|input| std::str::from_utf8(input).ok())
-            .and_then(|s| parse_into(s, &mut b.nodes))
+            .and_then(|s| parser(s, &mut b.nodes))
             .is_none()
         {
             b.nodes.clear();
@@ -1023,6 +1048,19 @@ mod tests {
         ] {
             assert!(parse_into(s, &mut Vec::new()).is_none(), "{s}");
         }
+    }
+
+    #[test]
+    fn worker_regions_retry_ambiguous_positions() {
+        for (source, accepted) in [
+            ("[a]: first\n[a]: second\n", false),
+            ("    code\n    \n\n", false),
+            ("## Title\n\n- [x] finished\n", true),
+        ] {
+            BUFFERS.with_borrow_mut(|b| b.input = source.as_bytes().to_vec());
+            assert_eq!(parse_region(source.len()) != 0, accepted);
+        }
+        assert_eq!(parse_region(3 * 65536 + 1), 0);
     }
 
     #[test]

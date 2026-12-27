@@ -1,6 +1,17 @@
 # Rust and WebAssembly parser trial
 
-This experiment tests whether Scorro can open technical Markdown faster while retaining its existing document model, source ranges and search behavior. It runs in two disposable Vite builds and leaves the engine package, public site, app, CSP and release process unchanged.
+The [bb and Tern integration](../../extensions/scorro/README.md#markdown-parsing-and-refresh) uses the shared Rust crate and decoder with a bounded, offline worker. The experiments here use disposable Vite builds to compare other loading and delivery strategies.
+
+To compare the built bb opener, save the previous `extensions/bb-plugin-scorro/dist/app.js` outside the checkout, run `pnpm scorro:plugins`, then run `pnpm exec node bench/wasm-parser/bb.mjs 5 /path/to/previous/app.js`. Omit the baseline path for a single build. Each pair alternates order in fresh Chromium pages. The host stub serves saved text from memory. Opening measures from mounting the file opener to the complete page, excluding the plugin import. Native Find searches for the final heading. Scorro Find measures the first two-hit query. Refresh changes one paragraph with Find active and measures through the ready DOM update. Times are milliseconds and exclude real host I/O.
+
+[Five alternating pairs](results/bb-refresh.jsonl) in headless Chromium 159 compared the offline integration with the plugin built from `69ab121`. The figures below are medians in milliseconds. Each refresh replaced one sentence with Find active. The baseline closed Find. The new reader kept the query, updated the count and retained the first heading in all ten refreshes.
+
+| Document | Open before → after | Refresh before → after | Scorro Find before → after | Browser Find before → after |
+| --- | ---: | ---: | ---: | ---: |
+| 600-section technical manual, 93,319 bytes | 2091.8 → 1886.9 | 644.4 → 15.9 | 7.9 → 7.7 | 28.1 → 26.5 |
+| 2,000 paragraphs, 92,049 bytes | 1381.5 → 1401.5 | 235.0 → 11.6 | 5.4 → 5.3 | 8.4 → 10.5 |
+
+The large refresh gain comes from reusing the mounted page. These timings include changes to parser routing and embedded font packaging. They cannot isolate the contribution of Wasm. Small differences in opening and browser Find varied across runs.
 
 The separate [persistent document trial](session/README.md) keeps parsed blocks and a live search index in Wasm across edits. It compares sending a replacement range with sending the whole document and includes a JavaScript implementation of the same editing strategy.
 
@@ -10,13 +21,14 @@ Run from the repository root with the workspace dependencies and Playwright Chro
 
 ```sh
 rustup target add wasm32-unknown-unknown
-crate=bench/wasm-parser/Cargo.toml
+crate=packages/engine/wasm/Cargo.toml
 cargo fmt --manifest-path "$crate" --check
 cargo test --locked --manifest-path "$crate"
 cargo clippy --locked --manifest-path "$crate" --all-targets -- -D warnings
 cargo build --locked --manifest-path "$crate" --release --target wasm32-unknown-unknown
 pnpm --dir packages/engine build
 mkdir -p test-results/wasm
+pnpm exec node bench/wasm-parser/spec.mjs --region --generated
 pnpm exec node bench/wasm-parser/spec.mjs > test-results/wasm/spec.jsonl
 pnpm exec node bench/wasm-parser/check.mjs > test-results/wasm/model.jsonl
 pnpm exec node bench/wasm-parser/run.mjs --corpus > test-results/wasm/corpus.jsonl
@@ -43,14 +55,14 @@ pnpm exec node bench/competitive/compare-readers.mjs --large --summary "$d/large
 
 ## How it works
 
-- [Rust](src/lib.rs) reads UTF-8 through pulldown-cmark 0.13.0 with tables, strikethrough and math enabled. It emits four 32-bit words per node in preorder. They identify the kind, UTF-16 start, exclusive end and word index after the subtree. A sparse index accounts for multi-byte characters and surrogate pairs. Input and output buffers belong to the worker's Wasm instance.
-- [The adapter](model.mjs) reconstructs mdast nodes from the original string. It restores paragraph wrappers for tight lists and adjusts table cell boundaries. Scorro continues to own freezing, outline construction, Find, source mapping, anchors, link handling and rendering.
+- [Rust](../../packages/engine/wasm/src/lib.rs) reads UTF-8 through pulldown-cmark 0.13.0 with tables, strikethrough and math enabled. It emits four 32-bit words per node in preorder. They identify the kind, UTF-16 start, exclusive end and word index after the subtree. A sparse index accounts for multi-byte characters and surrogate pairs. Input and output buffers belong to the worker's Wasm instance.
+- [The adapter](../../packages/engine/wasm/model.mjs) reconstructs mdast nodes from the original string. It restores paragraph wrappers for tight lists and adjusts table cell boundaries. Scorro continues to own freezing, outline construction, Find, source mapping, anchors, link handling and rendering.
 - [The bridge](bridge.mjs) loads the Wasm module and the adapter concurrently during the ordinary preview. The default worker can serve both prose and technical Markdown. It considers documents of 16,384 to 4,194,304 UTF-16 units. It samples up to 8,192 units at the beginning, middle and end. Those samples must average at least one backtick or pipe per 1,024 units and contain no carriage returns, tabs or NUL. Rust checks each region independently. A failed request, missing streaming API or 250 ms startup timeout leaves JavaScript active. This heuristic can miss eligible work or load the module unnecessarily.
 - [The plugin](plugin.mjs) tries Wasm inside Scorro’s existing section parser. This preserves the compact prose path and verified heading boundaries, including the retry when a fence consumes a heading. The adapter returns independent position objects so rebasing a parent never shifts a child twice. With Wasm available the parser looks for verified headings after at most 4,096 units of ordinary text. It may still read much farther to find a safe boundary. The bridge passes regions over 65,536 units and likely HTML, references, definitions and inline math directly to JavaScript. Other declined regions retry locally. A failed download or trap leaves JavaScript available. As in the control, invalid document-wide definition hints can still force a complete retry.
 - Rust now covers ordered and unordered lists, blockquotes, soft wraps, thematic breaks, strikethrough, simple images, aligned tables with outer pipes and a narrow form of single-line display math. Only Scorro renders the resulting tree. The experiment never evaluates HTML or loads document images.
 - [The harness](run.mjs) injects the bridge at build time into the actual parser worker, keeping the same batching and cancellation code. The compact buffer crosses the Wasm boundary. The default worker sends rich blocks to the main thread by structured clone. The prepared and delivery comparisons enable Wasm on both sides. Other comparisons use the stock JavaScript parser as the control.
 
-This is a partial parser. The tests compare each accepted file with the independent whole-file parser. There is no runtime proof that arbitrary input has identical CommonMark and GFM semantics. Keep the trial isolated from user documents. Shipping would require additional adversarial and cross-browser testing, limits on resource use during tokenization, package licensing notices and a loading strategy compatible with host security policies.
+The parser handles a subset of Markdown. The trial bridge and its routing heuristics are benchmark-only. Passing the corpus checks cannot prove equivalence for arbitrary CommonMark or GFM input.
 
 ## Technical manual and worker transfer
 

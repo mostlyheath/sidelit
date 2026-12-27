@@ -68,6 +68,40 @@ function appearance(view: HTMLElement, options: ReaderAppearance) {
   if (options.font) view.style.setProperty("--sc-prose", options.font === "sans" ? "var(--sc-sans)" : "var(--sc-serif)");
 }
 
+/** Update a complete mounted page. An undefined result requires reopening.
+ * For a deferred edit the caller must still own this revision when applying it. */
+export function updatePage(page: HTMLElement, view: HTMLElement, doc: ScorroDocument, source: ScorroInput) {
+  // Local image grants and metadata belong to the original renderer.
+  if (hasFigures(doc) || doc.input.revision === source.revision) return;
+  const input = snapshot(source);
+  const edit = planEdit(doc, input);
+  if (!edit) return;
+  if ("source" in edit) {
+    const apply = (fragment: ScorroDocument) => {
+      if (fragment.partial || fragment.input.text !== edit.source.text) return;
+      const result = finishBlocks(doc, input, edit, fragment);
+      if (result && patchPage(page, view, doc, result.doc, result.edit)) return result.doc;
+    };
+    const fragment = simpleFragment(doc, edit);
+    return fragment ? apply(fragment) : { source: edit.source, apply };
+  }
+  const elements = blocksOf(page);
+  const paragraph = elements[edit.block];
+  const leaf = paragraph?.childNodes[edit.child];
+  if (!(paragraph instanceof HTMLParagraphElement) || !page.contains(paragraph) ||
+      !(leaf instanceof Text) || leaf.data !== edit.before || !transferBlocks(doc, edit.doc, page, paragraph, edit.block))
+    return;
+
+  // Keep native ranges in the unchanged prefix and suffix of this leaf.
+  const { before, after } = edit;
+  const length = Math.min(before.length, after.length);
+  let start = 0, tail = 0;
+  while (start < length && before[start] === after[start]) start++;
+  while (tail < length - start && before.at(-1 - tail) === after.at(-1 - tail)) tail++;
+  leaf.replaceData(start, before.length - start - tail, after.slice(start, after.length - tail));
+  return edit.doc;
+}
+
 /** Mount a framework-independent reader inside an empty, sized host. */
 export function createReader(host: HTMLElement, options: ReaderOptions = {}): ScorroReader {
   if (host.ownerDocument !== document || host.childNodes.length) throw new Error("Use an empty host in this document");
@@ -119,43 +153,25 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     pending = undefined;
     if (!complete || !doc) return open(input, signal);
     if (current(input)) return doc;
-    // Local image grants and metadata belong to the original renderer.
-    if (hasFigures(doc)) return open(input, signal);
-    const edit = planEdit(doc, input);
-    if (!edit) return open(input, signal);
-    if ("source" in edit) {
-      const previous = doc, plan = edit;
-      // Keep the last complete page interactive while the worker parses
-      // only the bounded replacement. A later request always wins.
-      const controller = pending = new AbortController();
-      const abort = () => controller.abort();
-      signal?.addEventListener("abort", abort, { once: true });
-      try {
-        const fragment = simpleFragment(previous, plan) ?? await loadDocument(plan.source, controller.signal);
-        if (pending !== controller || controller.signal.aborted || doc !== previous) throw canceled();
-        const result = finishBlocks(previous, input, plan, fragment);
-        if (result && patchPage(page, view, previous, result.doc, result.edit)) return publish(result.doc);
-      } finally {
-        signal?.removeEventListener("abort", abort);
-        if (pending === controller) pending = undefined;
-      }
-      return open(input, signal);
+    const patch = updatePage(page, view, doc, input);
+    if (!patch) return open(input, signal);
+    if (!("apply" in patch)) return publish(patch);
+    const previous = doc;
+    // Keep the complete page interactive while a worker parses only
+    // the bounded replacement. A later request always wins.
+    const controller = pending = new AbortController();
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      const fragment = await loadDocument(patch.source, controller.signal);
+      if (pending !== controller || controller.signal.aborted || doc !== previous) throw canceled();
+      const next = patch.apply(fragment);
+      if (next) return publish(next);
+    } finally {
+      signal?.removeEventListener("abort", abort);
+      if (pending === controller) pending = undefined;
     }
-    const elements = blocksOf(page);
-    const paragraph = elements[edit.block];
-    const leaf = paragraph?.childNodes[edit.child];
-    if (!(paragraph instanceof HTMLParagraphElement) || !page.contains(paragraph) ||
-        !(leaf instanceof Text) || leaf.data !== edit.before || !transferBlocks(doc, edit.doc, page, paragraph, edit.block))
-      return open(input, signal);
-
-    // Keep native ranges in the unchanged prefix and suffix of this leaf.
-    const { before, after } = edit;
-    const length = Math.min(before.length, after.length);
-    let start = 0, tail = 0;
-    while (start < length && before[start] === after[start]) start++;
-    while (tail < length - start && before.at(-1 - tail) === after.at(-1 - tail)) tail++;
-    leaf.replaceData(start, before.length - start - tail, after.slice(start, after.length - tail));
-    return publish(edit.doc);
+    return open(input, signal);
   }
 
   function publish(next: ScorroDocument) {

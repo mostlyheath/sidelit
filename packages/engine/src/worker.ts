@@ -1,7 +1,14 @@
 import { compactRow } from "./table";
 import { packBlocks, type ParsedBlock } from "./prose";
 import type { ParseReply, ParseRequest } from "./loader";
-import { reportBlocks, parseTree, ReadError } from "./parse";
+import { reportBlocks, parseTree, ReadError, type RegionParser } from "./parse";
+
+// An offline host may supply a parser for independent Markdown regions.
+// Keep preview, section verification and delivery identical across hosts.
+let region: RegionParser | undefined;
+export function useRegionParser(parse: RegionParser) {
+  region = parse;
+}
 
 const send = (message: ParseReply) => self.postMessage(message);
 
@@ -33,7 +40,7 @@ function* deliver(text: string, packed: boolean) {
     // Each packed batch owns a fresh buffer. Even a retry reparses the text.
     self.postMessage({ type: "blocks", children, prose } satisfies ParseReply, prose && { transfer: [prose.buffer] });
   }
-  const parts = reportBlocks(text);
+  const parts = reportBlocks(text, region);
   let burst = 0;
   let batch: ParsedBlock[] = [];
   let start = 0;

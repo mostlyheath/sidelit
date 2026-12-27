@@ -47,9 +47,13 @@ export function showMatch(doc: ScorroDocument, page: HTMLElement, match: ScorroM
 
 export function Find({ doc, page, remember, close }: Props) {
   const [query, setQuery] = useState("");
-  const [index, setIndex] = useState(0);
+  const [selected, setIndex] = useState(0);
   const { matches, truncated, tooLong } = useMemo(() => doc ? findMatches(doc, query) : { matches: [], truncated: false }, [doc, query]);
   const count = matches.length;
+  const index = Math.min(selected, Math.max(0, count - 1));
+  useLayoutEffect(() => {
+    if (doc && selected !== index) setIndex(index);
+  }, [doc, selected, index]);
   const advanced = useRef(false);
   function step(delta: number) {
     if (count) setIndex((index + count + delta) % count);

@@ -1,4 +1,4 @@
-import url from "../../../test-results/scorro-session/cargo/wasm32-unknown-unknown/release/scorro_wasm_trial.wasm?url";
+import url from "../../../test-results/scorro-session/cargo/wasm32-unknown-unknown/release/scorro_parser.wasm?url";
 
 const splice = (s, { from, to, insert }) => s.slice(0, from) + insert + s.slice(to);
 function check(ok, message) {

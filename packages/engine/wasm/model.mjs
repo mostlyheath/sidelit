@@ -1,4 +1,4 @@
-// Benchmark adapter only. Never use approximate positions for a real selection.
+// Decode source ranges in UTF-16 units for the reader, Find and selection.
 import { decodeString } from "micromark-util-decode-string";
 
 const names = ["", "paragraph", "heading", "text", "inlineCode", "code", "link",
@@ -275,7 +275,7 @@ function separated(items) {
   return items.some((item, i) => i && item.position.start.line > items[i-1].position.end.line + 1);
 }
 
-export function createParser(instance) {
+export function createParser(instance, parse = instance.exports.parse) {
   const wasm = instance.exports;
   const encoder = new TextEncoder();
   return (text, parseRow) => {
@@ -288,7 +288,7 @@ export function createParser(instance) {
     if (!ptr) return;
     const { read, written } = encoder.encodeInto(text, new Uint8Array(wasm.memory.buffer, ptr, capacity));
     if (read !== text.length) return;
-    const size = wasm.parse(written);
+    const size = parse(written);
     if (!size) return;
     try { return decode(text, new Uint32Array(wasm.memory.buffer, wasm.nodes(), size), parseRow); }
     catch (error) {

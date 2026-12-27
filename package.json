@@ -31,7 +31,7 @@
     "build": "pnpm preview:bundle && tsc -b && vite build",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "test:scorro:compat": "pnpm --dir packages/engine build && cargo build --locked --manifest-path bench/wasm-parser/Cargo.toml --features session --release --target wasm32-unknown-unknown --target-dir test-results/scorro-session/cargo && node bench/wasm-parser/spec.mjs --session --generated && node bench/wasm-parser/session/run-reader.mjs 100 1 --conformance --compatibility --guards --index",
+    "test:scorro:compat": "pnpm --dir packages/engine build && cargo build --locked --manifest-path packages/engine/wasm/Cargo.toml --features session --release --target wasm32-unknown-unknown --target-dir test-results/scorro-session/cargo && node bench/wasm-parser/spec.mjs --region --generated test-results/scorro-session/cargo/wasm32-unknown-unknown/release/scorro_parser.wasm && node bench/wasm-parser/spec.mjs --session --generated && node bench/wasm-parser/session/run-reader.mjs 100 1 --conformance --compatibility --guards --index",
     "test:browser": "playwright test --project=chromium",
     "test:views": "playwright test --project=views-full",
     "bench": "vitest run --config bench/vitest.config.ts",

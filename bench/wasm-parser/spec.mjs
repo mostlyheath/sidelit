@@ -7,15 +7,17 @@ import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { parseTree } from "../../packages/engine/dist/parse.js";
 import { plainText } from "../../packages/engine/dist/document.js";
-import { createParser, decode, recoverRow } from "./model.mjs";
+import { createParser, decode, recoverRow } from "../../packages/engine/wasm/model.mjs";
 
 const session = process.argv[2] === "--session";
-const path = session ? process.argv.slice(3).find(arg => !arg.startsWith("--")) ??
-  "test-results/scorro-session/cargo/wasm32-unknown-unknown/release/scorro_wasm_trial.wasm"
-  : new URL("./target/wasm32-unknown-unknown/release/scorro_wasm_trial.wasm", import.meta.url);
+const path = process.argv.slice(2).find(arg => !arg.startsWith("--")) ?? (session
+  ? "test-results/scorro-session/cargo/wasm32-unknown-unknown/release/scorro_parser.wasm"
+  : new URL("../../packages/engine/wasm/target/wasm32-unknown-unknown/release/scorro_parser.wasm", import.meta.url));
 const wasm = readFileSync(path);
 const { instance } = await WebAssembly.instantiate(wasm);
-const parse = createParser(instance);
+const region = process.argv.includes("--region");
+if (region) assert.equal(typeof instance.exports.parse_region, "function");
+const parse = createParser(instance, region ? instance.exports.parse_region : instance.exports.parse);
 const rowParser = (raw, position) => recoverRow(raw, position, parseTree);
 
 // A reader patch ends at the final block, before the trailing newline.
@@ -98,7 +100,7 @@ for (const { suite, inputs } of fixtures()) {
   for (const { name, input } of inputs) {
     const text = session ? input.replace(/\n$/, "") : input;
     try {
-      const root = session ? editedRegion(text, name) : parse(text, rowParser);
+      const root = session ? editedRegion(text, name) : parse(text, region ? undefined : rowParser);
       if (!root) continue;
       assert.ok(isDeepStrictEqual(root, parseTree(text)), "Tree mismatch in " + name);
       accepted++;
@@ -167,7 +169,7 @@ function compare(suite, cases) {
   let total = 0, accepted = 0;
   for (const text of cases) {
     total++;
-    const root = editedRegion(text, JSON.stringify(text));
+    const root = region ? parse(text) : editedRegion(text, JSON.stringify(text));
     if (!root) continue;
     assert.deepEqual(root, parseTree(text), "Tree mismatch in " + JSON.stringify(text));
     accepted++;
@@ -175,7 +177,7 @@ function compare(suite, cases) {
   console.log(JSON.stringify({ version, suite, total, accepted }));
 }
 
-if (session && process.argv.includes("--generated")) {
+if ((session || region) && process.argv.includes("--generated")) {
   compare("inline", inlineCases());
   compare("links", linkCases());
   compare("tables", tableCases());

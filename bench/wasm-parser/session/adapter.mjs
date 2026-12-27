@@ -3,7 +3,7 @@
 import * as documents from "../../../packages/engine/src/document.ts";
 import * as incremental from "../../../packages/engine/src/incremental.ts";
 import { rowFragment } from "../../../packages/engine/src/row-fragment.ts";
-import { decode } from "../model.mjs";
+import { decode } from "../../../packages/engine/wasm/model.mjs";
 import { wasm, rust, buffers } from "./wasm.mjs";
 export * from "../../../packages/engine/src/document.ts";
 export * from "../../../packages/engine/src/incremental.ts";

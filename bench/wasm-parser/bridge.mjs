@@ -1,4 +1,4 @@
-import url from "./target/wasm32-unknown-unknown/release/scorro_wasm_trial.wasm?url";
+import url from "../../packages/engine/wasm/target/wasm32-unknown-unknown/release/scorro_parser.wasm?url";
 
 // One worker per revision. Keep the preview synchronous, then reuse a single
 // instance across the section parser's independently verified regions.
@@ -16,7 +16,7 @@ export async function prepare() {
       // Start both requests together, without delaying the ordinary preview.
       Promise.all([
         WebAssembly.instantiateStreaming(fetch(url, { signal: request.signal })),
-        import("./model.mjs"),
+        import("../../packages/engine/wasm/model.mjs"),
       ]),
       new Promise(resolve => { timer = setTimeout(resolve, 250); }),
     ]);

@@ -100,7 +100,7 @@ function expand(wrap: HTMLElement, grid: HTMLTableElement, button: HTMLButtonEle
   return restore;
 }
 
-export function useTables(article: HTMLElement | null) {
+export function useTables(article: HTMLElement | null, revision?: object) {
   useLayoutEffect(() => {
     const pane = article?.parentElement;
     if (!article || !pane) return;
@@ -191,5 +191,5 @@ export function useTables(article: HTMLElement | null) {
       dismiss?.();
       controls.forEach((_, wrap) => remove(wrap));
     };
-  }, [article]);
+  }, [article, revision]);
 }

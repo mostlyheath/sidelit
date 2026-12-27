@@ -63,7 +63,7 @@ The benefit is available to either parser. An application querying numeric `data
 
 ## Reusing the reader's tree
 
-The first Rust session parsed the entire source again after the reader opened and reserved 7.94 MiB of Wasm linear memory. The [smaller index](../src/session/index.rs) starts with the initial matches from Scorro, the block count and one printable ASCII query. It retains the revision and sorted triples of block number, visible start and visible end. The reader owns the source, tree, heading metadata and Markdown source mapping.
+The first Rust session parsed the entire source again after the reader opened and reserved 7.94 MiB of Wasm linear memory. The [smaller index](../../../packages/engine/wasm/src/session/index.rs) starts with the initial matches from Scorro, the block count and one printable ASCII query. It retains the revision and sorted triples of block number, visible start and visible end. The reader owns the source, tree, heading metadata and Markdown source mapping.
 
 For each change the [adapter](adapter.mjs) locates a bounded region using the reader's immutable block offsets. It reuses the previous region during repeated typing. It sends the updated region of at most 8,192 UTF-16 units to Rust as UTF-8. Rust parses the replacement, rescans its visible text, removes obsolete matches and shifts later hit positions when the block count changes. The reader takes the packed replacement tree synchronously before the next Wasm call. Rust releases the temporary fragment. This trades slightly more input per edit for avoiding a second full document and parse at startup.
 

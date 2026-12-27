@@ -1,6 +1,6 @@
 # Persistent document trial
 
-Can Scorro keep the document and live search results in Rust between edits, without rebuilding a JavaScript tree on every keystroke? This benchmark uses the optional `session` feature of the [Wasm parser crate](../Cargo.toml). It changes no public API. The standalone page runs in headless Chromium on Linux.
+Can Scorro keep the document and live search results in Rust between edits, without rebuilding a JavaScript tree on every keystroke? This benchmark uses the optional `session` feature of the [Wasm parser crate](../../../packages/engine/wasm/Cargo.toml). It changes no public API. The standalone page runs in headless Chromium on Linux.
 
 ## Reader compatibility
 
@@ -44,7 +44,7 @@ pnpm exec node bench/wasm-parser/session/run-reader.mjs 1000 4 --index
 | `wasmEdit` | Revision, UTF-16 start, end and UTF-8 insertion | Rust source buffer, block trees with local offsets, visible text, source maps, block starts and matching ranges |
 | `wasmSnapshot` | Construct, encode and send the next full string | The same Rust state, with the changed range inferred from the common prefix and suffix |
 
-The [Rust session](../src/session.rs) validates a replacement before changing state. It reparses the affected blocks, updates subsequent starts and reuses matches from unaffected blocks. Source positions inside a block stay local until results are requested. All four models return a fresh packed array of five integers per hit, including block number, visible start and end, and absolute source start and end. The Wasm paths copy those results into JavaScript. The JavaScript range model also reparses only the changed region and keeps the latest revision. It stores source strings per block, while Rust splices a contiguous UTF-16 buffer. Both still update later block offsets in linear time.
+The [Rust session](../../../packages/engine/wasm/src/session.rs) validates a replacement before changing state. It reparses the affected blocks, updates subsequent starts and reuses matches from unaffected blocks. Source positions inside a block stay local until results are requested. All four models return a fresh packed array of five integers per hit, including block number, visible start and end, and absolute source start and end. The Wasm paths copy those results into JavaScript. The JavaScript range model also reparses only the changed region and keeps the latest revision. It stores source strings per block, while Rust splices a contiguous UTF-16 buffer. Both still update later block offsets in linear time.
 
 This comparison tests a narrow contract. The production API supports retaining earlier documents, arbitrary Markdown and queries, an outline, anchors and other document metadata. The two range models can skip work needed by that API. Their timings cannot isolate the effect of the implementation language.
 
@@ -151,7 +151,7 @@ In [one 1,000-edit run](../results/html-manual.jsonl), both paths returned 5,860
 Run serially from the repository root with the workspace dependencies, Playwright Chromium and the `wasm32-unknown-unknown` Rust target installed.
 
 ```sh
-crate=bench/wasm-parser/Cargo.toml
+crate=packages/engine/wasm/Cargo.toml
 trial=bench/wasm-parser/session
 out=test-results/scorro-session
 cargo fmt --manifest-path "$crate" --check

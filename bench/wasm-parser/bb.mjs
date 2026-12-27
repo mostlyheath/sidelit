@@ -1,0 +1,85 @@
+// Pass an optional saved dist/app.js to alternate a baseline with this checkout.
+import { chromium } from "@playwright/test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { openPlugin } from "../../extensions/scorro/bb-test.mjs";
+
+const runs = Number(process.argv[2] ?? 5);
+const builds = [["current", await readFile("extensions/bb-plugin-scorro/dist/app.js", "utf8")]];
+if (process.argv[3]) builds.push(["before", await readFile(process.argv[3], "utf8")]);
+const manual = Array.from({ length: 600 }, (_, i) =>
+  "## Task " + i + "\n\n- Run **step " + i + "** with `--check`.\n- Review the output before continuing.\n\n" +
+  "| Name | Value |\n| --- | --- |\n| State | Running |\n| Index | " + i + " |\n\n").join("");
+const browser = await chromium.launch();
+async function measure(code, text) {
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript(() => {
+      new MutationObserver((_, observer) => {
+        if (document.querySelector('.scorro-reader[data-state="ready"]')) {
+          window.ready = performance.timeOrigin + performance.now();
+          observer.disconnect();
+        }
+      }).observe(document, { attributes: true, attributeFilter: ["data-state"], childList: true, subtree: true });
+    });
+    await openPlugin(page, code, "manual.md", text);
+    const started = await page.evaluate(() => performance.timeOrigin + window.started);
+    const frame = page.frameLocator("iframe");
+    const reader = frame.locator('.scorro-reader[data-state="ready"]');
+    const open = (await reader.evaluate(() => window.ready)) - started;
+    const native = await reader.evaluate(() => {
+      const start = performance.now();
+      if (!window.find("Final target")) throw Error("Native Find missed the end");
+      return performance.now() - start;
+    });
+    await frame.getByRole("button", { name: "Find in document" }).click();
+    const find = await reader.evaluate(() => {
+      const input = document.querySelector(".sc-find input");
+      const start = performance.now();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "needle");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return new Promise((resolve, reject) => {
+        const check = () => {
+          if (document.querySelector(".sc-find [role=status]").textContent === "1 / 2") resolve(performance.now() - start);
+          else if (performance.now() - start > 15000) reject(Error("Find timed out"));
+          else requestAnimationFrame(check);
+        };
+        check();
+      });
+    });
+    await page.evaluate(content => {
+      window.sdk.files.read = async () => ({ content, contentEncoding: "utf8", sizeBytes: content.length });
+    }, text.replace("Initial needle", "Revised passage"));
+    const result = await reader.evaluate(() => new Promise((resolve, reject) => {
+      const first = document.querySelector(".scorro-page h1");
+      const start = performance.now();
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('.scorro-reader[data-state="ready"]') ||
+            !document.querySelector(".scorro-page p")?.textContent.includes("Revised passage")) return;
+        observer.disconnect();
+        resolve({ refresh: performance.now() - start, retained: first.isConnected,
+          search: document.querySelector(".sc-find [role=status]")?.textContent ?? null });
+      });
+      observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+      document.querySelector('[aria-label="Refresh document"]').click();
+      setTimeout(() => reject(Error("Refresh timed out")), 15000);
+    }));
+    return { open, native, find, ...result };
+  } finally { await page.close(); }
+}
+
+try {
+  for (let round = 0; round < runs; round++) {
+    for (const [name, body] of [["manual", manual], ["prose", "This paragraph contains some ordinary words.\n\n".repeat(2000)]]) {
+      const text = "# Report\n\nInitial needle.\n\n" + body + "## Final target needle";
+      for (const [build, code] of round % 2 ? builds.slice().reverse() : builds) {
+        const result = await measure(code, text);
+        if (build === "current") {
+          assert.equal(result.retained, true);
+          assert.equal(result.search, "1 / 1");
+        }
+        console.log(JSON.stringify({ round, name, build, bytes: text.length, ...result }));
+      }
+    }
+  }
+} finally { await browser.close(); }

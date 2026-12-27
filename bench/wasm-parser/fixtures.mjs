@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--offline", "--locked",
-  "--format-version", "1", "--manifest-path", "bench/wasm-parser/Cargo.toml"], { encoding: "utf8" }));
+  "--format-version", "1", "--manifest-path", "packages/engine/wasm/Cargo.toml"], { encoding: "utf8" }));
 const crate = metadata.packages.find(pkg => pkg.name === "pulldown-cmark");
 const dir = join(dirname(crate.manifest_path), "tests/suite");
 

@@ -118,6 +118,8 @@ This mode requires the updated `sidelit-host` on PATH and a running host serving
 
 In bb, open an ordinary saved Markdown file with Scorro and choose **Refresh document**. The signed-in plugin checks the original host ID, root and path before and after its read. The sandbox can request another copy of that document only. Without `--session`, bb handoffs through `--via sidelit` stay one-shot.
 
+A refresh still reads the complete saved file. For a small, independent change, Scorro updates the affected blocks in place and keeps the rest of the page mounted. A change that could affect distant blocks, such as a link definition, can trigger a full redraw. Find keeps its query for the same file and updates the match count. Switching documents starts a new search session.
+
 For one host-approved Markdown file, set Scorro as the Markdown opener in bb first. Use the matching plugin with its host entry, a running Sidelit Host and the matching `sidelit-host` on the bb daemon’s PATH on the Linux document machine.
 
 ```sh
@@ -168,7 +170,7 @@ sequenceDiagram
     end
 ```
 
-The original path may name a new file after a save. Changed content opens at the start. Unchanged content keeps the reading view. A failed refresh never switches to another machine or access route. Reopen explicitly to reconnect.
+The original path may name a new file after a save. A full redraw starts at the top unless Find reveals a match. Unchanged content keeps the reading view. A failed refresh never switches to another machine or access route. Reopen explicitly to reconnect.
 
 ## What you can do
 
@@ -179,10 +181,11 @@ The original path may name a new file after a save. Changed content opens at the
 
 ## One-time setup
 
-Build once from the repository root with pnpm, the bb CLI and its matching SDK. For build prerequisites and tests see the [adapter guide](../extensions/scorro/README.md).
+Build once from the repository root with Rust, pnpm, the bb CLI and its matching SDK. For build prerequisites and tests see the [adapter guide](../extensions/scorro/README.md).
 
 ```sh
 pnpm install --frozen-lockfile
+rustup target add wasm32-unknown-unknown
 pnpm --dir extensions/bb-plugin-scorro install --ignore-workspace --ignore-scripts --frozen-lockfile
 pnpm scorro:plugins
 sh extensions/scorro/pack.sh
