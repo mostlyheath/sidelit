@@ -150,3 +150,22 @@ describe("structural updates", () => {
       expect(next).toEqual(parseDocument(input(b)));
     });
 });
+
+describe("edits inside a previously verified list or table", () => {
+  it.each(["\n", "\r\n"])("keeps exact child positions, inline code and alignment with %j", eol => {
+    for (const [prefix, suffix, additions] of [
+      ["- Check `station-640`.\n", "- Confirm *status*.", ["- Verify calibration.", "- Temperature 29°", "- 検査", "- Recheck.\n- Again."]],
+      ["| Unit | Reading |\n| :--- | ---: |\n| cm | `20` |\n", "| Hz | 75 |", ["| mm | 30 |", "| Time | **seconds** |", "| Time | *minutes* |"]],
+    ] as const) {
+      const render = (insert: string) => ("# Start\n\n" + prefix + insert + suffix + "\n\n## Tail").replaceAll("\n", eol);
+      let doc = parseDocument(input(render(""), "0"));
+      for (const [n, value] of [...additions, ""].entries()) {
+        const next = input(render(value ? value + "\n" : ""), String(n + 1));
+        const updated = updateDocument(doc, next);
+        expect(updated.root.children[0]).toBe(doc.root.children[0]);
+        expect(updated.root).toEqual(parseTree(next.text));
+        doc = updated;
+      }
+    }
+  });
+});

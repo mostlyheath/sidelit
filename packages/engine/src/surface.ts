@@ -1,5 +1,6 @@
 import type { Nodes } from "mdast";
-import { reindexBlocks } from "./render-anchor";
+import { isRowFragment } from "./row-fragment";
+import { patchRows, reindexBlocks } from "./render-anchor";
 import { type BlockEdit, assemble, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
 import { prosePreview } from "./prose";
 import { loadDocument, prepareParser } from "./loader";
@@ -48,6 +49,11 @@ export function patchPage(page: HTMLElement, view: HTMLElement, previous: Scorro
   const added = fragment.root.children.map((_, i) => renderer.renderBlock(i));
   const shift = added.length - remove;
   const spot = view.scrollTop > 0 ? place(view, page) : undefined;
+  if (isRowFragment(fragment) && patchRows(previous, next, page, first, anchor, added[0])) {
+    layoutRevision.get(page)?.(next);
+    if (spot && spot.block > first) reveal(view, page, spot);
+    return true;
+  }
   if (!reindexBlocks(previous, next, page, blocks, first, remove, added)) return false;
   anchor.before(...added);
   for (const old of removed) {

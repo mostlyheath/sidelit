@@ -178,7 +178,7 @@ Keep every lockfile: `pnpm-lock.yaml`, `src-tauri/Cargo.lock`, and `host/Cargo.l
 
 Capture document identity when selecting, not when opening the composer. Hiding a request must retain it. Replacement requires a user action and preserves intent. Freeze target, ID and payload after delivery starts; receipt is not completion. Quote/element reattachment must fail closed when identity changes. A Scorro table selection needs one original cell at its verified position in the complete grid. Reject cross-cell ranges and cloned or moved cells.
 
-An in-place [reader update](../browser/scorro-embed.spec.ts) must transfer selection ownership only for the updated pane. Recheck the mounted paragraph and its text before changing it. Structural edits must verify ownership of replaced and renumbered blocks, retire removed block identities and suppress canceled worker responses. Matches and reading places from a different revision must fail. Links and newly captured selections carry the new revision.
+An in-place [reader update](../browser/scorro-embed.spec.ts) must transfer selection ownership only for the updated pane. Recheck the mounted paragraph and its text before changing it. Structural edits must verify ownership of replaced and renumbered blocks, retire removed block identities and suppress canceled worker responses. Matches and reading places from a different revision must fail. Links and newly captured selections carry the new revision. When inserting or deleting rows, verify the original cell coordinates and retire removed cells. Never choose which duplicate row kept a selection by matching text alone.
 
 ## 16. Change tracking
 

@@ -1,5 +1,6 @@
 import type { Nodes, Root } from "mdast";
 import { assemble, freezeTree, replaceBlocks, replaceParagraph, type BlockEdit, type ScorroDocument, type ScorroInput } from "./document";
+import { rowFragment } from "./row-fragment";
 import { proseLine, expandLine } from "./prose";
 
 // Check the actual snapshots, even when the host has its own edit ranges.
@@ -125,8 +126,12 @@ export function blockPlan(previous: ScorroDocument, input: ScorroInput): Plan | 
 }
 
 // Reuse the verified prose grammar for short runs of headings and
-// paragraphs. Lists and tables still use the regular Markdown parser.
-export function simpleFragment({ source }: Plan) {
+// paragraphs after trying bounded changes to an existing list or table.
+export function simpleFragment(previous: ScorroDocument, { first, remove, source }: Plan) {
+  if (remove === 1) {
+    const fragment = rowFragment(previous, first, source);
+    if (fragment) return fragment;
+  }
   const { text } = source;
   const children: Root["children"] = [];
   const row = /([^\r\n]+)(\r?\n\r?\n|\r?\n?$)/y;

@@ -299,7 +299,7 @@ export function updateDocument(previous: ScorroDocument, source: ScorroInput): S
   if (leaf) return leaf.doc;
   const plan = blockPlan(previous, input);
   if (plan) {
-    const result = finishBlocks(previous, input, plan, simpleFragment(plan) ?? parseDocument(plan.source));
+    const result = finishBlocks(previous, input, plan, simpleFragment(previous, plan) ?? parseDocument(plan.source));
     if (result) return result.doc;
   }
   return parseDocument(input);

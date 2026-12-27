@@ -55,7 +55,7 @@ await reader.update({
 
 A verified change emits a single `ready` event. A text edit in an isolated paragraph can preserve even the text node. Scorro can also insert, remove or replace isolated paragraphs, headings, lists and tables. It keeps unaffected blocks mounted and adjusts the outline, fragment links, search index and source positions. Keep the reader's DOM under its control.
 
-The structural optimization checks blank-line boundaries and handles up to 16 old and 16 new blocks within 8,192 UTF-16 units per side. Simple paragraphs and headings can update synchronously. For lists and tables a worker parses the changed region while the existing page remains usable. A later valid update, open or close cancels that work. An aborted update rejects with `AbortError`.
+The structural optimization checks blank-line boundaries and handles up to 16 old and 16 new blocks within 8,192 UTF-16 units per side. Simple paragraphs, headings and some row edits can update synchronously. In an existing tight dash list or pipe table, unchanged items and cells can keep their native selections. Richer edits use a worker to parse the changed region while the existing page remains usable. A later valid update, open or close cancels that work. An aborted update rejects with `AbortError`.
 
 An identical snapshot with the current revision returns the current model. Changing its text without changing the revision fails. Changes with uncertain boundaries or dependencies, such as merging two lists, changing definitions or editing documents with local figures, use the ordinary `open` path. This resets the scroll position. Keep a passage anchor for navigation across revisions and obtain fresh search results and reading places after updating.
 

@@ -180,3 +180,22 @@ Headless Linux Chromium 159.0.8154.6, medians in milliseconds. The [three fresh-
 All four operations preserved the original heading at the top of the document and mapped the last search target to the new source. The two report cases started no workers. Each manual edit used one worker for the replacement fragment. The measured time to ready includes reindexing later blocks after an insertion. It excludes painting and subsequent searches.
 
 The largest increase in median settled Find time was 9.6 ms for paragraph insertion. In the fresh-page comparison the manual's first native search took 15.9 ms longer after the list edit and 3.7 ms longer after the table edit. These small samples pass the local thresholds above but do not establish equal search performance.
+
+## Updates within lists and tables
+
+Run the two manual cases with the same fixture and search target as the [structural update comparison](#structural-updates).
+
+```sh
+pnpm --silent bench:scorro:update 3 --rows > /tmp/scorro-rows.jsonl
+pnpm --silent bench:scorro:update 12 --rows --find > /tmp/scorro-rows-find.jsonl
+pnpm exec node bench/corpus/update/summary.mjs /tmp/scorro-rows.jsonl /tmp/scorro-rows-find.jsonl
+```
+
+Both updates used the existing document and started zero workers. The [fresh-page run](../bench/corpus/update/rows.jsonl) has three pairs per case. The [settled run](../bench/corpus/update/rows-find.jsonl) has twelve pairs per case. These are medians in milliseconds on headless Linux Chromium 159.0.8154.6.
+
+| Edit | Update ready | Reopen ready | Indexed Find after update / reopen | Native Find after update / reopen | Settled native Find after edit / idle |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Add list item | 8.2 | 1,239.4 | 2.4 / 9.9 | 83.2 / 60.4 | 63.15 / 63.65 |
+| Add table row | 8.9 | 1,324.3 | 1.9 / 5.8 | 70.9 / 77.9 | 60.05 / 59.70 |
+
+The earlier worker-based samples recorded 49.5 ms and 44.2 ms to update the list and table respectively. Those came from separate runs, so machine load can affect the difference. The list's first native search took 22.8 ms longer after editing than after reopening in this run. The difference was under one millisecond for both settled-page comparisons.

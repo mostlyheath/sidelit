@@ -902,3 +902,54 @@ test("structural updates shift footnote targets and reopen when heading slugs co
   });
   expect(result).toEqual({ preserved: true, href: ["#fn-one", "#fn-one-"], blocks: [4, 4], revisions: ["2", "3"], reopened: true });
 });
+
+test("simple row edits preserve native selections and do not start another worker", async ({ page }) => {
+  const harness = await embed(page);
+  let workers = 0;
+  page.on("worker", () => workers++);
+  const result = await harness.evaluate(async ({ a, host }) => {
+    const initial = "# Report\n\n- Check `sensor`.\n- Keep this.\n\n| Name | Unit |\n| --- | ---: |\n| Speed | `mph` |\n| Length | cm |\n\nEnd.";
+    await a.open({ id: "log", revision: "0", text: initial });
+    const li = host.querySelector("li:last-child p")!.firstChild!;
+    const td = host.querySelector("tbody tr:last-child td")!.firstChild!;
+    const selection = document.getSelection()!;
+    const hits = [];
+    let text = initial;
+    for (const [i, [from, to]] of [
+      ["- Keep", "- Calibrate.\n- Keep"], ["- Calibrate.\n", ""],
+      ["| Length", "| Time | seconds |\n| Length"], ["| Time | seconds |\n", ""],
+    ].entries()) {
+      const node = i < 2 ? li : td, query = i < 2 ? "Keep" : "Length";
+      selection.setBaseAndExtent(node, 0, node, query.length);
+      text = text.replace(from, to);
+      const revision = String(i + 1);
+      await a.update({ id: "log", revision, text });
+      const selected = a.selection();
+      if (!li.isConnected || !td.isConnected || selected?.quote !== query || selected.revision !== revision ||
+          selected.ranges[0].start !== text.indexOf(query)) throw Error("Stale row at " + revision);
+      hits.push(a.find(i < 2 ? "Calibrate" : "seconds").matches.length);
+    }
+    return hits;
+  });
+  expect(result).toEqual([1, 0, 1, 0]);
+  expect(workers).toBe(1);
+});
+
+test("a detached cell cannot recover its old identity after a row replacement", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host }) => {
+    const input = { id: "log", revision: "1", text: "# Log\n\n| Name | Count |\n| --- | --- |\n| Oak | 1 |\n| Elm | 2 |" };
+    await a.open(input);
+    const stale = host.querySelector("td")!;
+    const grid = host.querySelector("table")!;
+    await a.update({ ...input, revision: "2", text: input.text.replace("Oak | 1", "Oak | 3") });
+    const valid = host.querySelector("td")!;
+    const selection = document.getSelection()!;
+    selection.setBaseAndExtent(valid.firstChild!, 0, valid.firstChild!, 3);
+    const quote = a.selection()?.quote;
+    valid.replaceWith(stale);
+    selection.setBaseAndExtent(stale.firstChild!, 0, stale.firstChild!, 3);
+    return { kept: grid.isConnected, quote, rejected: !a.selection() };
+  });
+  expect(result).toEqual({ kept: true, quote: "Oak", rejected: true });
+});

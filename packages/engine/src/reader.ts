@@ -132,7 +132,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
       const abort = () => controller.abort();
       signal?.addEventListener("abort", abort, { once: true });
       try {
-        const fragment = simpleFragment(plan) ?? await loadDocument(plan.source, controller.signal);
+        const fragment = simpleFragment(previous, plan) ?? await loadDocument(plan.source, controller.signal);
         if (pending !== controller || controller.signal.aborted || doc !== previous) throw canceled();
         const result = finishBlocks(previous, input, plan, fragment);
         if (result && patchPage(page, view, previous, result.doc, result.edit)) return publish(result.doc);

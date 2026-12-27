@@ -13,14 +13,15 @@ function median(rows, key) {
   return (values[(values.length - 1) >> 1] + values[values.length >> 1]) / 2;
 }
 
-const cases = reopen.some(r => r.name === "insertion") ? ["insertion", "heading", "list", "table"] : ["meridian", "manual"];
+const cases = reopen.some(r => r.name === "insertion") ? ["insertion", "heading", "list", "table"] :
+  reopen.some(r => r.name === "list") ? ["list", "table"] : ["meridian", "manual"];
 for (const name of cases) {
   const samples = (rows, method) => rows.filter(r => r.name === name && r.method === method);
   const updates = samples(reopen, "update"), opens = samples(reopen, "open");
   const edited = samples(find, "update"), idle = samples(find, "idle");
   assert.deepEqual(updates.map(r => r.round), opens.map(r => r.round));
   assert.deepEqual(edited.map(r => r.round), idle.map(r => r.round));
-  const workers = name === "list" || name === "table" ? 1 : 0;
+  const workers = !reopen[0].rowReuse && (name === "list" || name === "table") ? 1 : 0;
   assert(updates.every(r => r.workers === workers && r.preserved));
   assert(opens.every(r => !r.preserved));
   console.log(name, reopen[0].chromium, updates.length, "fresh pairs,", edited.length, "same-page pairs");

@@ -172,7 +172,7 @@ const completeDocuments = new WeakSet<ScorroDocument>();
 // source tree is frozen. Translate its nested positions only when requested.
 const origins = new WeakMap<ScorroDocument, { nodes: Root["children"]; offsets: Int32Array; rows?: Int32Array; source: string }>();
 
-function translated(node: Nodes, delta: number, rows: number, input: string): Nodes {
+export function translated(node: Nodes, delta: number, rows: number, input: string): Nodes {
   const compact = node.type === "paragraph" && lines.get(node);
   if (compact) return compactParagraph(input, {
     ...compact, line: compact.line + rows, offset: compact.offset + delta, end: compact.end + delta,

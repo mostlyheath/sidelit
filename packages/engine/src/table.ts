@@ -21,7 +21,7 @@ export function expandRow(input: string, row: ParsedRow): TableRow {
 // Restrict the shortcut to whole physical rows with explicit outer pipes,
 // no escapes, references, entities, code, math, HTML or literal autolinks.
 // Allow a single emphasis span around the entire cell.
-function dataRow(source: string, offset: number, line: number): TableRow | undefined {
+export function dataRow(source: string, offset: number, line: number): TableRow | undefined {
   if (!source.endsWith("|") || /www\.|https?:\/\//i.test(source)) return;
   const point = (i: number) => ({ line, column: i + 1, offset: offset + i });
   const position = (a: number, b: number) => ({ start: point(a), end: point(b) });

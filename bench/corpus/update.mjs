@@ -14,7 +14,8 @@ const config = {
 };
 const meridian = scorroReport(1280);
 const manual = scorroManual();
-const structural = process.argv.includes("--structure");
+const rowsOnly = process.argv.includes("--rows");
+const structural = rowsOnly || process.argv.includes("--structure");
 const cases = structural ? {
   insertion: [meridian, meridian.replace("## Observation 640", "Another observation arrived.\n\n## Observation 640"),
     "Another observation arrived"],
@@ -33,6 +34,7 @@ let browser;
 try {
   browser = await chromium.launch();
   for (const [name, [text, next, query]] of Object.entries(cases)) {
+    if (rowsOnly && name !== "list" && name !== "table") continue;
     if (process.argv.includes("--find")) {
       await repeatedFind(browser, name, text, next);
       continue;
@@ -79,9 +81,9 @@ try {
           return { blocks: doc.root.children.length, preserved: first.isConnected, ready, frames, indexed, native };
         }, method);
         assert.equal(metrics.preserved, method === "update");
-        if (method === "update") assert.equal(workers - started, name === "list" || name === "table" ? 1 : 0);
+        if (method === "update") assert.equal(workers, started);
         console.log(JSON.stringify({ name, bytes: Buffer.byteLength(next), chromium: browser.version(), round,
-          method, workers: workers - started, ...metrics }));
+          method, workers: workers - started, rowReuse: structural, ...metrics }));
         await page.close();
       }
     }
