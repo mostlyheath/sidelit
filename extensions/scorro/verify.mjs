@@ -378,6 +378,33 @@ async function checkRefresh(browser, code) {
       expect(await first.evaluate(el => window.kept === el)).toBe(false);
       await expect(frame.locator(".katex")).toBeVisible();
       expect(await first.evaluate(async () => (await document.fonts.load("16px KaTeX_Main")).length)).toBeGreaterThan(0);
+      // Prose, inline code and math must all work without compiling grammars.
+      expect(await first.evaluate(() => "ScorroSyntax" in window)).toBe(false);
+      if (blocked) {
+        await frame.locator("#reader").evaluate(host => {
+          document.addEventListener("securitypolicyviolation", event => {
+            if (event.violatedDirective.startsWith("script-src")) window.rejectedGrammar = true;
+          });
+          host.syntax = new Blob(["window.changedGrammar = true"]);
+        });
+      }
+      await refresh("# Code\n\n```ts\nconst needle: number = 42;\n```");
+      const codeBlock = frame.locator("pre code");
+      await expect(codeBlock).toContainText("const needle: number = 42;");
+      await expect(status).toHaveText("1 / 1");
+      if (blocked) {
+        await expect.poll(() => codeBlock.evaluate(() => window.rejectedGrammar)).toBe(true);
+        expect(await codeBlock.evaluate(() => window.changedGrammar || window.ScorroSyntax)).toBeUndefined();
+      } else {
+        const keywords = () => codeBlock.evaluate(() => CSS.highlights.get("scorro-code-keyword")?.size ?? 0);
+        await expect.poll(keywords).toBeGreaterThan(0);
+        await first.evaluate(() => { window.previousSyntax = window.ScorroSyntax; });
+        expect(await first.evaluate(() => typeof window.previousSyntax?.tokenizer)).toBe("function");
+        await refresh("# Code\n\n```python\ndef needle(): return 42\n```");
+        await expect(codeBlock).toContainText("def needle()");
+        await expect.poll(keywords).toBeGreaterThan(0);
+        expect(await first.evaluate(() => window.previousSyntax === window.ScorroSyntax)).toBe(true);
+      }
     } finally { await page.close(); }
   }
 }

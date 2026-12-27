@@ -4,6 +4,22 @@ The [bb and Tern integration](../../extensions/scorro/README.md#markdown-parsing
 
 To compare the built bb opener, save the previous `extensions/bb-plugin-scorro/dist/app.js` outside the checkout, run `pnpm scorro:plugins`, then run `pnpm exec node bench/wasm-parser/bb.mjs 5 /path/to/previous/app.js`. Omit the baseline path for a single build. Each pair alternates order in fresh Chromium pages. The host stub serves saved text from memory. Opening measures from mounting the file opener to the complete page, excluding the plugin import. Native Find searches for the final heading. Scorro Find measures the first two-hit query. Refresh changes one paragraph with Find active and measures through the ready DOM update. Times are milliseconds and exclude real host I/O.
 
+### Loading syntax highlighting on demand in bb
+
+The [grammar trial](results/bb-grammar.jsonl) compares the reader in `f9c1fc4` with the same module format and a separately bundled highlighter. The JavaScript decoded by the frame on every open shrank from 4.19 MB to 2.40 MB. The 1.53 MB grammar bundle still ships in the offline plugin. The frame first decodes it when an eligible block approaches the viewport.
+
+These are medians in milliseconds over eight alternating pairs per report in headless Chromium 159. Compare within this run. Host load varied across trials.
+
+| Document | First paragraph | Ready | Scorro Find | Browser Find | Refresh |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2,000 paragraphs | 375.6 → 303.05 | 466.25 → 390.9 | 6.35 → 5.05 | 10.7 → 9.95 | 8.75 → 8.25 |
+| 600-section manual | 495.15 → 358.9 | 892.55 → 772.65 | 7.15 → 8.65 | 26.05 → 22.1 | 12.5 → 13.55 |
+| Manual with TypeScript at the top | 528.3 → 367.15 | 1,053.6 → 828.4 | 7.75 → 7.65 | 29.85 → 32.2 | 14.5 → 14.5 |
+
+The code case waits for both a ready reader and a keyword highlight before searching. This took 1,062.75 → 833.85 ms from mount. Searching earlier would scroll the block out of view and could cancel highlighting. All 48 refreshes kept the original heading and updated the match count.
+
+Two Find medians rose in this run. In a [follow-up](results/bb-grammar-find.jsonl) with each plugin loaded once and a fresh frame for each of 12 alternating pairs per manual, those increases did not repeat. On the regular manual Scorro Find took 5.6 → 5.3 ms and Browser Find took 26.7 → 24.7 ms. With the TypeScript block the corresponding times were 4.7 → 4.75 ms and 25.05 → 24.2 ms.
+
 ### Opening saved files in bb
 
 The [opening comparison](results/bb-open.jsonl) used five alternating pairs against `3a3cae1` in headless Chromium 159. Each pair used fresh pages. The first paragraph time is when its DOM node appears. The complete time is when the reader reports ready. Both exclude the host's real disk and network costs. This version of the harness observes the attached frame directly to avoid inspecting the large iframe attribute while timing startup. Compare within this table, since the earlier refresh run used the previous harness.

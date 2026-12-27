@@ -10,7 +10,7 @@ execFileSync("cargo", ["build", "--locked", "--release", "--target", "wasm32-unk
   "--manifest-path", crate + "/Cargo.toml", "--target-dir", crate + "/target"], { stdio: "inherit" });
 const notices = await readFile(crate + "/NOTICES.txt", "utf8");
 
-async function bundle(entry) {
+async function bundle(entry, { embedded = false, global } = {}) {
   const [result] = await build({
     configFile: false,
     logLevel: "warn",
@@ -19,6 +19,11 @@ async function bundle(entry) {
     plugins: [{
       name: "offline-parser",
       enforce: "pre",
+      resolveId(id, importer) {
+        if (embedded && id === "./syntax-tokens" && importer === resolve("packages/engine/src/render-code.ts")) {
+          return resolve("extensions/scorro/bb-syntax.ts");
+        }
+      },
       transform(source, id) {
         if (id === resolve("packages/pdf/src/workers.ts")) {
           // A sandboxed srcdoc has an opaque origin. Use classic inline
@@ -42,7 +47,7 @@ async function bundle(entry) {
     }],
     build: {
       target: "safari16", write: false, minify: "oxc",
-      lib: { entry: "extensions/scorro/" + entry, formats: [entry === "terminal.ts" ? "iife" : "es"], name: "Scorro" },
+      lib: { entry: "extensions/scorro/" + entry, formats: [global ? "iife" : "es"], name: global },
       rolldownOptions: { output: { codeSplitting: false } },
     },
   });
@@ -54,12 +59,13 @@ async function bundle(entry) {
 
 // bb already has the bundle in memory. Keep megabytes of static assets
 // out of the iframe attribute and HTML tokenizer. Only the parent sends
-// assets, and the CSP pins both this bootstrap and the exact module text.
+// assets, and the CSP pins the bootstrap, reader and optional highlighter.
 async function startReader(event) {
   if (parent === window || event.source !== parent || event.data?.type !== "scorro.reader.v1") return;
   removeEventListener("message", startReader);
   const snapshot = document.getElementById("snapshot");
   snapshot.refreshPort = event.ports[0];
+  document.getElementById("reader").syntax = event.data.syntax;
   function fail() {
     document.title = "Scorro · Failed";
     document.getElementById("reader").textContent = "Scorro couldn’t load this reader.";
@@ -91,9 +97,9 @@ async function page(entry) {
   const script = code.replace(/<\/script/gi, "<\\/script").replaceAll("\r\n", "\n");
   const bootstrap = `addEventListener("message", ${startReader});`;
   function html(embedded) {
-    const policy = [hash(script)];
+    const policy = [hash(embedded ? embedded.script : script)];
     if (entry === "ui.tsx") policy.push("'wasm-unsafe-eval'");
-    if (embedded) policy.push(hash(bootstrap));
+    if (embedded) policy.push(hash(bootstrap), hash(embedded.syntax));
     return `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${policy.join(" ")}; style-src 'unsafe-inline'; worker-src blob:; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
@@ -104,11 +110,14 @@ async function page(entry) {
 ${entry === "pdf.tsx" ? "__SCORRO_PDF__" : ""}
 <script type="module">${embedded ? bootstrap : script}</script></body></html>`;
   }
-  const standalone = html(false);
-  const bb = entry === "ui.tsx"
-    ? "export const assets = " + JSON.stringify({ type: "scorro.reader.v1", css, script }) +
-      ";\nexport default " + JSON.stringify(html(true)) + ";\n"
-    : "export default " + JSON.stringify(standalone) + ";\n";
+  const standalone = html();
+  if (entry !== "ui.tsx") return { standalone, bb: "export default " + JSON.stringify(standalone) + ";\n" };
+  const reader = await bundle(entry, { embedded: true });
+  if (reader.css !== styles) throw Error("Embedded reader styles differ");
+  const syntax = await bundle("../../packages/engine/src/syntax-tokens.ts", { global: "ScorroSyntax" });
+  const assets = { type: "scorro.reader.v1", css, script: reader.code, syntax: syntax.code };
+  const bb = "export const assets = " + JSON.stringify(assets) +
+    ";\nexport default " + JSON.stringify(html(assets)) + ";\n";
   return { standalone, bb };
 }
 async function emit(folder, file, contents) {
@@ -121,7 +130,7 @@ for (const [name, entry] of [["reader", "ui.tsx"], ["pdf", "pdf.tsx"]]) {
   await emit("bb-plugin-scorro", name + ".ts", bb);
   await emit("tern-scorro", name + ".html", standalone);
 }
-await emit("rex-scorro", "engine.js", (await bundle("terminal.ts")).code);
+await emit("rex-scorro", "engine.js", (await bundle("terminal.ts", { global: "Scorro" })).code);
 for (const target of ["rex-scorro", "tern-scorro"]) {
   await emit(target, "markdown.py", await readFile("extensions/scorro/markdown.py"));
 }

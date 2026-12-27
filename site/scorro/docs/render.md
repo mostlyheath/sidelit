@@ -14,6 +14,21 @@ const doc = await loadDocument({
 
 `prepareParser()` optionally starts an empty worker. `loadDocument(input, signal, onPreview?)` resolves with the final document. Call `controller.abort()` to cancel. If you supply a preview callback, replace any provisional model on completion. Never use provisional definitions to authorize navigation or store annotations.
 
+## Open short prose
+
+With a [source build from main](/updates/#build-from-source), try `proseDocument` when you expect a short report made of headings and paragraphs. This synchronous check can return a complete document. Pass the original input to the mounted reader when it returns `undefined`.
+
+```js
+import { proseDocument } from "@sidelit/scorro/loader";
+import { prepareFonts } from "@sidelit/scorro/reader";
+
+prepareFonts();
+const input = { id: "journal", revision: "1", text: "# Log\n\nDay one." };
+await reader.open(proseDocument(input) ?? input);
+```
+
+Use the [quickstart](/quickstart/) to mount `reader`. You can call `prepareFonts()` before the text arrives. The shortcut declines uncertain syntax and documents over 131,072 UTF-16 units, 3,072 blocks, 128 headings or 2,048 inline marks. The 0.1.0 download uses `reader.open(input)` directly.
+
 ## Render blocks
 
 Continue with the loaded `doc`. Use a sized `<main class="scorro"></main>` as the host.

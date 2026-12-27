@@ -11,10 +11,10 @@ const manual = Array.from({ length: 600 }, (_, i) =>
   "## Task " + i + "\n\n- Run **step " + i + "** with `--check`.\n- Review the output before continuing.\n\n" +
   "| Name | Value |\n| --- | --- |\n| State | Running |\n| Index | " + i + " |\n\n").join("");
 const browser = await chromium.launch();
-async function measure(code, text) {
+async function measure(code, text, withFence) {
   const page = await browser.newPage();
   try {
-    await page.addInitScript(() => {
+    await page.addInitScript(withFence => {
       new MutationObserver((_, observer) => {
         const reader = document.querySelector(".scorro-reader");
         if (!reader) return;
@@ -22,9 +22,16 @@ async function measure(code, text) {
         if (reader.dataset.state === "ready") {
           window.ready = performance.timeOrigin + performance.now();
           observer.disconnect();
+          if (withFence) {
+            const check = () => {
+              if (CSS.highlights.get("scorro-code-keyword")?.size) window.colored = performance.timeOrigin + performance.now();
+              else requestAnimationFrame(check);
+            };
+            check();
+          }
         }
       }).observe(document, { attributes: true, attributeFilter: ["data-state"], childList: true, subtree: true });
-    });
+    }, withFence);
     // Use the frame directly so Playwright doesn't have to inspect a
     // potentially multi-megabyte srcdoc attribute during the timed open.
     const attached = page.waitForEvent("frameattached");
@@ -34,6 +41,13 @@ async function measure(code, text) {
     const reader = frame.locator('.scorro-reader[data-state="ready"]');
     const [first, open] = await reader.evaluate(() => [window.first, window.ready]);
     assert.ok(first >= started && open >= first);
+    // Leave the first block in view until its grammar has run. Native
+    // Find scrolls to the end and can otherwise cancel that work.
+    let highlighted;
+    if (withFence) {
+      await frame.waitForFunction(() => window.colored, undefined, { timeout: 10000 });
+      highlighted = await frame.evaluate(() => window.colored) - started;
+    }
     const native = await reader.evaluate(() => {
       const start = performance.now();
       if (!window.find("Final target")) throw Error("Native Find missed the end");
@@ -71,16 +85,20 @@ async function measure(code, text) {
       document.querySelector('[aria-label="Refresh document"]').click();
       setTimeout(() => reject(Error("Refresh timed out")), 15000);
     }));
-    return { first: first - started, open: open - started, native, find, ...result };
+    return { first: first - started, open: open - started, highlighted, native, find, ...result };
   } finally { await page.close(); }
 }
 
 try {
   for (let round = 0; round < runs; round++) {
-    for (const [name, body] of [["manual", manual], ["prose", "This paragraph contains some ordinary words.\n\n".repeat(2000)]]) {
+    for (const [name, body] of [
+      ["manual", manual],
+      ["prose", "This paragraph contains some ordinary words.\n\n".repeat(2000)],
+      ["code", "```ts\nconst count: number = 42;\n```\n\n" + manual],
+    ]) {
       const text = "# Report\n\nInitial needle.\n\n" + body + "## Final target needle";
       for (const [build, code] of round % 2 ? builds.slice().reverse() : builds) {
-        const result = await measure(code, text);
+        const result = await measure(code, text, name === "code");
         if (build === "current") {
           assert.equal(result.retained, true);
           assert.equal(result.search, "1 / 1");

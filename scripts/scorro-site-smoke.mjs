@@ -39,6 +39,7 @@ try {
     await page.locator(".code button").first().click();
     await page.locator(".code button").filter({ hasText: /Copied|Selected/ }).first().waitFor();
     const links = await page.locator("#sidebar a").evaluateAll(nodes => nodes.map(a => a.href));
+    assert(links.some(link => link.endsWith("/bb/")));
     const reader = page.frameLocator("#playground");
     for (const link of links) {
       await page.goto(link);
@@ -46,6 +47,13 @@ try {
       assert.equal(await font(".brand"), "National Park");
       assert.equal(await font("main p"), "IBM Plex Sans");
       assert.equal(await page.locator("#theme").getAttribute("aria-pressed"), "true");
+      if (link.endsWith("/bb/")) {
+        await page.locator("#install-the-plugin").waitFor();
+        assert((await page.locator("main").textContent()).includes("bb plugin install"));
+      }
+      if (link.endsWith("/render/")) {
+        assert((await page.locator("main").textContent()).includes("proseDocument(input) ?? input"));
+      }
       if (link.endsWith("/updates/")) {
         assert((await page.locator("main").textContent()).includes("reader.update("));
         await page.locator("#update-without-a-browser").waitFor();

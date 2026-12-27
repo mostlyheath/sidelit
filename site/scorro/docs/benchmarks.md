@@ -43,6 +43,21 @@ The reports have matching SHA-256 hashes across runs. Their regular sections and
 - **December 26, 2026** · [Main samples](/downloads/scorro-7c40476.json) · [Run the paired benchmark](https://github.com/mostlyheath/sidelit/tree/7c40476969a47265f0ad5055fb3f81d4cefd089f/bench/competitive#reproduce)
 - **December 21, 2026** · [0.1.0 samples](/downloads/scorro-0.1.0.json) · [Reproduce the release run](https://github.com/mostlyheath/sidelit/tree/7c40476969a47265f0ad5055fb3f81d4cefd089f/bench/competitive#scorro-010)
 
+## Opening reports in bb
+
+The [bb plugin](/bb/) reached a complete page **40% sooner for prose** and **33% sooner for the manual**. Scorro now reuses static reader assets and can open simple prose without starting a worker. Only the prose sample qualified for that shortcut.
+
+| Report | First paragraph before | After | Ready before | After |
+| --- | ---: | ---: | ---: | ---: |
+| 2,000 paragraphs | 631.8 ms | 441.9 ms | 921.3 ms | 552.7 ms |
+| 600-section manual | 746.6 ms | 491.9 ms | 1,312.1 ms | 880.5 ms |
+
+These [opening results](https://github.com/mostlyheath/sidelit/blob/f9c1fc4/bench/wasm-parser/results/bb-open.jsonl) compare Scorro `3a3cae1` with `f9c1fc4` across five alternating pairs in headless Chromium 159. Each median measures a fresh page with the plugin already loaded and a simulated file read. The first clock stops when the first paragraph enters the DOM. The second stops when the reader reports ready.
+
+In a [12-pair check on the manual](https://github.com/mostlyheath/sidelit/blob/f9c1fc4/bench/wasm-parser/results/bb-open-find.jsonl), median Scorro Find took 6.15 ms on both builds. Browser Find took 31.25 ms before and 30.45 ms after.
+
+A [separate refresh trial](https://github.com/mostlyheath/sidelit/blob/f9c1fc4/bench/wasm-parser/results/bb-refresh.jsonl) compared `69ab121` with `3a3cae1`. After one sentence changed, median refresh time fell from 235 to 11.6 ms for prose and from 644.4 to 15.9 ms for the manual. The newer reader kept Find open and updated the match count.
+
 ## Updating an open document
 
 How long does a live preview take to reflect an edit? These measurements compare [incremental updates](/updates/) with reopening the same new text in Scorro. The clock stops when the reader returns the completed revision. Browser painting and later searches are timed separately.

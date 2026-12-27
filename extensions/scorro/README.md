@@ -15,7 +15,7 @@ The build uses Cargo, the bb CLI and its matching plugin SDK. For Tern or Rex al
 
 ## Markdown parsing and refresh
 
-bb keeps the document and random refresh key in a sandboxed snapshot. Its parent sends the fixed reader module and stylesheet as reusable blobs after the frame loads. The content security policy pins the bootstrap and module by hash. No document data goes into either blob. Tern continues to receive a self-contained page.
+bb keeps the document and random refresh key in a sandboxed snapshot. Its parent sends the fixed reader module, stylesheet and syntax highlighter as reusable blobs after the frame loads. The frame decodes and runs the highlighter once, when the first eligible code block approaches the viewport. The content security policy pins the bootstrap, reader and highlighter by hash. No document data goes into these blobs. Tern continues to receive a self-contained page.
 
 Both readers try Scorro’s bounded prose parser first. A complete run of independent paragraphs and headings can open without a worker. Unsupported syntax or a size limit sends the original snapshot to the worker, including any prose already checked.
 

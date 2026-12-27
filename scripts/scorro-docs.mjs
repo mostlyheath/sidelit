@@ -30,6 +30,7 @@ const sections = {
   ],
   "Guides": [
     ["reader", "Markdown reader", "M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3"],
+    ["bb", "Scorro for bb", "M3 4h18v16H3zM12 4v16M6 9h3m-3 4h3"],
     ["updates", "Incremental updates", "M4 12a8 8 0 0 1 14-5l2 3m0-6v6h-6M20 12a8 8 0 0 1-14 5l-2-3m0 6v-6h6"],
     ["navigation", "Search & navigation", "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"],
     ["anchors", "Passage anchors", "M6 3h12v18l-6-4-6 4z"],

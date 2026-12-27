@@ -128,7 +128,7 @@ function encodeBytes(content: string) {
   return parts.join("");
 }
 
-let assets: { type: string; script: Blob; css: Blob } | undefined;
+let assets: { type: string; script: Blob; css: Blob; syntax: Blob } | undefined;
 
 function Frame({ path, source, Original }: PluginFileOpenerProps) {
   const sdk = useSdk();
@@ -137,7 +137,9 @@ function Frame({ path, source, Original }: PluginFileOpenerProps) {
   function connect(frame: HTMLIFrameElement) {
     const current = reader.current;
     if (!frame.contentWindow || /\.pdf$/i.test(path)) return;
-    assets ??= { type: bundle.type, script: new Blob([bundle.script]), css: new Blob([bundle.css]) };
+    assets ??= {
+      type: bundle.type, script: new Blob([bundle.script]), css: new Blob([bundle.css]), syntax: new Blob([bundle.syntax]),
+    };
     if (!current) {
       frame.contentWindow.postMessage(assets, "*");
       return;
