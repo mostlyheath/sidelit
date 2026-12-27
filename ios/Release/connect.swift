@@ -106,10 +106,16 @@ if let build = builds.first, let bid = build["id"] as? String {
     }
     if distribute &&
         info["version"] as? String == CommandLine.arguments[2] && info["processingState"] as? String == "VALID" {
-        if try await api("builds/\(bid)/betaBuildLocalizations").isEmpty {
-            let overview = "Tap a highlighted passage and choose Remove Highlight. Attached notes stay in Bookmarks & notes. Check that the bars match the page in Dark, Paper and Light. IBM Plex Sans is the new default. Tap Aa → Typeface to change it. Please omit private documents and screenshots from feedback."
+        let overview = "Tap a highlighted passage and choose Remove Highlight. Attached notes stay in Bookmarks & notes. Check that the bars match the page in Dark, Paper and Light. IBM Plex Sans is the new default. Tap Aa → Typeface to change it. Please omit private documents and screenshots from feedback."
+        let existing = try await api("builds/\(bid)/betaBuildLocalizations")
+        if existing.isEmpty {
             _ = try await api("betaBuildLocalizations",body:["data":["type":"betaBuildLocalizations",
                 "attributes":["locale":"en-US","whatsNew":overview],"relationships":["build":["data":["id":bid,"type":"builds"]]]]])
+        } else if let english = existing.first(where: { attrs($0)["locale"] as? String == "en-US" }),
+                  let lid = english["id"] as? String, (attrs(english)["whatsNew"] as? String ?? "").isEmpty {
+            // Apple can create an empty localization during processing. Preserve any authored text.
+            _ = try await api("betaBuildLocalizations/\(lid)",body:["data":["type":"betaBuildLocalizations",
+                "id":lid,"attributes":["whatsNew":overview]]],method:"PATCH")
         }
         if try await !assigned() {
             _ = try await api("betaGroups/\(group)/relationships/builds",body:["data":[["type":"builds","id":bid]]])
