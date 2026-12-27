@@ -1,0 +1,71 @@
+diff --git a/packages/engine/src/document.ts b/packages/engine/src/document.ts
+index a936e88..5d79245 100644
+--- a/packages/engine/src/document.ts
++++ b/packages/engine/src/document.ts
+@@ -36,6 +36,10 @@ export function snapshot({ id, revision, text }: ScorroInput): ScorroInput {
+ /** The plain text coordinate system for Find and anchors, independent of the mounted DOM. */
+ export function plainText(node: Nodes): string {
+   switch (node.type) {
++    case "text":
++    case "inlineCode":
++    case "code":
++      return node.value;
+     case "image":
+     case "imageReference":
+       return node.alt ?? "";
+@@ -48,7 +52,14 @@ export function plainText(node: Nodes): string {
+       if ("value" in node) return node.value;
+       if (!("children" in node)) return "";
+       if (node.children.length === 1) return plainText(node.children[0]);
+-      return node.children.map(plainText).join(childSeparator(node));
++      // Most inline groups, rows and lists are short. Avoid a temporary
++      // array per group, but keep a single join for wide rows or long lists.
++      if (node.children.length > 16) return node.children.map(plainText).join(childSeparator(node));
++      if (!node.children.length) return "";
++      const separator = childSeparator(node);
++      let text = plainText(node.children[0]);
++      for (let i = 1; i < node.children.length; i++) text += separator + plainText(node.children[i]);
++      return text;
+   }
+ }
+
+@@ -107,15 +118,23 @@ export function visitParagraph(node: Paragraph, input: string, visit: (kind: "te
+ // An unchanged original node has the same visible text at any block
+ // number. Sharing weak keys avoids copying the entire index on each edit.
+ const indices = new WeakMap<ScorroDocument, WeakMap<Nodes, string>>();
+-export function blockText(doc: ScorroDocument, block: number): string {
+-  const base = origins.get(doc);
+-  const node = originalNode(doc, base, block);
+-  if (!node) return "";
++function textIndex(doc: ScorroDocument) {
+   let index = indices.get(doc);
+   if (!index) {
+     index = new WeakMap();
+     indices.set(doc, index);
+   }
++  return index;
++}
++
++export function blockText(doc: ScorroDocument, block: number): string {
++  const base = origins.get(doc);
++  const node = originalNode(doc, base, block);
++  if (!node) return "";
++  return indexedText(doc, base, textIndex(doc), node);
++}
++
++function indexedText(doc: ScorroDocument, base: Origins | undefined, index: WeakMap<Nodes, string>, node: Nodes) {
+   const cached = index.get(node);
+   if (cached !== undefined) return cached;
+   const line = node.type === "paragraph" && lines.get(node);
+@@ -522,9 +541,9 @@ export function findMatches(doc: ScorroDocument, query: string, limit = 1000):
+   const pattern = new RegExp(needle.replace(/[.*+?^{}$()|[\]\\]/g, "\\$&"), "giu");
+   // Resolve the snapshot's caches once per query. On edited documents
+   // the original node includes any pending single-paragraph replacement.
+-  const base = origins.get(doc), index = indices.get(doc);
++  const base = origins.get(doc), index = textIndex(doc);
+   function scan(block: number) {
+-    const text = index?.get(originalNode(doc, base, block)) ?? blockText(doc, block);
++    const text = indexedText(doc, base, index, originalNode(doc, base, block));
+     // The final failed exec resets lastIndex for the next block. Avoid cloning
+     // the same Unicode expression and allocating an iterator for each block.
+     let m: RegExpExecArray | null;

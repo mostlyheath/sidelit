@@ -6,6 +6,14 @@ The starting point on 27 December 2026 was `ad7c76c` on GitHub main. The running
 
 [The engine](../packages/engine/README.md) owns immutable revisions, UTF-16 coordinates, search, anchors and the browser surface. [The adapters](architecture.md#resuming-in-scorro) own file access and user actions. bb and Tern can parse independent regions in Rust/Wasm inside the offline worker. JavaScript verifies boundaries and handles rejected syntax. The other readers can use the JavaScript worker. Keep previews provisional, ranges tied to the correct revision, HTML inert, and navigation and refresh under host control. See [safety rules](safety-invariants.md#scorro-reader).
 
+## Milestones on main
+
+- `e4f40a2` isolated the CSS changes and kept the highlight selectors.
+- `01477fe` added streamed code updates and Find refinement.
+- `1d34e6e` extended offline worker coverage to CRLF and added exact opening jumps.
+- `c093a66` measured the standalone and embedded workers against markdown-it.
+- `5bbb1e9` added the streaming playground and integration example.
+
 ## Opening and rendering
 
 The [bb measurements](../bench/wasm-parser/README.md#isolating-the-three-css-changes) use the real built opener with an in-memory file host on shared Linux. The historical 12-pair control had median ready times of 606 ms fresh and 521 ms repeat on the 600-section manual. Load varies enough that every candidate needs a new paired control. The [competitive benchmark](../bench/competitive/README.md) instead measures preloaded renderers including markdown-it.
@@ -19,6 +27,8 @@ The [bb measurements](../bench/wasm-parser/README.md#isolating-the-three-css-cha
 
 ## Reusing an open document
 
+- [Four paired memory runs](../bench/wasm-parser/README.md#retained-memory-when-switching-files) across eight file switches showed stable DOM counts and no remaining workers after Find. Used JS heap after closing the pane settled at 13.65 MiB in both builds, with the host and plugin still loaded.
+- Rejected two [cold Find experiments](../bench/corpus/find-typing.md#cold-text-projection). Projecting short groups directly saved 8–16% on the isolated manual. The mounted LF reader showed no indexed benefit and slower native calls. No change to production text projection.
 - The [streaming example](../site/scorro/docs/examples.md#stream-a-code-sample) uses the source build. It shows an incomplete word becoming searchable inside an unfinished code fence. The [integration guide](../site/scorro/docs/updates.md#stream-markdown) covers serialization, cancellation and UTF-8 decoding. The documentation site passed at 1,280, 390 and 320 pixels. The four existing examples passed in isolated local installations. The public 0.1.0 archives predate incremental updates.
 
 - The [eight-character typing sequence](../bench/corpus/find-typing.md) ran 2.5–3.9× faster across two 60-pair core runs. Correcting a typo ran over 150× faster. Six unrelated queries immediately following correction in the manual slowed from 5.69 to 7.38 ms in the confirmation. The isolated control improved. Investigate that ordering effect in a mounted reader.

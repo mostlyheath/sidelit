@@ -2,6 +2,16 @@
 
 The [bb and Tern integration](../../extensions/scorro/README.md#markdown-parsing-and-refresh) uses the shared Rust crate and decoder with a bounded, offline worker. The experiments here use disposable Vite builds to compare other loading and delivery strategies.
 
+## Retained memory when switching files
+
+[bb-memory.mjs](bb-memory.mjs) opens eight distinct paths in the same plugin, waits for a complete 600-section manual, verifies the new title and runs a two-hit Find on each. It then unmounts the opener, keeping the host, imported plugin and asset cache. Two animation frames and a forced collection precede each CDP sample. Use a separate run for latency. The samples measure the page target and omit peak allocations, worker peaks, GPU memory and browser RSS.
+
+```sh
+taskset -c 4,5 pnpm exec node bench/wasm-parser/bb-memory.mjs 4 /path/to/control.js
+```
+
+[Four alternating pairs](results/bb-memory.jsonl) compare `ad7c76c` and `1d34e6e` with LF. Every loaded sample reported 21,727 DOM nodes, 363 listeners, three documents, two Playwright frames and zero remaining workers. On removal there were 11 nodes, 172 listeners, one document and one frame. Median used JS heap in MiB was 19.59 → 19.59 on the first file, 19.94 → 19.89 on the second and 20.01 → 20.05 on the eighth. Both settled to 13.65 after removal. This bounds the observed change over eight switches. It cannot rule out gradual growth over a longer session.
+
 ## Comparing the two shipping workers
 
 [Build the two readers](embedded-worker.mjs) with the same standalone surface and URL-based worker lifetime. Change just the entry to the one used by bb and Tern, including the inline parser. This isolates the worker choice on the [1,280-section manual](../competitive/README.md#technical-manual). It excludes the file host, sandbox and plugin asset transfer. At `1d34e6e` the standalone worker was 155,856 bytes and the offline entry 544,058 bytes before compression.

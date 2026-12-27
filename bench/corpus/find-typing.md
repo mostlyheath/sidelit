@@ -42,3 +42,23 @@ Typing finished sooner in 119/120 manual pairs and 117/120 Meridian pairs. Exact
 | Meridian | distinct | 11.07 → 10.27 | 23.10 → 15.05 | 11.17 → 10.20 | 19.53 → 17.58 |
 
 The isolated control improved on both inputs. That leaves a regression specific to the mixed sequence on the manual. Its cause remains open. Retest with real input intervals and browser scheduling before extrapolating to interactive Find latency.
+
+## Cold text projection
+
+These are rejected experiments against `1d34e6e`. Each patch applies on its own. The [first](find-cold.patch) tries direct concatenation for groups of at most 16 children and resolves the text index once even on misses. The [second](find-leaves.patch) adds direct dispatch for text and code. The benchmark builds all of `document.ts` and `search-index.ts` from the control for cold runs. Before each pair, benchmark-only hooks discard both the active query and the text cache. The immutable tree, compact prose ranges and JS engine stay warm. The first query is “Hawthorn”, then the six distinct queries above.
+
+```sh
+taskset -c 6 pnpm exec node bench/corpus/find-typing.mjs 60 1d34e6e --cold
+taskset -c 6 pnpm exec node bench/corpus/find-typing.mjs 60 1d34e6e --cold --reverse
+```
+
+| Trial | Manual first, median ms | Manual first, p95 | Meridian first, median | Meridian six queries, median |
+| --- | ---: | ---: | ---: | ---: |
+| [Short groups](find-cold.jsonl) | 10.50 → 9.54 | 14.53 → 14.99 | 1.20 → 1.22 | 24.58 → 22.54 |
+| [Reversed](find-cold-check.jsonl) | 9.56 → 8.81 | 13.13 → 13.18 | 1.26 → 1.20 | 23.53 → 25.32 |
+| [Plus leaves](find-leaves.jsonl) | 10.98 → 9.26 | 17.35 → 17.22 | 1.32 → 1.21 | 25.43 → 22.85 |
+| [Reversed](find-leaves-check.jsonl) | 11.41 → 10.09 | 18.48 → 14.32 | 1.30 → 1.45 | 24.58 → 28.88 |
+
+Rebuild both plugin variants with `pnpm scorro:plugins` and compare with the [bb runners](../wasm-parser/README.md#windows-line-endings-and-indexed-jumps) on CPUs 4 and 5. On CRLF, time from input after readiness to the exact visible hit fell from 7.25 to 6.00 ms for [short groups](../wasm-parser/results/bb-index-crlf.jsonl) and 5.40 to 4.75 ms for [direct leaves](../wasm-parser/results/bb-index-leaves.jsonl). But p90 rose from 9.5 to 17.5 and 6.8 to 7.7 ms respectively. Use `bb-indexed.mjs` with 10 and 16 pairs and the last argument `crlf`. The latter candidate also increased the median opening-to-hit time from 487 to 509 ms when queried during drawing.
+
+On the [LF control](../wasm-parser/results/bb-index-manual.jsonl) with the second patch, eight pairs of `bb.mjs` with `--first-frame --repeat --cases=manual` showed no indexed benefit. Fresh ready rose from 640 to 680 ms and native Find from 23.25 to 27.95 ms. Repeat ready rose from 515 to 525 ms and native Find from 22.00 to 24.35 ms. A shared host can distort these small differences. The consistent gain on an isolated manual did not carry through convincingly enough to change the reader.

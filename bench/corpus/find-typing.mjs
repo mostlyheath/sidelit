@@ -1,5 +1,5 @@
 // Time public API calls on a warm immutable document, independent of the DOM.
-// Build the same engine twice, swapping just findMatches and its index for the control.
+// The cold control replaces document.ts too, including plain-text projection.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { build } from "vite";
 import { scorroManual, scorroReport } from "../scorro-report.ts";
 
+const cold = process.argv.includes("--cold");
 const rounds = Number(process.argv[2] ?? 40);
 const baseline = process.argv[3] ?? "ad7c76c";
 assert(Number.isInteger(rounds) && rounds > 0 && rounds % 2 === 0);
@@ -15,20 +16,32 @@ async function engine(ref) {
   const [result] = await build({
     configFile: false, logLevel: "warn",
     resolve: { conditions: ["worker", "module", "production"] },
-    plugins: ref ? [{
+    plugins: [{
       name: "search-control",
       enforce: "pre",
       load(id) {
         const file = files.find(path => resolve(path) === id);
-        if (!file) return;
+        if (!file || !ref) return;
         const source = execFileSync("git", ["show", ref + ":" + file], { encoding: "utf8" });
-        if (file.endsWith("search-index.ts")) return source;
+        if (cold || file.endsWith("search-index.ts")) return source;
         const current = readFileSync(file, "utf8");
         const start = "export function findMatches(";
         assert(current.includes(start) && source.includes(start));
         return current.slice(0, current.indexOf(start)) + source.slice(source.indexOf(start));
       },
-    }] : [],
+      transform(source, id) {
+        if (!cold) return;
+        // Clear the two private caches between rounds. Keep compact prose
+        // metadata and the frozen parser output, including original nodes.
+        if (id === resolve(files[0])) return source + "\nexport function resetQuery(doc) { active.delete(doc) }";
+        if (id === resolve(files[1])) return source + `
+          import { resetQuery } from "./search-index";
+          export function resetFind(doc) { resetQuery(doc); indices.delete(doc) }
+        `;
+        if (id === resolve("packages/engine/src/core.ts"))
+          return source + '\nexport { resetFind } from "./document"';
+      },
+    }],
     build: {
       target: "esnext", write: false, minify: false,
       lib: { entry: "packages/engine/src/core.ts", formats: ["es"] },
@@ -56,12 +69,14 @@ for (const [name, text] of [["manual", scorroManual()], ["meridian", scorroRepor
   const builds = engines.map(({ build, api }) => {
     const doc = api.parseDocument(input);
     assert.equal(api.findMatches(doc, "Hawthorn").matches.length, 1);
-    return { build, find: query => api.findMatches(doc, query) };
+    return { build, reset: () => api.resetFind(doc), find: query => api.findMatches(doc, query) };
   });
   for (let round = -4; round < rounds; round++) {
     const order = round % 2 ? builds.slice().reverse() : builds;
     const pair = order.map(engine => ({ ...engine, timings: {}, results: [] }));
-    for (const [scenario, queries] of Object.entries(sequences)) {
+    if (cold) for (const entry of pair) entry.reset();
+    const scenarios = cold ? { first: ["Hawthorn"], distinct: sequences.distinct } : sequences;
+    for (const [scenario, queries] of Object.entries(scenarios)) {
       if (process.argv.includes("--control") && scenario !== "distinct") continue;
       for (const { find, results, timings } of pair) {
         const cpu = process.threadCpuUsage();
