@@ -40,6 +40,16 @@ async function showFirstPage(file, container) {
 
 Scorro PDF is [MIT licensed](LICENSE). Keep the [Apache 2.0 PDF.js notice](licenses/PDF.js-LICENSE.txt) and worker notices with distributed builds.
 
+## Preparing a file picker
+
+The workspace build adds `preparePdf()`. The published 0.1.0 archive still uses `openPdf()`. The [file picker example](../../examples/scorro/pdf/main.js) supports both.
+
+Call `const pending = preparePdf()` when the user activates the picker. This starts one dedicated parser worker without requesting a file or reading bytes. After selection, call `const session = pending.open(file)` with the authorized file. The session takes ownership of that worker and has the same lifetime and size limit as an `openPdf` session.
+
+Call `pending.dispose()` on cancellation, before starting another picker, and on teardown. Unused workers also expire after 30 seconds or on `pagehide`. A later `pending.open(file)` starts a fresh worker if the first one failed, expired, was discarded or already belongs to a session. Disposing the preparation leaves claimed sessions alone. Always dispose each page and session separately.
+
+See the [large PDF benchmark](../../bench/pdf/research/README.md) for timing from picker activation, selection and a distant page jump.
+
 ## Range input
 
 In this checkout, `loadPdf({ port, ranges }, { size, onFailure })` accepts a `PdfRangeSource` in place of `bytes`. Supply a dedicated parser worker and a single authorized revision larger than `rangeChunk` (64 KiB) and at most 64 MiB. Use whole bytes for smaller files. When the adapter learns the size only after its first request, pass `source` as a promise resolving to an ArrayBuffer or a PdfRangeSource. Supply only one input.

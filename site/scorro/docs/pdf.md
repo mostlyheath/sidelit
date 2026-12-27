@@ -22,7 +22,7 @@ Save this file as `main.js`. Choose a PDF, select some text, then open a second 
 @pdf/main.js
 ```
 
-The identity check discards late frames after a file switch. On teardown also dispose the active page and session. Your app supplies buttons, scrolling and any note storage.
+The workspace build can start its parser while the picker is open. The example also works with the 0.1.0 download, which starts the parser on selection. The identity check discards late frames after a file switch. On teardown dispose the pending preparation, active page and session. Your app supplies buttons, scrolling and any note storage.
 
 ## Navigate and zoom
 

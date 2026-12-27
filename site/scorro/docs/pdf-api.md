@@ -34,6 +34,12 @@ async function firstPage(file, host) {
 
 ## Worker setup
 
+The workspace build adds `preparePdf()` for browser file pickers. The published 0.1.0 archive uses `openPdf()` directly. The [file picker example](/pdf/) checks whether preparation is available.
+
+On picker activation, `const pending = preparePdf()` starts one parser worker without reading a document. After selection, `const session = pending.open(file)` gives the session ownership of that worker. The same authorization and size requirements apply.
+
+Call `pending.dispose()` on cancellation, before the next picker and on teardown. An idle worker expires after 30 seconds or on `pagehide`. If the worker failed, expired, was disposed or is already in use, `pending.open(file)` starts a fresh worker. Disposal of the preparation leaves existing sessions alone. Release each page and session separately.
+
 The `@sidelit/scorro-pdf/workers` entry provides `startWorker()` for a dedicated parser and `prepareRenderer()` for optional speculative rendering. The latter can return undefined. Release an unused prepared renderer with `dispose()`. `rendererUrl()` resolves the renderer asset. `pdfLimit` and `rendererLimit` are byte thresholds for the input and worker rendering respectively.
 
 Use `loadPdf({ port, bytes, renderer }, options)` when managing startup yourself. Supply a dedicated parser port, a promise of the complete ArrayBuffer and an optional prepared renderer. Options include file `size`, `onBytes(data, useRenderer)` and `onFailure()`. The result has the same session contract. The 0.1.0 download uses whole files.

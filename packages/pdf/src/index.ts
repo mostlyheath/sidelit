@@ -246,11 +246,47 @@ export function loadPdf({ port, bytes, source, cancelRead, ranges: supplied, ren
 
 /** Open an authorized local Blob or transfer ownership of a non-shared ArrayBuffer. */
 export function openPdf(input: Blob | ArrayBuffer) {
+  return openFile(input);
+}
+
+function openFile(input: Blob | ArrayBuffer, parser?: Worker) {
   const size = input instanceof ArrayBuffer ? input.byteLength : input.size;
   if (size > pdfLimit) throw new PdfSizeError("Choose a PDF of 64 MiB or less.");
   const bytes = input instanceof ArrayBuffer ? Promise.resolve(input) : input.arrayBuffer();
-  const port = startWorker();
+  const port = parser ?? startWorker();
   return loadPdf({ port, bytes, renderer: size <= rendererLimit ? prepareRenderer() : undefined }, { size });
+}
+
+/** Start one dedicated parser while a picker is open. No file is read until
+ * open(). Dispose on cancellation. After expiry or use, open() starts fresh. */
+export function preparePdf() {
+  let parser: Worker | undefined;
+  let timer: number | undefined;
+  function take() {
+    const worker = parser;
+    if (worker) {
+      parser = undefined;
+      worker.onerror = null;
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", dispose);
+    }
+    return worker;
+  }
+  function dispose() { take()?.terminate(); }
+  try {
+    parser = startWorker();
+    parser.onerror = dispose;
+    timer = window.setTimeout(dispose, 30_000);
+    window.addEventListener("pagehide", dispose);
+  } catch { dispose(); }
+  return {
+    dispose,
+    open(input: Blob | ArrayBuffer) {
+      const worker = take();
+      try { return openFile(input, worker); }
+      catch (error) { worker?.terminate(); throw error; }
+    },
+  };
 }
 
 /** Paint one page at the requested CSS width. Release the returned frame on replacement. */
