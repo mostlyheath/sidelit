@@ -51,7 +51,7 @@ Outstanding checks include real VPN routing, locked and offline relaunch, VoiceO
 
 ### Deployment record
 
-Build 1.0 (814.20.51) came from `7c92463`. Slarti verified `VALID` processing, `IN_BETA_TESTING`, test instructions and assignment to Sidelit Internal with the account holder as its only tester. This confirms availability. Installation and phone pairing require separate checks.
+Build 1.0 (814.20.51) came from `7c92463`. Slarti verified `VALID` processing, `IN_BETA_TESTING`, test instructions and assignment to Sidelit Internal with the account holder as its only tester. The tester confirmed accepting the TestFlight invitation and installing Sidelit on an iPhone on 2026-12-27. Both hosts were listening with no devices paired at the installation check. Next, verify receipt, opening and offline restoration on the phone.
 
 For initial enrollment, Apple refused assignment using a tester ID from another app. On iPhone, open the app’s TestFlight page in Safari, tap **iOS Builds ›** to open navigation, then **Sidelit Internal → Invite Testers**. Choose only the account holder and tap **Add**. Follow the [invitation](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) on the phone. The same email can appear on multiple tester records, so verification checks the members of this app’s group directly. Subsequent releases reuse the group with explicit build assignment.
 
