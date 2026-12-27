@@ -1,0 +1,20 @@
+{
+  "tool_use_id": "01a2b87a-3d0d-7262-87bf-dcba5897c752",
+  "agent_id": "01a2b87a-3d0d-7262-87bf-dcba5897c752",
+  "subagent_type": "default",
+  "files": [
+    "packages/engine/src/incremental.ts",
+    "packages/engine/src/document.ts",
+    "tests/scorro-stream-code.test.ts",
+    "bench/corpus/update/stream-code.mjs"
+  ],
+  "token_usage": {
+    "input_tokens": 75112,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 6268458,
+    "output_tokens": 12780,
+    "api_call_count": 47
+  },
+  "started_at": "2026-12-27T11:09:08.936777317-06:00",
+  "completed_at": "2026-12-27T11:16:12.8937725-06:00"
+}
