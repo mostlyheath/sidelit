@@ -2,6 +2,30 @@
 
 The [bb and Tern integration](../../extensions/scorro/README.md#markdown-parsing-and-refresh) uses the shared Rust crate and decoder with a bounded, offline worker. The experiments here use disposable Vite builds to compare other loading and delivery strategies.
 
+## Comparing the two shipping workers
+
+[Build the two readers](embedded-worker.mjs) with the same standalone surface and URL-based worker lifetime. Change just the entry to the one used by bb and Tern, including the inline parser. This isolates the worker choice on the [1,280-section manual](../competitive/README.md#technical-manual). It excludes the file host, sandbox and plugin asset transfer. At `1d34e6e` the standalone worker was 155,856 bytes and the offline entry 544,058 bytes before compression.
+
+```sh
+pnpm scorro:plugins
+pnpm exec node bench/wasm-parser/embedded-worker.mjs
+taskset -c 4,5,6,7 pnpm exec node bench/competitive/compare-readers.mjs --manual test-results/scorro-workers/standalone test-results/scorro-workers/embedded > /tmp/manual.jsonl
+pnpm exec node bench/competitive/compare-readers.mjs --manual --summary /tmp/manual.jsonl
+```
+
+Each run rotates all six orders in fresh Chromium processes. Medians in ms. First measures the opening paragraph onscreen. Complete includes a frame after the last append. Font frame also includes content assertions, waiting for fonts and another frame. Find runs after scrolling.
+
+| Run | Renderer | First | Complete | Font frame | Longest opening frame gap | Native Find |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [First](results/worker-manual.jsonl) | Scorro standalone | 86 | 1,597 | 1,613 | 71 | 86 |
+| | markdown-it | 686 | 701 | 1,158 | 685 | 100 |
+| | Scorro with offline worker | 117 | 907 | 923 | 79 | 84 |
+| [Confirmation](results/worker-manual-check.jsonl) | Scorro standalone | 100 | 1,572 | 1,588 | 66 | 83 |
+| | markdown-it | 715 | 831 | 1,326 | 714 | 115 |
+| | Scorro with offline worker | 129 | 990 | 1,006 | 92 | 85 |
+
+The offline worker reduced completion time in all 12 comparisons with standalone. It added about 30 ms to first content and increased the longest opening gap. Markdown-it reached completion first in eight of twelve comparisons with the offline worker and still had fonts loading at completion in nine. The font frame medians favor the offline worker. None of these clocks measures physical paint. Keep the smaller standalone default while investigating preview work and startup.
+
 ## Windows line endings and indexed jumps
 
 The worker used to reject every carriage return before the region parser could use its offset map. The new guard rejects bare CR. The [region differential](results/region-crlf.jsonl) includes 1,096 additional CRLF and mixed variants of the pinned Markdown fixtures. All 832 accepted cases matched the JavaScript tree including positions. The others retain fallback. Run with the release Wasm and `pnpm exec node bench/wasm-parser/spec.mjs --region --generated`.
