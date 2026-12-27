@@ -1,6 +1,6 @@
 import type { Nodes } from "mdast";
 import { createAnchor, type ScorroAnchor } from "./anchors";
-import { childSeparator, plainText, type ScorroDocument } from "./document";
+import { blockAt, blockCount, childSeparator, plainText, type ScorroDocument } from "./document";
 import { activeRange } from "./render-selection";
 
 // A clone, stale preview or neighbouring reader must not supply an identity via data attributes.
@@ -126,7 +126,7 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
     }
     return true;
   }
-  const node = doc.root.children[block];
+  const node = blockAt(doc, block);
   if (node.type === "table") {
     // The renderer adds a scroll wrapper, thead and tbody. A range inside
     // one cell has a precise text offset even when other cells repeat it.
@@ -157,14 +157,18 @@ export function reindexBlocks(previous: ScorroDocument, next: ScorroDocument, pa
   if (!state || state.mount.revision !== revisions.get(previous)) return false;
   const { mount, targets } = state;
   const shift = added.length - remove;
-  if (blocks.length !== previous.root.children.length) return false;
+  if (blocks.length !== blockCount(previous)) return false;
   for (let i = first; i < (shift ? blocks.length : first + remove); i++) {
     const entry = mounted.get(blocks[i]);
     if (entry?.mount !== mount || entry.block !== i) return false;
   }
   // A heading can reserve a footnote slug (including a generated suffix).
   // Let a full renderer recompute both sets if those names change.
-  const changed = previous.headings !== next.headings;
+  // When prose merely shifts later headings, move their targets with the
+  // other links. Their IDs and mounted elements are already correct.
+  const changed = previous.headings !== next.headings &&
+    (previous.headings.some(h => h.block >= first && h.block < first + remove) ||
+      next.headings.some(h => h.block >= first && h.block < first + added.length));
   if (changed && targets.size > previous.headings.length) {
     const reserved = (doc: ScorroDocument) => doc.headings.filter(h => h.id.startsWith("fn-")).map(h => h.id).join(" ");
     if (reserved(previous) !== reserved(next)) return false;
@@ -177,12 +181,13 @@ export function reindexBlocks(previous: ScorroDocument, next: ScorroDocument, pa
   blocks.splice(first, remove, ...added);
   for (let i = first; i < (shift ? blocks.length : first + added.length); i++) {
     const el = blocks[i];
-    mounted.set(el, { mount, block: i });
-    el.dataset.block = String(i);
+    if (i < first + added.length) mounted.set(el, { mount, block: i });
+    else mounted.get(el)!.block = i;
+    el.setAttribute("data-block", String(i));
   }
   if (changed) for (const { id, block } of next.headings) {
     targets.set(id, block);
-    if (blocks[block].dataset.anchor !== id) blocks[block].dataset.anchor = id;
+    if (blocks[block].getAttribute("data-anchor") !== id) blocks[block].setAttribute("data-anchor", id);
   }
   mount.revision = {};
   revisions.set(next, mount.revision);
@@ -193,7 +198,7 @@ export function reindexBlocks(previous: ScorroDocument, next: ScorroDocument, pa
 // survives an insertion elsewhere in the list or table.
 export function patchRows(previous: ScorroDocument, next: ScorroDocument, page: HTMLElement,
   block: number, current: HTMLElement, replacement: HTMLElement) {
-  const old = previous.root.children[block], updated = next.root.children[block];
+  const old = blockAt(previous, block), updated = blockAt(next, block);
   if (old.type !== "list" && old.type !== "table") return false;
   if (updated.type !== old.type) return false;
   const table = old.type === "table";

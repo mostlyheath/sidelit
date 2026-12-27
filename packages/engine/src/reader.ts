@@ -1,7 +1,7 @@
 import { resolveAnchor, type Resolution, type ScorroAnchor } from "./anchors";
-import { findMatches, readingInput, snapshot, validMatch, type ScorroDocument, type ScorroInput, type ScorroMatch } from "./document";
+import { blockAt, blockCount, findMatches, readingInput, snapshot, validMatch, type ScorroDocument, type ScorroInput, type ScorroMatch } from "./document";
 import { loadDocument } from "./loader";
-import { blockPlan, finishBlocks, paragraphEdit, simpleFragment } from "./incremental";
+import { finishBlocks, planEdit, simpleFragment } from "./incremental";
 import { hasFigures } from "./render";
 import { selectionAnchor, transferBlocks } from "./render-anchor";
 import { blocksOf, matchRange, mountPage, observePosition, patchPage, place, prepareDestination, prepareReflow, reveal, scrollToMatch, type Place, type Stage } from "./surface";
@@ -121,11 +121,10 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     if (current(input)) return doc;
     // Local image grants and metadata belong to the original renderer.
     if (hasFigures(doc)) return open(input, signal);
-    const edit = paragraphEdit(doc, input);
-    if (!edit) {
-      const previous = doc;
-      const plan = blockPlan(previous, input);
-      if (!plan) return open(input, signal);
+    const edit = planEdit(doc, input);
+    if (!edit) return open(input, signal);
+    if ("source" in edit) {
+      const previous = doc, plan = edit;
       // Keep the last complete page interactive while the worker parses
       // only the bounded replacement. A later request always wins.
       const controller = pending = new AbortController();
@@ -162,7 +161,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
   function publish(next: ScorroDocument) {
     doc = next;
     const { id, revision } = next.input;
-    const total = doc.root.children.length;
+    const total = blockCount(doc);
     if (options.onState) queueMicrotask(() => {
       if (doc === next) options.onState?.({ id, revision, stage: "ready", drawn: total, total, navigable: true });
     });
@@ -228,11 +227,11 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
   }
 
   function location(): ReaderPlace | undefined {
-    if (!doc?.root.children.length) return;
+    if (!doc || !blockCount(doc)) return;
     return { id: doc.input.id, revision: doc.input.revision, ...place(view, page) };
   }
   function jump(target: Place) {
-    if (!doc || !Number.isInteger(target.block) || !doc.root.children[target.block] || !Number.isFinite(target.fraction)) return false;
+    if (!doc || !Number.isInteger(target.block) || !blockAt(doc, target.block) || !Number.isFinite(target.fraction)) return false;
     prepareDestination(page, target.block);
     reveal(view, page, target);
     return true;

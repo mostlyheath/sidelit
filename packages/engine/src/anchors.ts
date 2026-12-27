@@ -1,7 +1,8 @@
 import type { Nodes } from "mdast";
 import { decodeString } from "micromark-util-decode-string";
 import { searchBlocks } from "./anchor-search";
-import { blockText, childSeparator, plainText, SCORRO_LIMIT, type ScorroDocument, type ScorroMatch } from "./document";
+import { blockAt, blockCount, blockKind, blockOffset, blockText, childSeparator, plainText, SCORRO_LIMIT,
+  type ScorroDocument, type ScorroMatch } from "./document";
 
 export interface SourceRange {
   /** Half-open UTF-16 offsets in the original input, including frontmatter. */
@@ -83,9 +84,11 @@ function sourcePart(doc: ScorroDocument, node: Nodes, value: string, from: numbe
  * even when a long code block or paragraph repeats the same word. */
 export function matchSourceText(doc: ScorroDocument, { start, end }: SourceRange): ScorroMatch | undefined {
   if (doc.partial || end <= start || !boundary(doc.input.text, start) || !boundary(doc.input.text, end)) return;
-  const block = doc.root.children.findIndex(({ position }) =>
-    (position?.start.offset ?? Infinity) <= start && (position?.end.offset ?? 0) >= end);
-  if (block < 0) return;
+  const count = blockCount(doc);
+  let block = 0;
+  while (block < count && ((blockOffset(doc, block, "start") ?? Infinity) > start ||
+      (blockOffset(doc, block, "end") ?? 0) < end)) block++;
+  if (block === count) return;
   const text = doc.input.text.slice(start, end);
   let offset = 0;
   function visit(node: Nodes): ScorroMatch | undefined {
@@ -113,13 +116,13 @@ export function matchSourceText(doc: ScorroDocument, { start, end }: SourceRange
       return { block, start: base + index, end: base + index + text.length };
     }
   }
-  return visit(doc.root.children[block]);
+  return visit(blockAt(doc, block));
 }
 
 /** Return only verified spans. Hidden syntax between text runs stays outside the selection. */
 export function sourceRanges(doc: ScorroDocument, match: ScorroMatch): SourceRange[] | undefined {
   const { block, start, end } = match;
-  if (!Number.isInteger(block) || block < 0 || block >= doc.root.children.length) return;
+  if (!Number.isInteger(block) || block < 0 || block >= blockCount(doc)) return;
   const text = blockText(doc, block);
   if (doc.partial || !boundary(text, start) || !boundary(text, end) || end <= start) return;
   const ranges: SourceRange[] = [];
@@ -142,7 +145,7 @@ export function sourceRanges(doc: ScorroDocument, match: ScorroMatch): SourceRan
     ranges.push(span);
     return true;
   }
-  return visit(doc.root.children[block]) && ranges.length ? ranges : undefined;
+  return visit(blockAt(doc, block)) && ranges.length ? ranges : undefined;
 }
 
 export type AnchorReadResult =
@@ -257,7 +260,7 @@ function evidence(doc: ScorroDocument, match: ScorroMatch) {
   const source = ranges.map(r => doc.input.text.slice(r.start, r.end)).join("");
   if (source.length > 2 * MAX_QUOTE) return;
   return {
-    kind: doc.root.children[block].type, path: headingPath(doc, block),
+    kind: blockKind(doc, block), path: headingPath(doc, block),
     match, ranges, quote, source,
     before: clip(text, Math.max(0, start - CONTEXT), start),
     after: clip(text, end, end + CONTEXT),
@@ -271,12 +274,16 @@ export function createAnchor(doc: ScorroDocument, selection: ScorroMatch): Scorr
   const located = evidence(doc, selection);
   if (!located) return;
   // Losing the selected copy must never transfer a note to a surviving copy.
-  const repeated = doc.root.children.some((_, i) => {
+  let repeated = false;
+  for (let i = 0, count = blockCount(doc); i < count; i++) {
     const text = blockText(doc, i);
     const found = text.indexOf(located.quote);
-    return found >= 0 && (i !== selection.block || found !== selection.start ||
-      text.indexOf(located.quote, found + 1) >= 0);
-  });
+    if (found >= 0 && (i !== selection.block || found !== selection.start ||
+        text.indexOf(located.quote, found + 1) >= 0)) {
+      repeated = true;
+      break;
+    }
+  }
   return freezeAnchor({ ...located, id, revision, version: 1, repeated });
 }
 
@@ -366,7 +373,7 @@ function scan({ doc, anchor, edit, hits }: Search, block: number, text: string) 
     hits.push({ block, start: second, end: second + anchor.quote.length });
     return;
   }
-  if (!edit || doc.root.children[block].type !== anchor.kind) return;
+  if (!edit || blockKind(doc, block) !== anchor.kind) return;
   const { left, right, whole } = edit;
   // Several left contexts can precede a distant right one. Advance each
   // delimiter monotonically, including on adversarial repeated input.
@@ -417,7 +424,7 @@ function prepare(doc: ScorroDocument | undefined, anchor: ScorroAnchor): AnchorI
 export function inspectAnchor(doc: ScorroDocument | undefined, anchor: ScorroAnchor): AnchorInspection {
   const attempt = prepare(doc, anchor);
   if ("resolution" in attempt) return attempt;
-  for (let block = 0; block < attempt.doc.root.children.length && attempt.hits.length < 2; block++) {
+  for (let block = 0, count = blockCount(attempt.doc); block < count && attempt.hits.length < 2; block++) {
     scan(attempt, block, blockText(attempt.doc, block));
   }
   return finish(attempt);

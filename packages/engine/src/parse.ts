@@ -1,4 +1,4 @@
-import { blockPlan, finishBlocks, paragraphEdit, simpleFragment } from "./incremental";
+import { finishBlocks, planEdit, simpleFragment } from "./incremental";
 import type { Nodes, Root } from "mdast";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
@@ -295,9 +295,8 @@ export function updateDocument(previous: ScorroDocument, source: ScorroInput): S
     if (previous.input.text !== input.text) throw new Error("Changed text requires a new revision");
     return previous;
   }
-  const leaf = paragraphEdit(previous, input);
-  if (leaf) return leaf.doc;
-  const plan = blockPlan(previous, input);
+  const plan = planEdit(previous, input);
+  if (plan && "doc" in plan) return plan.doc;
   if (plan) {
     const result = finishBlocks(previous, input, plan, simpleFragment(previous, plan) ?? parseDocument(plan.source));
     if (result) return result.doc;

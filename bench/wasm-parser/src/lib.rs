@@ -2,6 +2,9 @@
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use std::cell::RefCell;
 
+#[cfg(feature = "session")]
+mod session;
+
 const MAX_BYTES: usize = 3 * 4 * 1024 * 1024;
 const MAX_WORDS: usize = 4 * 100_000;
 

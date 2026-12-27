@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { scorroReport } from "../bench/scorro-report";
-import { blockText, createAnchor, findMatches, parseDocument, sourceRanges, updateDocument } from "@sidelit/scorro";
-import { isCompact, readingInput, snapshot } from "../packages/engine/src/document";
-import { paragraphEdit } from "../packages/engine/src/incremental";
+import { blockText, createAnchor, findMatches, matchSourceText, parseDocument, resolveAnchor, sourceRanges, updateDocument } from "@sidelit/scorro";
+import { blockAt, blockCount, blockOffset, isCompact, readingInput, snapshot } from "../packages/engine/src/document";
+import { planEdit } from "../packages/engine/src/incremental";
 import { parseTree } from "../packages/engine/src/parse";
 
 const input = (text: string, revision = "2") => ({ id: "draft", text, revision });
@@ -60,7 +60,7 @@ describe("incremental snapshots", () => {
     "falls back on grammar changes including %j", replacement => {
       const first = parseDocument(input("Before\n\nOld\n\n[ref]: old.md", "1"));
       const next = input(first.input.text.replace("Old", replacement));
-      expect(paragraphEdit(first, snapshot(next))).toBeUndefined();
+      expect(planEdit(first, snapshot(next)) ?? {}).not.toHaveProperty("doc");
       expect(updateDocument(first, next)).toEqual(parseDocument(next));
     });
 
@@ -85,12 +85,41 @@ describe("incremental snapshots", () => {
   it("checks the entire suffix, document identity and provenance", () => {
     const first = parseDocument(input("One\n\nTwo\n\nThree", "1"));
     const next = input("Longer\n\nTwo\n\nChanged");
-    expect(paragraphEdit(first, snapshot(next))).toBeUndefined();
+    expect(planEdit(first, snapshot(next)) ?? {}).not.toHaveProperty("doc");
     expect(updateDocument(first, next)).toEqual(parseDocument(next));
     expect(updateDocument(first, first.input)).toBe(first);
     expect(() => updateDocument(first, input("Changed", "1"))).toThrow(/revision/);
     expect(() => updateDocument({ ...first }, next)).toThrow(/complete document/);
     expect(updateDocument(first, { ...next, id: "other" }).headings).not.toBe(first.headings);
+  });
+
+  it("keeps deferred trees immutable across mixed edits and out-of-order reads", () => {
+    const parts = ["# Log", "Prose.", "- One\n- Two", "| Name |\n| --- |\n| Harbour |", "End marker."];
+    let doc = parseDocument(input(parts.join("\n\n"), "0"));
+    const mark = createAnchor(doc, findMatches(doc, "Harbour").matches[0])!;
+    const revisions = [];
+    for (let i = 1; i <= 120; i++) {
+      if (i % 3 === 1) parts[1] = "Updated prose " + i + ".";
+      if (i % 3 === 2) parts[2] = i % 2 ? "- One\n- Extra\n- Two" : "- One\n- Two";
+      if (i % 3 === 0) parts[1] = i % 2 ? "Short.\n\nNew." : "Short.";
+      doc = updateDocument(doc, input(parts.join("\n\n"), String(i)));
+      const result = resolveAnchor(doc, mark);
+      if (result.status !== "moved" && result.status !== "unchanged") throw Error(result.status);
+      const { block } = result.match;
+      const start = doc.input.text.indexOf("Harbour");
+      expect(matchSourceText(doc, { start, end: start + 7 })).toEqual(result.match);
+      expect(blockCount(doc)).toBe(block + 2);
+      expect(blockOffset(doc, block, "end")).toBe(start + "Harbour |".length);
+      if (i % 7 === 0) revisions.push({ doc, block, table: blockAt(doc, block) });
+    }
+    for (const { doc, block, table } of revisions.reverse()) {
+      const children = doc.root.children;
+      expect(Object.isFrozen(doc.root) && Object.isFrozen(children)).toBe(true);
+      expect(doc.root.children).toBe(children);
+      expect(children[block]).toBe(table);
+      expect(Object.isFrozen(table.position?.start)).toBe(true);
+      expect(structuredClone(doc)).toEqual(parseDocument(doc.input));
+    }
   });
 });
 

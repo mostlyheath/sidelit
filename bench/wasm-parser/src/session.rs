@@ -1,0 +1,508 @@
+//! Isolated experiment on generated, blank-line-separated technical manuals.
+//! Offsets at the API boundary are UTF-16 units, as in the editor and DOM.
+use super::{parse_into, Kind, BUFFERS, MAX_WORDS};
+use std::cell::RefCell;
+
+const LIMIT: usize = 4 * 1024 * 1024;
+const MAX_HITS: usize = 1000;
+
+#[derive(Debug, PartialEq)]
+struct Block {
+    // Local preorder records can survive a displacement without rewriting
+    // nested positions. The fourth word stays a next-sibling word index.
+    tree: Vec<u32>,
+    visible: Vec<u16>,
+    positions: Vec<u32>,
+}
+
+impl Block {
+    fn end(&self) -> usize {
+        self.tree[2] as usize
+    }
+
+    fn append(&mut self, source: &[u16], from: usize, to: usize) -> Option<()> {
+        self.visible.extend(source.get(from..to)?);
+        self.positions.extend(from as u32..to as u32);
+        Some(())
+    }
+
+    fn read(&mut self, source: &[u16], at: usize) -> Option<()> {
+        let kind = self.tree[at];
+        let from = self.tree[at + 1] as usize;
+        let to = self.tree[at + 2] as usize;
+        let end = self.tree[at + 3] as usize;
+        if kind == Kind::Text as u32 || kind == Kind::SoftBreak as u32 {
+            return self.append(source, from, to);
+        }
+        if kind == Kind::InlineCode as u32 {
+            return self.append(source, from + 1, to.checked_sub(1)?);
+        }
+        if kind == Kind::Code as u32 {
+            let raw = source.get(from..to)?;
+            if !raw.ends_with(&[10, 96, 96, 96]) {
+                return None;
+            }
+            let start = raw.iter().position(|&u| u == 10)? + 1;
+            return self.append(source, from + start, to - 4);
+        }
+        let separate = [Kind::List, Kind::Table, Kind::Row]
+            .into_iter()
+            .any(|k| k as u32 == kind);
+        if !separate
+            && ![
+                Kind::Paragraph,
+                Kind::Item,
+                Kind::Heading,
+                Kind::Link,
+                Kind::Strong,
+                Kind::Emphasis,
+                Kind::Cell,
+            ]
+            .into_iter()
+            .any(|k| k as u32 == kind)
+        {
+            return None;
+        }
+        let mut child = at + 4;
+        while child < end {
+            if separate && child > at + 4 {
+                self.visible.push(10);
+                self.positions.push(u32::MAX);
+            }
+            self.read(source, child)?;
+            child = self.tree[child + 3] as usize;
+        }
+        Some(())
+    }
+}
+
+fn blocks(source: &[u16]) -> Option<Vec<Block>> {
+    let text = String::from_utf16(source).ok()?;
+    let mut tree = vec![];
+    parse_into(&text, &mut tree)?;
+    let mut result = vec![];
+    let mut at = 0;
+    let mut cursor = 0;
+    while at < tree.len() {
+        let start = tree[at + 1] as usize;
+        let end = tree[at + 2] as usize;
+        if source.get(cursor..start)? != if at == 0 { &[][..] } else { &[10, 10][..] } {
+            return None;
+        }
+        let next = tree[at + 3] as usize;
+        let mut local = tree[at..next].to_vec();
+        for record in local.as_chunks_mut::<4>().0 {
+            record[1] = record[1].checked_sub(start as u32)?;
+            record[2] = record[2].checked_sub(start as u32)?;
+            record[3] -= at as u32;
+        }
+        let mut block = Block {
+            tree: local,
+            visible: vec![],
+            positions: vec![],
+        };
+        block.read(source.get(start..end)?, 0)?;
+        result.push(block);
+        cursor = end;
+        at = next;
+    }
+    (!result.is_empty() && matches!(&source[cursor..], [] | [10])).then_some(result)
+}
+
+// A bounded literal search for ASCII queries. The Kelvin sign and long s
+// are the non-ASCII characters that fold to ASCII in Unicode simple folding.
+fn fold(unit: u16) -> u16 {
+    match unit {
+        65..=90 => unit + 32,
+        0x212a => 107,
+        0x17f => 115,
+        _ => unit,
+    }
+}
+
+#[derive(Debug)]
+struct Session {
+    revision: u32,
+    source: Vec<u16>,
+    blocks: Vec<Block>,
+    starts: Vec<usize>,
+    words: usize,
+    query: Vec<u16>,
+    // block, visible start, visible end, local source start and end.
+    hits: Vec<[u32; 5]>,
+}
+
+impl Session {
+    fn open(source: Vec<u16>) -> Option<Self> {
+        if source.len() > LIMIT {
+            return None;
+        }
+        let blocks = blocks(&source)?;
+        let words = blocks.iter().map(|b| b.tree.len()).sum();
+        let mut doc = Self {
+            revision: 0,
+            source,
+            blocks,
+            starts: vec![],
+            words,
+            query: vec![],
+            hits: vec![],
+        };
+        doc.reindex(0);
+        Some(doc)
+    }
+    fn reindex(&mut self, first: usize) {
+        self.starts.truncate(first);
+        let mut pos = if first == 0 {
+            0
+        } else {
+            self.starts[first - 1] + self.blocks[first - 1].end() + 2
+        };
+        for block in &self.blocks[first..] {
+            self.starts.push(pos);
+            pos += block.end() + 2;
+        }
+    }
+    fn find(&mut self, query: &[u16]) -> Option<()> {
+        if query.is_empty() || query.len() > 128 || query.iter().any(|u| !(32..=126).contains(u)) {
+            return None;
+        }
+        self.query = query.iter().copied().map(fold).collect();
+        self.hits.clear();
+        self.scan(0, self.blocks.len());
+        Some(())
+    }
+    fn scan(&mut self, first: usize, count: usize) {
+        let n = self.query.len();
+        if n == 0 {
+            return;
+        }
+        for i in first..first + count {
+            let block = &self.blocks[i];
+            let mut j = 0;
+            while j + n <= block.visible.len() {
+                if block.visible[j..j + n]
+                    .iter()
+                    .copied()
+                    .map(fold)
+                    .eq(self.query.iter().copied())
+                {
+                    let start = block.positions[j];
+                    let end = block.positions[j + n - 1] + 1;
+                    self.hits
+                        .push([i as u32, j as u32, (j + n) as u32, start, end]);
+                    if self.hits.len() > MAX_HITS {
+                        return;
+                    }
+                    j += n;
+                } else {
+                    j += 1;
+                }
+            }
+        }
+    }
+    fn locate(&self, at: usize) -> Option<usize> {
+        let i = self.starts.partition_point(|&v| v <= at).checked_sub(1)?;
+        (at <= self.starts[i] + self.blocks[i].end()).then_some(i)
+    }
+    fn edit(&mut self, revision: u32, from: usize, to: usize, insert: &[u16]) -> Option<()> {
+        if self.revision != revision
+            || revision == u32::MAX
+            || from > to
+            || to > self.source.len()
+            || self.source.len() - (to - from) + insert.len() > LIMIT
+        {
+            return None;
+        }
+        let first = self.locate(from)?;
+        let last = self.locate(to)?;
+        let start = self.starts[first];
+        let end = self.starts[last] + self.blocks[last].end();
+        if end - start > 8192
+            || end - start - (to - from) + insert.len() > 8192
+            || last - first >= 16
+        {
+            return None;
+        }
+        let mut region = self.source[start..from].to_vec();
+        region.extend(insert);
+        region.extend(&self.source[to..end]);
+        if region.ends_with(&[10]) {
+            return None;
+        }
+        let replacement = blocks(&region)?;
+        let count = replacement.len();
+        let words = self.words
+            - self.blocks[first..=last]
+                .iter()
+                .map(|b| b.tree.len())
+                .sum::<usize>()
+            + replacement.iter().map(|b| b.tree.len()).sum::<usize>();
+        if words > MAX_WORDS || count > 16 {
+            return None;
+        }
+        // Adjacent lists can merge across a blank line.
+        let list = |b: &Block| b.tree[0] == Kind::List as u32;
+        if (first > 0 && list(&self.blocks[first - 1]) && list(replacement.first()?))
+            || (self.blocks.get(last + 1).is_some_and(list) && list(replacement.last()?))
+        {
+            return None;
+        }
+        // Commit only after validating all offsets and the replacement.
+        self.source.splice(from..to, insert.iter().copied());
+        self.blocks.splice(first..=last, replacement);
+        self.words = words;
+        self.reindex(first);
+        if self.hits.len() > MAX_HITS {
+            self.hits.clear();
+            self.scan(0, self.blocks.len());
+        } else {
+            self.hits.retain_mut(|hit| {
+                let i = hit[0] as usize;
+                if i > last {
+                    hit[0] = (i - (last + 1 - first) + count) as u32;
+                }
+                i < first || i > last
+            });
+            self.scan(first, count);
+            self.hits.sort_unstable();
+        }
+        self.revision += 1;
+        Some(())
+    }
+    fn snapshot(&mut self, revision: u32, next: &[u16]) -> Option<()> {
+        let start = self
+            .source
+            .iter()
+            .zip(next)
+            .take_while(|(a, b)| a == b)
+            .count();
+        // A newly inserted row may start with the same LF as the old
+        // block separator. Include that LF in the diff on both sides.
+        let mut start = start;
+        while start > 0 && self.source[start - 1] == 10 {
+            start -= 1;
+        }
+        let tail = self.source[start..]
+            .iter()
+            .rev()
+            .zip(next[start..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        self.edit(
+            revision,
+            start,
+            self.source.len() - tail,
+            &next[start..next.len() - tail],
+        )
+    }
+}
+
+thread_local! {
+    static DOC: RefCell<Option<Session>> = const { RefCell::new(None) };
+}
+
+fn input(bytes: usize) -> Option<Vec<u16>> {
+    BUFFERS.with_borrow(|b| {
+        Some(
+            std::str::from_utf8(b.input.get(..bytes)?)
+                .ok()?
+                .encode_utf16()
+                .collect(),
+        )
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn session_open(bytes: usize) -> bool {
+    DOC.with_borrow_mut(|doc| {
+        *doc = input(bytes).and_then(Session::open);
+        doc.is_some()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn session_find(bytes: usize) -> bool {
+    DOC.with_borrow_mut(|doc| doc.as_mut().and_then(|d| d.find(&input(bytes)?)).is_some())
+}
+
+#[no_mangle]
+pub extern "C" fn session_edit(revision: u32, from: usize, to: usize, bytes: usize) -> bool {
+    DOC.with_borrow_mut(|doc| {
+        doc.as_mut()
+            .and_then(|d| d.edit(revision, from, to, &input(bytes)?))
+            .is_some()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn session_snapshot(revision: u32, bytes: usize) -> bool {
+    DOC.with_borrow_mut(|doc| {
+        doc.as_mut()
+            .and_then(|d| d.snapshot(revision, &input(bytes)?))
+            .is_some()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn session_hits() -> usize {
+    DOC.with_borrow(|doc| {
+        BUFFERS.with_borrow_mut(|b| {
+            b.nodes.clear();
+            if let Some(d) = doc {
+                if d.hits.len() > MAX_HITS {
+                    return usize::MAX;
+                }
+                for hit in &d.hits {
+                    // This wire format only represents one contiguous source span.
+                    if hit[4] - hit[3] != hit[2] - hit[1] {
+                        b.nodes.clear();
+                        return usize::MAX;
+                    }
+                    let start = d.starts[hit[0] as usize] as u32;
+                    b.nodes
+                        .extend([hit[0], hit[1], hit[2], start + hit[3], start + hit[4]]);
+                }
+            }
+            b.nodes.len()
+        })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn session_inspect() -> usize {
+    DOC.with_borrow(|doc| {
+        BUFFERS.with_borrow_mut(|b| {
+            b.nodes.clear();
+            if let Some(d) = doc {
+                for (i, block) in d.blocks.iter().enumerate() {
+                    let start = d.starts[i] as u32;
+                    b.nodes.extend([
+                        block.tree[0],
+                        start,
+                        start + block.end() as u32,
+                        block.visible.len() as u32,
+                    ]);
+                    b.nodes
+                        .extend(block.visible.iter().map(|&unit| unit as u32));
+                }
+            }
+            b.nodes.len()
+        })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn session_source() -> *const u16 {
+    DOC.with_borrow(|doc| doc.as_ref().map_or(std::ptr::null(), |d| d.source.as_ptr()))
+}
+#[no_mangle]
+pub extern "C" fn session_units() -> usize {
+    DOC.with_borrow(|doc| doc.as_ref().map_or(0, |d| d.source.len()))
+}
+#[no_mangle]
+pub extern "C" fn session_close() {
+    DOC.with_borrow_mut(|doc| *doc = None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn units(s: &str) -> Vec<u16> {
+        s.encode_utf16().collect()
+    }
+
+    fn check_rebuild(doc: &Session, text: &str) {
+        let mut fresh = Session::open(units(text)).unwrap();
+        fresh.find(&doc.query).unwrap();
+        assert_eq!(doc.source, fresh.source);
+        assert_eq!(doc.starts, fresh.starts);
+        assert_eq!(doc.blocks, fresh.blocks);
+        assert_eq!(doc.words, fresh.words);
+        assert_eq!(doc.hits, fresh.hits);
+    }
+
+    #[test]
+    fn local_offsets_use_utf16_and_ignore_link_targets() {
+        let mut doc =
+            Session::open(units("東京 😀 **ab** and [AB](https://example.com/ab)")).unwrap();
+        doc.find(&units("aB")).unwrap();
+        assert_eq!(doc.hits, [[0, 6, 8, 8, 10], [0, 13, 15, 18, 20]]);
+        doc.edit(0, 3, 5, &units("日本語")).unwrap();
+        check_rebuild(&doc, "東京 日本語 **ab** and [AB](https://example.com/ab)");
+    }
+
+    #[test]
+    fn inline_children_and_block_separators() {
+        let mut doc = Session::open(units(
+            "- Check `station-0`.\n- Confirm status.\n\n```js\nab\n```",
+        ))
+        .unwrap();
+        assert_eq!(
+            doc.blocks[0].visible,
+            units("Check station-0.\nConfirm status.")
+        );
+        assert_eq!(doc.blocks[1].visible, units("ab"));
+        doc.find(&units("ab")).unwrap();
+        assert_eq!(doc.hits, [[1, 0, 2, 6, 8]]);
+    }
+
+    #[test]
+    fn table_snapshot_keeps_the_row_separator_in_the_change() {
+        let start = "| Station | Result |\n| --- | --- |\n| 640 | `ready` |";
+        let before = format!("{start}\n\nTail ab.");
+        let after = format!("{start}\n| Extra | ab |\n\nTail ab.");
+        let mut doc = Session::open(units(&before)).unwrap();
+        assert_eq!(doc.blocks[0].visible, units("Station\nResult\n640\nready"));
+        doc.find(&units("ab")).unwrap();
+        doc.snapshot(0, &units(&after)).unwrap();
+        check_rebuild(&doc, &after);
+        doc.snapshot(1, &units(&before)).unwrap();
+        check_rebuild(&doc, &before);
+    }
+
+    #[test]
+    fn structural_edits_rebase_hits_in_both_directions() {
+        let before = "# Header\n\nA\n\nTail ab.";
+        let mut doc = Session::open(units(before)).unwrap();
+        doc.find(&units("ab")).unwrap();
+        let insert = units("ab\n\n## New ab");
+        doc.edit(0, 10, 11, &insert).unwrap();
+        check_rebuild(&doc, "# Header\n\nab\n\n## New ab\n\nTail ab.");
+        doc.edit(1, 10, 10 + insert.len(), &units("A")).unwrap();
+        check_rebuild(&doc, before);
+    }
+
+    #[test]
+    fn rejected_edits_leave_the_revision_and_index_unchanged() {
+        let before = "😀 ab\n\n- item";
+        let mut doc = Session::open(units(before)).unwrap();
+        doc.find(&units("ab")).unwrap();
+        for (rev, from, to, insert) in [
+            (1, 0, 0, "stale"),
+            (0, 1, 1, "split"),
+            (0, 5, 4, "backwards"),
+            (0, 0, 99, "past end"),
+            (0, 0, 5, "<script>"),
+            (0, 0, 5, "- merged"),
+            (0, 0, 0, &"x".repeat(8193)),
+        ] {
+            assert!(doc.edit(rev, from, to, &units(insert)).is_none());
+            assert_eq!(doc.revision, 0);
+            check_rebuild(&doc, before);
+        }
+    }
+
+    #[test]
+    fn unsupported_hit_shapes_decline_instead_of_returning_a_partial_range() {
+        for source in ["a**b**".to_owned(), "ab".repeat(MAX_HITS + 1)] {
+            let mut doc = Session::open(units(&source)).unwrap();
+            doc.find(&units("ab")).unwrap();
+            DOC.with_borrow_mut(|slot| *slot = Some(doc));
+            assert_eq!(session_hits(), usize::MAX);
+            session_close();
+            assert_eq!(session_units(), 0);
+        }
+    }
+}

@@ -1,4 +1,4 @@
-import type { ScorroInput } from "@sidelit/scorro";
+import type { findMatches, ScorroInput } from "@sidelit/scorro";
 import { prepareParser } from "@sidelit/scorro/loader";
 import { createReader } from "@sidelit/scorro/reader";
 import { createRenderer } from "@sidelit/scorro/render";
@@ -20,10 +20,14 @@ const ready = reader.open(input).then(async doc => {
     throw Error("Missing inline math");
   }
   const heading = host.querySelector("h1")!;
+  if (reader.find("Revised").matches.length) throw Error("Unexpected initial hit");
   await reader.update({ ...input, revision: "2", text: input.text.replace("First report", "Revised report") });
-  if (!heading.isConnected || !reader.find("Revised").matches.length) throw Error("Incremental update failed");
+  const { matches, tooLong }: ReturnType<typeof findMatches> = reader.find("Revised");
+  if (!heading.isConnected || tooLong || matches.length !== 1) throw Error("Incremental update failed");
   await reader.update({ ...input, revision: "3", text: input.text.replace("First report.", "## Results\n\nRevised report.") });
   if (!heading.isConnected || reader.document?.headings[1]?.id !== "results") throw Error("Heading insertion failed");
+  const [moved] = reader.find("Revised").matches;
+  if (moved?.block !== matches[0].block + 1 || moved.revision !== "3") throw Error("Stale search hit");
   const [match] = reader.find("needle").matches;
   if (!match || !reader.reveal(match)) throw Error("Could not reveal a search result");
   if (!createRenderer(doc).renderBlock(match.block).textContent?.includes("needle")) {

@@ -1,4 +1,5 @@
 import { expandBlock, visitProse, type ParsedBlock, type ProseLine } from "./prose";
+import { rememberSearch, resumeSearch, reviseSearch } from "./search-index";
 import type { Nodes, Paragraph, Root } from "mdast";
 
 /** The bound for this experimental read path, in UTF-16 code units. */
@@ -103,29 +104,32 @@ export function visitParagraph(node: Paragraph, input: string, visit: (kind: "te
   return true;
 }
 
-// A WeakMap keeps repeated searches cheap, without retaining a closed document.
-const indices = new WeakMap<ScorroDocument, string[]>();
+// An unchanged original node has the same visible text at any block
+// number. Sharing weak keys avoids copying the entire index on each edit.
+const indices = new WeakMap<ScorroDocument, WeakMap<Nodes, string>>();
 export function blockText(doc: ScorroDocument, block: number): string {
-  // Reading text never requires translating the nested source positions.
   const base = origins.get(doc);
-  const node = (base?.nodes ?? doc.root.children)[block];
+  const node = originalNode(doc, base, block);
   if (!node) return "";
   let index = indices.get(doc);
   if (!index) {
-    index = [];
+    index = new WeakMap();
     indices.set(doc, index);
   }
-  if (index[block] !== undefined) return index[block];
+  const cached = index.get(node);
+  if (cached !== undefined) return cached;
   const line = node.type === "paragraph" && lines.get(node);
-  if (!line) return index[block] = plainText(node);
   let text = "";
-  // Compact originals always belong to the initial input. Never cache
-  // slices from intermediate revisions in the shared search index.
-  const source = base?.source ?? doc.input.text;
-  visitProse(line, (_, _from, _to, start, end) => {
-    text += source.slice(line.offset + start, line.offset + end);
-  });
-  return index[block] = text;
+  if (!line) text = plainText(node);
+  else {
+    // Compact originals always belong to the initial input.
+    const source = base?.source ?? doc.input.text;
+    visitProse(line, (_, _from, _to, start, end) => {
+      text += source.slice(line.offset + start, line.offset + end);
+    });
+  }
+  index.set(node, text);
+  return text;
 }
 
 export function freezeTree(node: Nodes) {
@@ -170,7 +174,50 @@ const completeDocuments = new WeakSet<ScorroDocument>();
 
 // Keep one original per block, never a chain of previous revisions. The
 // source tree is frozen. Translate its nested positions only when requested.
-const origins = new WeakMap<ScorroDocument, { nodes: Root["children"]; offsets: Int32Array; rows?: Int32Array; source: string }>();
+interface Layout {
+  nodes: Root["children"];
+  offsets?: Int32Array;
+  rows?: Int32Array;
+  leaf?: { index: number; node: Paragraph; delta: number };
+}
+
+interface Origins extends Layout {
+  source: string;
+  at: (index: number) => Root["children"][number];
+}
+const origins = new WeakMap<ScorroDocument, Origins>();
+
+function originalNode(doc: ScorroDocument, base: Origins | undefined, index: number) {
+  if (base?.leaf && base.leaf.index === index) return base.leaf.node;
+  return (base?.nodes ?? doc.root.children)[index];
+}
+
+function shiftAt(base: Layout, index: number) {
+  const leaf = base.leaf;
+  if (leaf?.index === index) return 0;
+  return (base.offsets?.[index] ?? 0) + (leaf && index > leaf.index ? leaf.delta : 0);
+}
+
+export function blockCount(doc: ScorroDocument) {
+  return (origins.get(doc)?.nodes ?? doc.root.children).length;
+}
+
+export function blockKind(doc: ScorroDocument, index: number) {
+  return originalNode(doc, origins.get(doc), index).type;
+}
+
+export function blockAt(doc: ScorroDocument, index: number) {
+  const base = origins.get(doc);
+  return base ? base.at(index) : doc.root.children[index];
+}
+
+// Binary searches and layout bounds need only offsets. Translating an
+// entire table because it straddles a midpoint can dominate an edit.
+export function blockOffset(doc: ScorroDocument, index: number, edge: "start" | "end") {
+  const base = origins.get(doc);
+  const offset = originalNode(doc, base, index)?.position?.[edge].offset;
+  return offset === undefined || !base ? offset : offset + shiftAt(base, index);
+}
 
 export function translated(node: Nodes, delta: number, rows: number, input: string): Nodes {
   const compact = node.type === "paragraph" && lines.get(node);
@@ -192,9 +239,40 @@ export function translated(node: Nodes, delta: number, rows: number, input: stri
   return Object.freeze(copy);
 }
 
-function translatedBlock(node: Root["children"][number], delta: number, rows: number, input: string) {
-  let value: Root["children"][number] | undefined;
-  return () => value ??= translated(node, delta, rows, input) as Root["children"][number];
+// Most revisions serve only the reader and indexed queries. Build the
+// frozen mdast array on first public access, sharing memoized nodes with
+// individual lookups. Never close over a previous document or its getters.
+function revisedTree(layout: Layout, text: string, position: Root["position"]) {
+  const { nodes, rows, leaf } = layout;
+  let children: Root["children"] | undefined;
+  const shifted = new Map<number, Root["children"][number]>();
+  function at(i: number) {
+    if (leaf?.index === i) return leaf.node;
+    const shift = shiftAt(layout, i);
+    if (!shift && !rows?.[i]) return nodes[i];
+    let node = shifted.get(i);
+    if (!node) {
+      node = translated(nodes[i], shift, rows?.[i] ?? 0, text) as Root["children"][number];
+      shifted.set(i, node);
+    }
+    return node;
+  }
+  const root: Root = {
+    type: "root",
+    get children() {
+      if (!children) {
+        children = nodes.slice();
+        for (let i = 0; i < nodes.length; i++) {
+          if (i === leaf?.index) children[i] = leaf.node;
+          else if (shiftAt(layout, i) || rows?.[i]) Object.defineProperty(children, i, { get: () => at(i) });
+        }
+        Object.freeze(children);
+      }
+      return children;
+    },
+    position,
+  };
+  return { root: Object.freeze(root), at };
 }
 
 export interface BlockEdit {
@@ -234,49 +312,58 @@ function revise(previous: ScorroDocument, input: ScorroInput, index: number, rem
   added: Root["children"], lineDelta: number, edit?: BlockEdit): ScorroDocument | undefined {
   const delta = input.text.length - previous.input.text.length;
   const root = previous.root, position = root.position;
-  const length = root.children.length - remove + added.length;
+  const count = blockCount(previous);
+  const length = count - remove + added.length;
   if (!position || position.end.offset === undefined || length > 32768) return;
   const base = origins.get(previous);
-  const nodes = (base?.nodes ?? root.children).slice();
-  const removed = nodes.splice(index, remove, ...added);
-  const offsets = new Int32Array(length);
-  const rows = lineDelta || base?.rows ? new Int32Array(length) : undefined;
-  const children = nodes.slice();
-  for (let i = 0; i < length; i++) {
-    if (i >= index && i < index + added.length) continue;
-    const suffix = i >= index;
-    const original = suffix ? i + remove - added.length : i;
-    const shift = offsets[i] = (base?.offsets[original] ?? 0) + (suffix ? delta : 0);
-    const lines = rows ? rows[i] = (base?.rows?.[original] ?? 0) + (suffix ? lineDelta : 0) : 0;
-    if (shift || lines) Object.defineProperty(children, i, { get: translatedBlock(nodes[i], shift, lines, input.text) });
+  const original = base?.nodes ?? root.children;
+  let layout: Layout;
+  let removedHeading = false;
+  // A typing burst changes one paragraph and one suffix displacement.
+  // Keep just the latest replacement. Fold it into the next block splice
+  // or change of paragraph without retaining a chain of documents.
+  if (!edit && (!base?.leaf || base.leaf.index === index)) {
+    layout = {
+      nodes: original, offsets: base?.offsets, rows: base?.rows,
+      leaf: { index, node: added[0] as Paragraph, delta: (base?.leaf?.delta ?? 0) + delta },
+    };
+  } else {
+    const nodes = original.slice();
+    if (base?.leaf) nodes[base.leaf.index] = base.leaf.node;
+    removedHeading = nodes.splice(index, remove, ...added).some(node => node.type === "heading");
+    const offsets = new Int32Array(length);
+    const rows = lineDelta || base?.rows ? new Int32Array(length) : undefined;
+    for (let i = 0; i < length; i++) {
+      if (i >= index && i < index + added.length) continue;
+      const suffix = i >= index;
+      const old = suffix ? i + remove - added.length : i;
+      offsets[i] = (base ? shiftAt(base, old) : 0) + (suffix ? delta : 0);
+      const row = old === base?.leaf?.index ? 0 : base?.rows?.[old] ?? 0;
+      if (rows) rows[i] = row + (suffix ? lineDelta : 0);
+    }
+    layout = { nodes, offsets, rows };
   }
   let column = position.end.column;
-  if (edit && index + remove === root.children.length) column = edit.fragment.root.position!.end.column;
+  if (edit && index + remove === count) column = edit.fragment.root.position!.end.column;
   else if (!edit && position.end.line === added[0].position!.end.line) column += delta;
   const end = Object.freeze({ line: position.end.line + lineDelta, column, offset: position.end.offset + delta });
-  Object.freeze(children);
-  const updated = Object.freeze({ ...root, children, position: Object.freeze({ start: position.start, end }) });
+  const { root: updated, at } = revisedTree(layout, input.text, Object.freeze({ start: position.start, end }));
   // Only headings participate in slug allocation. A row edit leaves the
   // entire outline intact. Inserting prose can move later targets only.
   let headings = previous.headings;
-  if (edit && (edit.fragment.headings.length || removed.some(node => node.type === "heading"))) {
-    headings = outline(nodes);
+  if (edit && (edit.fragment.headings.length || removedHeading)) {
+    headings = outline(layout.nodes, true);
   } else if (added.length !== remove && headings.length && headings[headings.length - 1].block >= index) {
     const shift = added.length - remove;
     headings = Object.freeze(headings.map(h => h.block < index ? h : Object.freeze({ ...h, block: h.block + shift })));
   }
   const doc = Object.freeze({ input, root: updated, headings, partial: false });
-  origins.set(doc, { nodes, offsets, rows, source: base?.source ?? previous.input.text });
+  origins.set(doc, { ...layout, at, source: base?.source ?? previous.input.text });
   const runs = proseRuns.get(previous);
   if (runs) proseRuns.set(doc, edit ? spliceRuns(runs, index, remove, added.length) : runs);
-  const cache = indices.get(previous)?.slice();
-  if (cache) {
-    if (edit) {
-      cache.length = root.children.length;
-      cache.splice(index, remove, ...new Array(added.length));
-    } else delete cache[index];
-    indices.set(doc, cache);
-  }
+  const cache = indices.get(previous);
+  if (cache) indices.set(doc, cache);
+  reviseSearch(previous, doc, index, remove, added.length);
   completeDocuments.add(doc);
   return doc;
 }
@@ -291,20 +378,31 @@ export function readingInput(source: ScorroInput | ScorroDocument) {
   return { input: source.input, prepared: source };
 }
 
-function outline(nodes: Root["children"]) {
+// Reuse the normalized title of each unchanged heading across edits.
+// Allocate slugs in document order every time, including collisions.
+const titles = new WeakMap<Nodes, { base: string; heading: ScorroHeading }>();
+
+function outline(nodes: Root["children"], editing = false) {
   // GitHub-style slugs, reserving generated suffixes as well as literal ones.
   const taken = new Map<string, number>();
   const headings: ScorroHeading[] = [];
   nodes.forEach((node, block) => {
     if (node.type !== "heading") return;
-    const title = plainText(node).trim();
-    const base = title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-") || "section";
+    const saved = editing ? titles.get(node) : undefined;
+    const title = saved?.heading.title ?? plainText(node).trim();
+    const base = saved?.base ?? (title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-") || "section");
     let id = base;
     let next = taken.get(base) ?? 0;
     while (taken.has(id)) id = base + "-" + ++next;
     taken.set(base, next);
     if (id !== base) taken.set(id, 0);
-    headings.push(Object.freeze({ id, title, depth: node.depth, block }));
+    if (saved?.heading.id === id && saved.heading.block === block) {
+      headings.push(saved.heading);
+    } else {
+      const heading = Object.freeze({ id, title, depth: node.depth, block });
+      if (editing) titles.set(node, { base, heading });
+      headings.push(heading);
+    }
   });
   return Object.freeze(headings);
 }
@@ -370,7 +468,7 @@ export function validMatch(doc: ScorroDocument, match: DocumentMatch) {
   const { block, start, end } = match;
   if (("id" in match || "revision" in match) &&
       (match.id !== doc.input.id || match.revision !== doc.input.revision)) return false;
-  return !doc.partial && Number.isInteger(block) && !!doc.root.children[block] &&
+  return !doc.partial && Number.isInteger(block) && !!blockAt(doc, block) &&
     Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= blockText(doc, block).length;
 }
 
@@ -382,7 +480,7 @@ const cells = new WeakMap<object, { offset: number; row: number; col: number }[]
 export function matchTarget(doc: ScorroDocument, match: DocumentMatch) {
   if (!validMatch(doc, match)) return;
   const { start, end } = match;
-  const block = doc.root.children[match.block];
+  const block = blockAt(doc, match.block);
   if (block.type === "table") {
     let entries = cells.get(block);
     if (!entries) {
@@ -411,12 +509,27 @@ export function matchTarget(doc: ScorroDocument, match: DocumentMatch) {
   return { text: blockText(doc, match.block), start, end };
 }
 
-export function findMatches(doc: ScorroDocument, query: string, limit = 1000) {
+export function findMatches(doc: ScorroDocument, query: string, limit = 1000):
+  { matches: ScorroMatch[]; truncated: boolean; tooLong?: boolean } {
   const matches: ScorroMatch[] = [];
   const needle = query.trim();
   if (!needle) return { matches, truncated: false };
   if (needle.length > SCORRO_QUERY_LIMIT) return { matches, truncated: true, tooLong: true };
   const pattern = new RegExp(needle.replace(/[.*+?^{}$()|[\]\\]/g, "\\$&"), "giu");
+  function scan(block: number) {
+    const text = blockText(doc, block);
+    // The final failed exec resets lastIndex for the next block. Avoid cloning
+    // the same Unicode expression and allocating an iterator for each block.
+    let m: RegExpExecArray | null;
+    while ((m = pattern.exec(text))) {
+      if (matches.length >= limit) return false;
+      matches.push({ block, start: m.index, end: m.index + m[0].length });
+    }
+    return true;
+  }
+  const reused = resumeSearch(doc, needle, limit, scan, matches);
+  if (reused) return reused;
+
   // In compact prose the only inline marks start after a space and end
   // before punctuation, a space or the end of the line. No escapes or
   // entities are decoded. Each letter/number run therefore occurs intact
@@ -435,22 +548,16 @@ export function findMatches(doc: ScorroDocument, query: string, limit = 1000) {
     if (required && runs && block === runs[run]) {
       const end = runs[run + 1];
       run += 2;
-      const startOffset = blocks[block].position!.start.offset! + (base?.offsets[block] ?? 0);
-      const endOffset = blocks[end - 1].position!.end.offset! + (base?.offsets[end - 1] ?? 0);
+      const startOffset = blockOffset(doc, block, "start")!;
+      const endOffset = blockOffset(doc, end - 1, "end")!;
       const source = doc.input.text.slice(startOffset, endOffset);
       if (!required.test(source) || (secondary && !secondary.test(source))) {
         block = end - 1;
         continue;
       }
     }
-    const text = blockText(doc, block);
-    // The final failed exec resets lastIndex for the next block. Avoid cloning
-    // the same Unicode expression and allocating an iterator for each block.
-    let m: RegExpExecArray | null;
-    while ((m = pattern.exec(text))) {
-      if (matches.length >= limit) return { matches, truncated: true };
-      matches.push({ block, start: m.index, end: m.index + m[0].length });
-    }
+    if (!scan(block)) return { matches, truncated: true };
   }
+  if (completeDocuments.has(doc)) rememberSearch(doc, needle, matches);
   return { matches, truncated: !!doc.partial };
 }

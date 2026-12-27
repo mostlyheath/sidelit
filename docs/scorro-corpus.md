@@ -243,3 +243,74 @@ Medians in milliseconds on headless Linux Chromium 159.0.8154.6, with twelve fre
 | Add table row | 5.65 | 62.70 / 65.40 / 64.05 | 96.90 / 98.60 / 1,418.75 | 77.35 / 79.80 |
 
 First native Find had a paired median difference of −6.20 ms for lists and −5.95 ms for tables against idle. Against reopening the differences were +4.95 ms and +0.30 ms. Both edits met the settled Find budget. Browser load varied across the two builds, so the differences between runs cannot establish a change in native search speed.
+
+## Sustained editing
+
+```sh
+pnpm --silent bench:scorro:sustained 10000 --check
+pnpm --silent bench:scorro:sustained 1000 --read-tree --check
+pnpm --silent bench:scorro:update 60 --rows --find
+```
+
+[The session](../bench/corpus/update/session.mjs) keeps a single production reader mounted in headless Chromium. The manual starts with 7,684 blocks and 287,849 UTF-16 units. Each cycle types 46 characters, removes 44, then makes and reverses five changes to a list, table, heading, paragraph and section. The remaining two characters shift later source positions into the next cycle. The edit site rotates among stations near the beginning, middle and end. The viewport starts at the top. This is a burst workload with a frame every ten edits.
+
+The timer covers `reader.update` from a complete snapshot through readiness. It excludes preparing the input, painting and independent correctness checks. The optional `--read-tree` also accesses the public block array and the final block's position inside every timed update. The benchmark accepts multiples of 100 up to 10,000. With `--check`, the combined nearest-rank p50 must be below 5 ms and p95 below 16 ms. Individual edits can still exceed one frame.
+
+Every 25 edits the benchmark checks the indexed result and source offset for the last reference. Every 100 edits it resolves an annotation captured at open. Every 1,000 edits and at the end, it verifies native Find and the resulting selection, compares the entire tree and outline with a fresh parse and samples memory after forced collection. These checks run outside the update timer. A remount, extra worker, stale result or mismatched tree fails the run.
+
+### Measurements on Linux Chromium 159.0.8154.6
+
+The [baseline](../bench/corpus/update/sustained/baseline.jsonl) uses the [b3cad67 engine](https://github.com/mostlyheath/sidelit/commit/b3cad67). The [optimized reader](../bench/corpus/update/sustained/reader.jsonl) defers creation of the public block array, translates individual positions on demand and reuses mounted block records when their numbers shift. Each run made 10,000 edits. Values are milliseconds from separate runs on one machine.
+
+| Operation | Count | Baseline p50 | Updated p50 | Baseline p95 | Updated p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All | 10,000 | 2.9 | 0.7 | 10.9 | 4.6 |
+| Type | 4,600 | 2.8 | 0.6 | 6.0 | 1.4 |
+| Backspace | 4,400 | 2.8 | 0.7 | 8.3 | 2.2 |
+| List item | 200 | 3.4 | 1.4 | 6.9 | 4.3 |
+| Table row | 200 | 3.6 | 1.4 | 8.0 | 4.9 |
+| Change heading | 200 | 7.3 | 4.5 | 14.7 | 9.7 |
+| Paste or remove paragraph | 200 | 8.6 | 4.6 | 23.4 | 11.6 |
+| Insert or remove section | 200 | 10.7 | 6.2 | 35.6 | 13.6 |
+
+The maximum fell from 177.0 to 58.8 ms. A [second optimized run](../bench/corpus/update/sustained/repeat.jsonl) with the checks enabled measured 0.7 ms at p50, 4.4 ms at p95 and a maximum of 78.6 ms during a heading change. A separate [1,000-edit run reading the tree](../bench/corpus/update/sustained/tree.jsonl) measured 2.8 ms at p50 and 10.2 ms at p95. Applications that enumerate the full tree on every update should measure that work separately.
+
+After the first full parse comparison, retained JavaScript heap ranged from 19.12 to 19.33 MiB and Blink heap from 52.38 to 52.52 MiB. All ten checkpoints had 61,557 DOM nodes and six listeners. Disposal returned the page to the initial 20 nodes and zero listeners. These are collected heap samples. They do not measure peak process memory.
+
+### Search during editing
+
+Indexed Find took 1.1 ms at p50 in both runs. In the optimized reader, ten initial native searches took 67.4 ms at p50 and ten searches during the session took 70.6 ms. Those samples occur at different points in time.
+
+For a separate alternating comparison on the original manual, the first [20 pairs](../bench/corpus/update/sustained/find-20.jsonl) missed the 10% settled Find budget for lists (69.55 vs 62.70 ms). The next [60 pairs](../bench/corpus/update/sustained/find-60.jsonl) measured 70.35 vs 69.65 ms. Across all 80 pairs per edit, median native Find took 69.90 vs 66.60 ms for lists and 65.50 vs 70.25 ms for tables, editing versus idle. Both pooled comparisons met the budget. The paired median differences were +2.30 and −4.10 ms respectively.
+
+### Live Find on every edit
+
+The [Rust and JavaScript session experiment](../bench/wasm-parser/session/README.md) replays these edits against the document model alone. The reader measurements below include DOM updates.
+
+```sh
+pnpm --silent bench:scorro:sustained 10000 --active-find --check
+pnpm --silent bench:scorro:sustained 10000 --check
+pnpm --silent bench:scorro:update 60 --rows --find
+```
+
+The live workload runs `reader.find("ab")` after every update. Typing creates a second occurrence, backspacing removes it, and each completed cycle leaves one more match. Edits at other stations move earlier hits. The benchmark checks the count, revision, order and exact Markdown offsets of every result outside the Find timer. It reports edits and searches separately. With `--active-find --check`, p95 for the indexed query must also stay below 1 ms. This workload measures a fixed query on changing text. Changing the query can require a full search.
+
+The [initial reader](../bench/corpus/update/sustained/active-before.jsonl) already deferred building the block array. It copied a text index and scanned the document on each repeated search. The [new reader](../bench/corpus/update/sustained/active.jsonl) reuses indexed text by immutable node identity and remembers one complete search. It invalidates hits inside replaced blocks, adjusts later block numbers and searches pending blocks on the next request. A 1,000-entry cap bounds the combined matches and pending blocks. The engine also reuses the position arrays during typing bursts and normalized heading titles across structural edits.
+
+Each column comes from one 10,000-edit session in headless Linux Chromium 159.0.8154.6. Times are milliseconds. The [repeat](../bench/corpus/update/sustained/active-repeat.jsonl) used the same fixture. The timer resolves to tenths of a millisecond, so a reported zero means the call completed within a timer tick.
+
+| Metric | Initial | Incremental | Repeat |
+| --- | ---: | ---: | ---: |
+| Edit p50 | 0.7 | 0.5 | 0.5 |
+| Edit p95 | 4.8 | 3.6 | 2.8 |
+| Edit p99 | 11.1 | 9.2 | 7.6 |
+| Maximum edit | 124.0 | 66.0 | 33.3 |
+| Edits over 16 ms | 37 | 23 | 8 |
+| Edits over 50 ms | 6 | 1 | 0 |
+| Indexed Find p95 | 1.8 | 0.1 | 0.1 |
+| Indexed Find p99 | 6.7 | 0.2 | 0.2 |
+| Searches over 16 ms | 32 | 1 | 0 |
+
+The two incremental sessions retained 19.29–19.41 MiB of JavaScript heap after the first checkpoint. DOM node and listener counts stayed constant within each session. The [original workload with a search every 25 edits](../bench/corpus/update/sustained/occasional.jsonl) measured 3.0 ms edit p95, 8.4 ms p99 and a 75.6 ms maximum. Browser garbage collection overlapped several long edits in separate diagnostic traces. The maximum is sensitive to collection and machine load. These measurements exclude paint and do not guarantee a frame deadline.
+
+The [paired native Find run](../bench/corpus/update/sustained/native-after.jsonl) measured 60 alternating edit and idle pairs per case. Median Chromium Find was 82.65 ms after a list edit versus 80.35 ms idle and 80.10 ms after a table edit versus 81.80 ms idle. The median within-pair differences were +0.95 and −2.30 ms respectively. Both cases passed the 10% settled Find budget.

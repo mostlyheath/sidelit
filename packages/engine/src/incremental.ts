@@ -1,26 +1,30 @@
 import type { Nodes, Root } from "mdast";
-import { assemble, freezeTree, replaceBlocks, replaceParagraph, type BlockEdit, type ScorroDocument, type ScorroInput } from "./document";
+import { assemble, blockAt, blockCount, blockOffset, freezeTree, replaceBlocks, replaceParagraph, type BlockEdit, type ScorroDocument, type ScorroInput } from "./document";
 import { rowFragment } from "./row-fragment";
 import { proseLine, expandLine } from "./prose";
 
-// Check the actual snapshots, even when the host has its own edit ranges.
+// Check the actual snapshots once for both the paragraph and block paths.
+export function planEdit(previous: ScorroDocument, input: ScorroInput) {
+  if (previous.partial || previous.input.id !== input.id || previous.input.text === input.text) return;
+  const first = difference(previous.input.text, input.text);
+  return paragraphEdit(previous, input, first) ?? blockPlan(previous, input, first);
+}
+
 // A single text leaf can change without invalidating the page's link targets,
 // heading slugs, footnotes, grouping or surrounding Markdown grammar.
-export function paragraphEdit(previous: ScorroDocument, input: ScorroInput) {
+function paragraphEdit(previous: ScorroDocument, input: ScorroInput, first: number) {
   const { text } = input, old = previous.input.text;
-  if (previous.partial || previous.input.id !== input.id || old === text) return;
-  const first = difference(old, text);
 
-  const nodes = previous.root.children;
-  let low = 0, high = nodes.length;
+  const count = blockCount(previous);
+  let low = 0, high = count;
   while (low < high) {
     const mid = (low + high) >>> 1;
-    const end = nodes[mid].position?.end.offset;
+    const end = blockOffset(previous, mid, "end");
     if (end === undefined) return;
     if (end < first) low = mid + 1;
     else high = mid;
   }
-  const node = nodes[low];
+  const node = blockAt(previous, low);
   if (node?.type !== "paragraph" || !node.position) return;
   const { start, end } = node.position;
   const from = start.offset, to = end.offset;
@@ -59,6 +63,8 @@ function difference(old: string, text: string) {
   let first = 0;
   while (first + 16384 <= old.length && old.slice(first, first + 16384) === text.slice(first, first + 16384))
     first += 16384;
+  while (first + 512 <= old.length && old.slice(first, first + 512) === text.slice(first, first + 512))
+    first += 512;
   while (first < old.length && old.charCodeAt(first) === text.charCodeAt(first)) first++;
   return first;
 }
@@ -84,43 +90,41 @@ type Plan = Omit<BlockEdit, "fragment"> & { source: ScorroInput };
 
 // Start at a known top-level boundary. End at the first unchanged block
 // whose entire suffix still matches and is separated by a blank line.
-export function blockPlan(previous: ScorroDocument, input: ScorroInput): Plan | undefined {
+function blockPlan(previous: ScorroDocument, input: ScorroInput, change: number): Plan | undefined {
   const old = previous.input.text, text = input.text;
-  if (previous.partial || previous.input.id !== input.id || old === text) return;
-  const nodes = previous.root.children;
-  if (!nodes.length || nodes.length > 32768) return;
-  const change = difference(old, text);
-  let low = 0, high = nodes.length;
+  const count = blockCount(previous);
+  if (!count || count > 32768) return;
+  let low = 0, high = count;
   while (low < high) {
     const mid = (low + high) >>> 1;
-    const start = nodes[mid].position?.start.offset;
+    const start = blockOffset(previous, mid, "start");
     if (start === undefined) return;
     if (start <= change) low = mid + 1;
     else high = mid;
   }
   if (!low) return;
   const first = low - 1;
-  const start = nodes[first].position!.start;
+  const start = blockAt(previous, first).position!.start;
   const offset = start.offset!;
   if (start.column !== 1 || !isolated(old, offset)) return;
   const delta = text.length - old.length;
-  for (let end = first; end <= Math.min(first + 16, nodes.length); end++) {
-    const boundary = nodes[end]?.position?.start;
+  for (let end = first; end <= Math.min(first + 16, count); end++) {
+    const boundary = blockAt(previous, end)?.position?.start;
     const to = boundary?.offset ?? old.length, next = to + delta;
     if (Math.max(to, next) - offset > 8192) return;
     if (next < offset || (boundary && (boundary.column !== 1 || !isolated(old, to) || !isolated(text, next)))) continue;
     if (old.slice(to) !== text.slice(next)) continue;
     // Indented code can become a continuation of a preceding list even
     // though its mdast position starts at column one.
-    if ((!first && end === nodes.length) || (boundary && /[ \t]/.test(old[to]))) return;
+    if ((!first && end === count) || (boundary && /[ \t]/.test(old[to]))) return;
     const fragment = text.slice(offset, next), removed = old.slice(offset, to);
     // A bracket can resolve against a remote definition. A BOM or metadata
     // delimiter can change meaning when parsed at a synthetic file start.
     if (/^[\uFEFF]|^(?:---|\+\+\+)[ \t]*(?:\r?\n|$)/.test(text.slice(offset)) ||
         /\[|\r(?!\n)/.test(fragment) || /\r(?!\n)/.test(removed)) return;
-    for (let i = first; i < end; i++) if (!local(nodes[i])) return;
-    const count = (value: string) => value.split("\n").length - 1;
-    return { first, remove: end - first, offset, line: start.line, lineDelta: count(fragment) - count(removed),
+    for (let i = first; i < end; i++) if (!local(blockAt(previous, i))) return;
+    const breaks = (value: string) => value.split("\n").length - 1;
+    return { first, remove: end - first, offset, line: start.line, lineDelta: breaks(fragment) - breaks(removed),
       source: Object.freeze({ ...input, text: fragment.split("").join("") }) };
   }
 }
@@ -158,7 +162,7 @@ export function finishBlocks(previous: ScorroDocument, input: ScorroInput, plan:
   const added = fragment.root.children;
   if (added.length > 16 || added.some(n => n.position?.start.column !== 1 || !local(n))) return;
   const { first, remove } = plan;
-  const before = previous.root.children[first - 1], after = previous.root.children[first + remove];
+  const before = blockAt(previous, first - 1), after = blockAt(previous, first + remove);
   // Lists of the same kind can merge even across blank lines.
   if ((before?.type === "list" && (added[0] ?? after)?.type === "list") ||
       (after?.type === "list" && added.at(-1)?.type === "list")) return;

@@ -1,17 +1,11 @@
 // Production reader, identical full snapshots. Begin with the search
 // index warm and fonts ready. Only the idle control starts on revision b.
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
+import { config } from "./update/config.mjs";
 import { chromium } from "@playwright/test";
 import { build, preview } from "vite";
 import { LAST_REFERENCE, scorroManual, scorroReport } from "../scorro-report.ts";
 
-const config = {
-  configFile: false, root: "bench/corpus/update", publicDir: false, logLevel: "error",
-  resolve: { conditions: ["worker", "module", "browser", "production"] },
-  worker: { format: "es" }, preview: { host: "127.0.0.1", port: 0 },
-  build: { target: "safari16", outDir: resolve("test-results/scorro-update/site"), emptyOutDir: true },
-};
 const meridian = scorroReport(1280);
 const manual = scorroManual();
 const firstFind = process.argv.includes("--first-find");

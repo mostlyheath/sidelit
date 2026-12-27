@@ -1,4 +1,4 @@
-import { blockText, type ScorroDocument } from "./document";
+import { blockCount, blockText, type ScorroDocument } from "./document";
 
 interface State {
   next: Map<number, State>;
@@ -29,8 +29,9 @@ export function searchBlocks(
   visit: (index: number, block: number, text: string) => void,
 ) {
   if (!triggers.length) return;
+  const count = blockCount(doc);
   if (triggers.length < 8) {
-    for (let block = 0; block < doc.root.children.length; block++) {
+    for (let block = 0; block < count; block++) {
       const text = blockText(doc, block);
       for (let i = 0; i < triggers.length; i++) visit(i, block, text);
     }
@@ -63,7 +64,7 @@ export function searchBlocks(
   // that hot path without allocating an entire UTF-16 transition table.
   const initial = Array.from({ length: 128 }, (_, i) => root.next.get(i) ?? root);
   const seen = new Int32Array(triggers.length).fill(-1);
-  for (let block = 0; block < doc.root.children.length; block++) {
+  for (let block = 0; block < count; block++) {
     const text = blockText(doc, block);
     let node = root;
     for (let j = 0; j < text.length; j++) {

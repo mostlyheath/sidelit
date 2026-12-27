@@ -1,7 +1,7 @@
 import type { Nodes } from "mdast";
 import { isRowFragment } from "./row-fragment";
 import { patchRows, reindexBlocks } from "./render-anchor";
-import { type BlockEdit, assemble, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
+import { type BlockEdit, assemble, blockOffset, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
 import { prosePreview } from "./prose";
 import { loadDocument, prepareParser } from "./loader";
 import { createRenderer, installMathSelection, type ScorroRenderer } from "./render";
@@ -139,8 +139,7 @@ const eagerBlockLimit = 8192;
 // without retaining the returned text. Idle time catches up on missed groups.
 // Deferred pages instead measure a child to lay out just its skipped subtree.
 function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal, eagerGroups: boolean) {
-  let blocks = doc.root.children;
-  layoutRevision.set(page, next => { blocks = next.root.children; });
+  layoutRevision.set(page, next => { doc = next; });
   // Record groups as they are built. A live class collection rescans the
   // article after each append.
   const groups: HTMLElement[] = [];
@@ -161,7 +160,7 @@ function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal,
       if (!first) continue;
       const from = Number(first.getAttribute("data-block"));
       const to = from + group.childElementCount - 1;
-      const start = blocks[from]?.position?.start.offset, end = blocks[to]?.position?.end.offset;
+      const start = blockOffset(doc, from, "start"), end = blockOffset(doc, to, "end");
       if (start === undefined || end === undefined || end - start > (eagerGroups ? eagerReadLimit : 8192)) continue;
       if (prime) void group.innerText;
       else first.getBoundingClientRect();

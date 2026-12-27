@@ -1,0 +1,86 @@
+# Persistent document trial
+
+Can Scorro keep the document and live search results in Rust between edits, without rebuilding a JavaScript tree on every keystroke? This benchmark uses the optional `session` feature of the [Wasm parser crate](../Cargo.toml). It changes no public API. The standalone page runs in headless Chromium on Linux.
+
+## What the four versions do
+
+| Model | Input for one edit | State kept between edits |
+| --- | --- | --- |
+| `current` | Construct the next full string in JavaScript | Scorro’s regular immutable document with `updateDocument`, `findMatches` and `sourceRanges` |
+| `ranged` | UTF-16 start, end and inserted text | A mutable JavaScript array of blocks parsed with Scorro, block starts and matching ranges |
+| `wasmEdit` | Revision, UTF-16 start, end and UTF-8 insertion | Rust source buffer, block trees with local offsets, visible text, source maps, block starts and matching ranges |
+| `wasmSnapshot` | Construct, encode and send the next full string | The same Rust state, with the changed range inferred from the common prefix and suffix |
+
+The [Rust session](../src/session.rs) validates a replacement before changing state. It reparses the affected blocks, updates subsequent starts and reuses matches from unaffected blocks. Source positions inside a block stay local until results are requested. All four models return a fresh packed array of five integers per hit, including block number, visible start and end, and absolute source start and end. The Wasm paths copy those results into JavaScript. The JavaScript range model also reparses only the changed region and keeps the latest revision. It stores source strings per block, while Rust splices a contiguous UTF-16 buffer. Both still update later block offsets in linear time.
+
+This comparison tests a narrow contract. The production API supports retaining earlier documents, arbitrary Markdown and queries, an outline, anchors and other document metadata. The two range models can skip work needed by that API. Their timings cannot isolate the effect of the implementation language.
+
+## Workload and checks
+
+The [shared edit script](../../corpus/update/edits.mjs) starts with 7,684 blocks and 287,849 UTF-16 units in a 1,280-station technical manual. Each cycle types 46 characters, removes 44, then makes and reverses changes to a list, table, heading, paragraph and section. The edit site rotates through the beginning, middle and end. A live literal search for `ab` gains one lasting hit per cycle. The driver derives replacements before starting the page, as an editor with transaction ranges could do.
+
+The [browser harness](trial.mjs) compares every hit and source span against the current engine after each edit in a separate correctness pass. It checks the whole source, block count, top-level kinds, boundaries and visible text at open, after the first edit, after each structural edit in the first cycle, every thousand edits and at the end. Each timed run also checks the total hit count and a checksum of the returned records. There is no rendering, worker, painting or browser-native Find in this test. For those reader results see [sustained editing](../../../docs/scorro-corpus.md#sustained-editing).
+
+## Results
+
+On this workload, keeping state in Rust and sending edit ranges delivered **23× the throughput of the regular API** and **6.1× the throughput of the JavaScript range model**. The JavaScript range model alone improved throughput 3.8× over the regular API. Sending the entire source to the same Rust session on every edit took about three times as long as the regular API.
+
+[Four rounds in Chromium 159.0.8154.6](../results/session.jsonl) each ran all four versions on fresh pages with rotating order. Each version returned 508,600 hits per 10,000 edits. Open includes Wasm fetch and instantiation when applicable, plus the initial parse and search. Loop time includes the result checksum. Per-edit percentiles cover the update and copying out all matches and source spans. Values are medians across rounds except for the worst edit and count over 16 ms, which cover all 40,000 edits per version.
+
+| Model | Open ms | Loop ms | Mean µs/edit | p95 ms | p99 ms | Worst ms | Over 16 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `current` | 834.1 | 6,971.6 | 697.2 | 1.15 | 4.10 | 68.2 | 163 |
+| `ranged` | 836.1 | 1,832.7 | 183.3 | 0.40 | 1.15 | 17.0 | 2 |
+| `wasmEdit` | 127.4 | 302.6 | 30.3 | 0.10 | 0.20 | 7.5 | 0 |
+| `wasmSnapshot` | 118.0 | 21,118.5 | 2,111.9 | 2.90 | 3.80 | 21.9 | 7 |
+
+The page timer resolves to about 0.1 ms. The mean uses elapsed loop time divided by edit count. Individual short edits often register as zero. An [earlier run](../results/session-pilot.jsonl) before the guards for unrepresentable results recorded one 23.4 ms Rust range edit. These measurements do not establish a frame guarantee.
+
+| Model | Retained JS heap above empty page, MiB | Wasm linear memory capacity, MiB |
+| --- | ---: | ---: |
+| `current` | 10.35 | 0 |
+| `ranged` | 10.24 | 0 |
+| `wasmEdit` | 0.45 | 7.94 |
+| `wasmSnapshot` | 1.00 | 9.63 |
+
+Heap measurements use the median change in Chromium’s `Runtime.getHeapUsage().usedSize` after a forced collection with the session and edit script still live. Wasm capacity includes allocator space and unused pages. Neither figure measures total process memory.
+
+## Garbage collection
+
+In [two diagnostic runs](../results/session-gc.jsonl) of 2,000 edits each, 13 of the 14 regular Scorro edits longer than 16 ms overlapped a main-thread V8 garbage collection. The longest collection lasted 51.5 ms. The Rust range version still had three minor collections in the JavaScript host. Its source and block data live in Wasm memory, but the host creates views, passes strings and copies results.
+
+| Model | Minor collections | Major collections | Total recorded GC ms | Edits over 16 ms | Of those, overlapping GC |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `current` | 79 | 13 | 684.8 | 14 | 13 |
+| `ranged` | 164 | 0 | 224.6 | 2 | 1 |
+| `wasmEdit` | 3 | 0 | 13.2 | 0 | 0 |
+| `wasmSnapshot` | 146 | 2 | 249.9 | 3 | 3 |
+
+The driver sums complete `MinorGC` and `MajorGC` events on the marked page thread during the loop. It excludes the forced collections used for heap measurement. The marks and per-edit timestamps have limited precision. Overlap indicates a possible contributor to a spike. It cannot establish how much of an edit was spent collecting garbage. Tracing changes timing, so these runs are separate from the throughput measurements.
+
+## Limits and next test
+
+This is an isolated experiment for the generated manual. It assumes blank-line separators, simple inline syntax and a single active printable ASCII query. The result format supports up to 1,000 contiguous matches. The Rust version declines stale edits, unsupported hit shapes and regions over 8,192 UTF-16 units or 16 blocks. Its parser and local boundary checks do not cover general Markdown. Unsupported edits fail the benchmark. There is no recovery path for real documents here.
+
+The next useful test is to deliver changed blocks from a session to the existing reader. Check source offsets, retained revisions, outline and anchor behavior, then measure frame times, native Find and memory with the DOM mounted. A production design needs a safe fallback for unsupported changes and a way to avoid building two full models.
+
+## Reproduce
+
+Run serially from the repository root with the workspace dependencies, Playwright Chromium and the `wasm32-unknown-unknown` Rust target installed.
+
+```sh
+crate=bench/wasm-parser/Cargo.toml
+trial=bench/wasm-parser/session
+out=test-results/scorro-session
+cargo fmt --manifest-path "$crate" --check
+cargo test --locked --manifest-path "$crate" --features session
+cargo clippy --locked --manifest-path "$crate" --features session --all-targets -- -D warnings
+cargo build --locked --manifest-path "$crate" --features session --release \
+  --target wasm32-unknown-unknown --target-dir "$out/cargo"
+pnpm exec node "$trial/run.mjs" 10000 4 > "$out/session.jsonl"
+pnpm exec node "$trial/summary.mjs" "$out/session.jsonl"
+pnpm exec node "$trial/run.mjs" 2000 2 --trace > "$out/session-gc.jsonl"
+pnpm exec node "$trial/summary.mjs" "$out/session-gc.jsonl"
+```
+
+The first argument is the edit count in multiples of 100, up to 10,000. The second is the number of rounds. Use zero rounds to run only the correctness pass. The summary script defaults to the recorded throughput results.

@@ -2,6 +2,8 @@
 
 This experiment tests whether Scorro can open technical Markdown faster while retaining its existing document model, source ranges and search behavior. It runs in two disposable Vite builds and leaves the engine package, public site, app, CSP and release process unchanged.
 
+The separate [persistent document trial](session/README.md) keeps parsed blocks and a live search index in Wasm across edits. It compares sending a replacement range with sending the whole document and includes a JavaScript implementation of the same editing strategy.
+
 ## Reproduce
 
 Run from the repository root with the workspace dependencies and Playwright Chromium installed. The crate has its own lockfile. The browser harness uses the current TypeScript sources and the Node checks import the freshly built engine.

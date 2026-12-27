@@ -1,5 +1,5 @@
 import type { List, ListItem, Root, Table, TableRow } from "mdast";
-import { assemble, freezeTree, translated, type ScorroDocument, type ScorroInput } from "./document";
+import { assemble, blockAt, freezeTree, translated, type ScorroDocument, type ScorroInput } from "./document";
 import { dataRow } from "./table";
 
 interface Line {
@@ -68,7 +68,7 @@ export function isRowFragment(doc: ScorroDocument) {
 }
 
 export function rowFragment(previous: ScorroDocument, first: number, source: ScorroInput) {
-  const block = previous.root.children[first];
+  const block = blockAt(previous, first);
   if (block.type !== "list" && block.type !== "table") return;
   const { text } = source;
   const lines: Line[] = [];
