@@ -4365,6 +4365,8 @@ use std::{
 enum Peer {
     /// A device of the machine's own user.
     Same,
+    TaggedServer,
+    TaggedServerOtherUser,
     OtherUser,
     Tagged,
     SharedIn,
@@ -4447,8 +4449,12 @@ fn answer_localapi(mut stream: UnixStream, peer: Peer, log: &Mutex<Vec<String>>)
         .unwrap()
         .to_string();
     log.lock().unwrap().push(target.clone());
-    let own = json!({"BackendState": "Running", "Self": {"UserID": 7, "DNSName": "box.example.ts.net.",
+    let mut own = json!({"BackendState": "Running", "Self": {"UserID": 7, "DNSName": "box.example.ts.net.",
         "TailscaleIPs": ["100.64.0.9", "fd7a:115c:a1e0::9"], "Tags": null}});
+    if matches!(peer, Peer::TaggedServer | Peer::TaggedServerOtherUser) {
+        own["Self"]["Tags"] = json!(["tag:server"]);
+        own["Self"]["UserID"] = json!(99);
+    }
     let (code, body) = if target.starts_with("/localapi/v0/status") {
         if peer == Peer::Down {
             ("500 Internal Server Error", json!({"error": "no"}))
@@ -4459,7 +4465,7 @@ fn answer_localapi(mut stream: UnixStream, peer: Peer, log: &Mutex<Vec<String>>)
         let mut node = json!({"ID": 5, "User": 7, "Name": "phone.example.ts.net."});
         let mut user = 7;
         match peer {
-            Peer::OtherUser => {
+            Peer::OtherUser | Peer::TaggedServerOtherUser => {
                 node["User"] = json!(8);
                 user = 8;
             }
@@ -5389,4 +5395,409 @@ fn sdk_reads_out_of_order_ranges_and_invalidates_identical_replacements() {
         Err(TransferError::Changed)
     );
     assert_eq!(ranges.read(0..PDF_CHUNK), Err(TransferError::Invalid));
+}
+
+fn pair_inbox(place: &Place, ts: &StandIn, home: &Path, port: u16, label: &str) -> String {
+    let (code, _) = pairing_code(place, ts, home);
+    let mut conn = Conn::tailnet(port);
+    let reply = conn.call(json!({"op":"inboxPair","code":code,"label":label}));
+    assert_eq!(reply["label"], label);
+    // Even a tokenless follow-on hello after pairing is restricted.
+    assert_eq!(conn.code(json!({"op":"hello"})), "denied");
+    reply["token"].as_str().unwrap().to_owned()
+}
+
+fn inbox_connection(port: u16, token: &str) -> Conn {
+    let mut conn = Conn::tailnet(port);
+    let hello = conn.call(json!({"op":"inboxHello", "token":token}));
+    assert_eq!(hello["capabilities"], json!(["inbox"]));
+    assert_eq!(hello["protocols"], json!([1]));
+    assert_eq!(hello["machine"], hostname());
+    assert!(hello.get("root").is_none());
+    conn
+}
+
+#[test]
+fn inbox_survives_restart_and_disconnect_without_ever_becoming_a_live_target() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let place = place();
+    let ts = stand_in(&place);
+    let home = tempfile::tempdir().unwrap();
+    let cmd = |args: &[&str]| tailnet_cmd(&place, &ts, home.path(), args);
+    assert!(cmd(&["setup", "--tailnet"]).status.success());
+    let port = tailnet_port(&place);
+    let host = start_tailnet(&place, &ts);
+    let pair = |name: &str| pair_inbox(&place, &ts, home.path(), port, name);
+    let phone = pair("iphone");
+    let tablet = pair("ipad");
+    let send = |args: &[&str]| -> Value {
+        let output = run(&place, args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        assert!(output.stderr.is_empty());
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let source = place.root.join("a.md");
+    let contents = "# A\r\n\r\nCafé 🌱\n".repeat(100_000);
+    fs::write(&source, &contents).unwrap();
+    let args = [
+        "send",
+        "--to",
+        "iphone",
+        "--title",
+        "Field notes",
+        "--note",
+        "Here",
+        "--find",
+        "Café",
+        "--key",
+        "report-1",
+        "--json",
+        "--",
+        "a.md",
+    ];
+    let first = send(&args);
+    let id = first["delivery"].as_str().unwrap();
+    assert_eq!(id.len(), 64);
+    let revision = sha(contents.as_bytes());
+    assert_eq!(
+        first,
+        json!({"schemaVersion":1,"delivery":id,"revision":revision,"state":"queued"})
+    );
+    assert_eq!(send(&args), first);
+    let status = || send(&["send", "--status", id, "--json"])["state"].clone();
+    let dir = tailnet_file(&place)
+        .parent()
+        .unwrap()
+        .join(".sidelit-inbox");
+    let body = dir.join(id);
+    assert_eq!(
+        fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    for private in [&body, &dir.join("index")] {
+        assert_eq!(
+            fs::metadata(private).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(
+            fs::read_to_string(private).is_err(),
+            "not plaintext for older hosts"
+        );
+    }
+    fs::write(&source, "# B").unwrap();
+    let conflict = run(&place, &args);
+    assert_eq!(conflict.status.code(), Some(1));
+    assert!(stderr(&conflict).contains("another payload"));
+    let update = ["send", "--to", "iphone", "--json", "--", "a.md"];
+    let second = send(&update);
+    assert_ne!(first["delivery"], second["delivery"]);
+    assert_eq!(send(&update), second);
+    fs::remove_file(source).unwrap();
+    drop(host);
+    let host = start_tailnet(&place, &ts);
+    let mut other = inbox_connection(port, &tablet);
+    let mut app = Conn::hello_text(&host);
+    let mut client = inbox_connection(port, &phone);
+    assert_eq!(app.code(json!({"op":"inbox"})), "unknown_op");
+    assert_eq!(client.code(json!({"op":"waiting"})), "unknown_op");
+    assert_eq!(
+        client.code(json!({"op":"read","path":place.root.join("a.md")})),
+        "unknown_op"
+    );
+    assert_eq!(send(&["--clients"])["clients"].as_array().unwrap().len(), 1);
+    assert!(app.call(json!({"op":"waiting"}))["entries"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    let list = json!({"op":"inbox"});
+    let read = json!({"op":"inboxRead","delivery":id});
+    let ack =
+        |state: &str| json!({"op":"inboxAck","delivery":id,"state":state,"revision":revision});
+    assert_eq!(other.call(list.clone())["items"], json!([]));
+    assert_eq!(other.code(read.clone()), "not_found");
+    assert_eq!(other.code(ack("transferred")), "not_found");
+    let items = client.call(list.clone())["items"].clone();
+    assert_eq!(items.as_array().unwrap().len(), 2);
+    let doc = &items[0]["document"];
+    assert_eq!(doc.as_str().unwrap().len(), 64);
+    assert_eq!(*doc, items[1]["document"]);
+    assert_eq!(
+        items[0],
+        json!({"delivery":id,"revision":revision,"document":doc,"title":"Field notes",
+        "note":"Here","find":"Café","at":items[0]["at"],"bytes":contents.len()})
+    );
+    assert_eq!(items[1]["revision"], sha(b"# B"));
+    // Interrupt a large response, then retry on a new connection.
+    client.send(&json!({"v":1,"id":42,"op":"inboxRead","delivery":id}));
+    let mut start = [0; 1024];
+    client.reader.read_exact(&mut start).unwrap();
+    drop(client);
+    assert_eq!(status(), "queued");
+    let mut client = inbox_connection(port, &phone);
+    let received = client.call(read.clone());
+    assert_eq!(received["revision"], revision);
+    assert_eq!(
+        STANDARD.decode(received["data"].as_str().unwrap()).unwrap(),
+        contents.as_bytes()
+    );
+    assert_eq!(client.code(ack("opened")), "bad_request");
+    let mut wrong = ack("transferred");
+    wrong["revision"] = second["revision"].clone();
+    assert_eq!(client.code(wrong), "conflict");
+    assert_eq!(client.call(ack("transferred"))["state"], "transferred");
+    drop(client);
+    assert_eq!(status(), "transferred");
+    let mut client = inbox_connection(port, &phone);
+    assert_eq!(client.call(list.clone())["items"], items);
+    assert_eq!(client.call(ack("offline"))["state"], "offline");
+    assert_eq!(status(), "offline");
+    assert!(!body.exists());
+    assert_eq!(client.code(read), "not_found");
+    assert_eq!(client.call(ack("offline"))["state"], "offline");
+    assert_eq!(client.call(list.clone())["items"], json!([items[1]]));
+    assert_eq!(client.call(ack("opened"))["state"], "opened");
+    assert_eq!(client.call(ack("transferred"))["state"], "opened");
+    assert_eq!(status(), "opened");
+    let replacement = pair("iphone");
+    assert!(client.closed());
+    let mut replacement = inbox_connection(port, &replacement);
+    assert_eq!(replacement.call(list)["items"], json!([]));
+    assert_eq!(replacement.code(ack("opened")), "not_found");
+    let second_id = second["delivery"].as_str().unwrap();
+    assert_eq!(
+        send(&["send", "--status", second_id, "--json"])["state"],
+        "revoked"
+    );
+    assert!(!dir.join(second_id).exists());
+    assert!(cmd(&["unpair", "iphone"]).status.success());
+    assert!(replacement.closed());
+}
+
+#[test]
+fn inbox_refuses_invalid_sends_corruption_and_newer_state() {
+    let place = place();
+    let ts = stand_in(&place);
+    let home = tempfile::tempdir().unwrap();
+    assert!(
+        tailnet_cmd(&place, &ts, home.path(), &["setup", "--tailnet"])
+            .status
+            .success()
+    );
+    let port = tailnet_port(&place);
+    let host = start_tailnet(&place, &ts);
+    let phone = pair_inbox(&place, &ts, home.path(), port, "iphone");
+    let mut client = inbox_connection(port, &phone);
+    let mut loopback = Conn::new(&host);
+    loopback.send(&json!({"v":1,"id":1,"op":"inboxHello","token":host.token}));
+    assert!(loopback.closed());
+    let mut invalid = Conn::tailnet(port);
+    assert_eq!(
+        invalid.code(json!({"op":"inboxHello","token":host.token})),
+        "denied"
+    );
+    symlink(
+        place.outside.join("secret.md"),
+        place.root.join("escape.md"),
+    )
+    .unwrap();
+    fs::write(place.root.join("bad.md"), [0xff]).unwrap();
+    fs::write(place.root.join("html.js"), "text").unwrap();
+    fs::write(place.root.join("big.md"), "🌱".repeat(2_097_153)).unwrap();
+    for args in [
+        &["send", "--to", "phone", "--", "a.md"][..],
+        &["send", "--to", "iphone", "--", "escape.md"],
+        &["send", "--to", "iphone", "--", "bad.md"],
+        &["send", "--to", "iphone", "--", "html.js"],
+        &["send", "--to", "iphone", "--", "big.md"],
+        &[
+            "send",
+            "--to",
+            "iphone",
+            "--note",
+            &"note".repeat(1024),
+            "--",
+            "a.md",
+        ],
+        &["send", "--to", "iphone", "--to", "ipad", "--", "a.md"],
+    ] {
+        let output = run(&place, args);
+        assert!(!output.status.success());
+        assert!(!stderr(&output).contains("escape.md"));
+        assert!(!stderr(&output).contains("secret.md"));
+        assert!(output.stdout.is_empty());
+    }
+    assert_eq!(client.call(json!({"op":"inbox"}))["items"], json!([]));
+    let args = ["send", "--to", "iphone", "--json", "--", "a.md"];
+    let receipt: Value = serde_json::from_slice(&run(&place, &args).stdout).unwrap();
+    let id = receipt["delivery"].as_str().unwrap();
+    let dir = tailnet_file(&place)
+        .parent()
+        .unwrap()
+        .join(".sidelit-inbox");
+    let mut bytes = fs::read(dir.join(id)).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(dir.join(id), bytes).unwrap();
+    assert_eq!(
+        client.code(json!({"op":"inboxRead","delivery":id})),
+        "unavailable"
+    );
+    let index = dir.join("index");
+    let mut newer = fs::read(&index).unwrap();
+    let pos = newer
+        .windows(11)
+        .position(|s| s == br#""version":1"#)
+        .unwrap();
+    newer[pos + 10] = b'2';
+    fs::write(&index, &newer).unwrap();
+    assert_eq!(client.code(json!({"op":"inbox"})), "unsupported_version");
+    assert_eq!(run(&place, &args).status.code(), Some(1));
+    assert_eq!(fs::read(index).unwrap(), newer);
+    assert!(dir.join(id).exists());
+}
+
+#[test]
+fn tagged_server_pins_its_owner_and_isolates_inbox_tokens() {
+    let place = place();
+    let ts = stand_in(&place);
+    let home = tempfile::tempdir().unwrap();
+    let cmd = |args: &[&str]| tailnet_cmd(&place, &ts, home.path(), args);
+    let state =
+        || serde_json::from_slice::<Value>(&fs::read(tailnet_file(&place)).unwrap()).unwrap();
+    *ts.peer.lock().unwrap() = Peer::TaggedServer;
+    assert!(!cmd(&["setup", "--tailnet", "--owner-id=99"])
+        .status
+        .success());
+    assert!(cmd(&["setup", "--tailnet", "--owner-id=7"])
+        .status
+        .success());
+    assert_eq!(state()["ownerID"], 7);
+    assert!(!cmd(&["setup", "--tailnet", "--owner-id=8"])
+        .status
+        .success());
+    let port = tailnet_port(&place);
+    let _host = start_tailnet(&place, &ts);
+    *ts.peer.lock().unwrap() = Peer::TaggedServerOtherUser;
+    let (code, _) = pairing_code(&place, &ts, home.path());
+    let mut wrong = Conn::tailnet(port);
+    wrong.send(&json!({"v":1,"id":1,"op":"inboxPair","code":code,"label":"iphone"}));
+    assert!(wrong.closed());
+    assert_eq!(state()["devices"], json!([]));
+    *ts.peer.lock().unwrap() = Peer::TaggedServer;
+    let token = pair_inbox(&place, &ts, home.path(), port, "iphone");
+    let device = &state()["devices"][0];
+    assert_eq!(device["inboxOnly"], true);
+    assert_ne!(device["sha256"], sha(token.as_bytes()));
+    let mut client = inbox_connection(port, &token);
+    let mut desktop = Conn::tailnet(port);
+    assert_eq!(desktop.code(json!({"op":"hello","token":token})), "denied");
+    let full = pair_device(&place, &ts, home.path(), port, "desktop");
+    assert_eq!(
+        Conn::tailnet(port).code(json!({"op":"inboxHello","token":full})),
+        "denied"
+    );
+    assert!(!run(&place, &["send", "--to", "desktop", "--", "a.md"])
+        .status
+        .success());
+    assert!(cmd(&["setup", "--tailnet", "--remove"]).status.success());
+    assert!(client.closed());
+    assert!(state().get("ownerID").is_none());
+    assert_eq!(state()["devices"], json!([]));
+}
+
+#[test]
+fn inbox_send_never_falls_back_when_the_running_host_is_too_old() {
+    let p = place();
+    let dir = p.runtime.join("sidelit");
+    fs::create_dir_all(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = UnixListener::bind(dir.join("host.sock")).unwrap();
+    fs::write(p.root.join("send"), "unrelated").unwrap();
+    assert_eq!(run(&p, &["send"]).status.code(), Some(2));
+    let mut child = spawn(&p, &["send", "--to", "iphone", "--", "a.md"]);
+    socket.set_nonblocking(true).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let (mut peer, _) = loop {
+        match socket.accept() {
+            Ok(pair) => break pair,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                assert!(child.try_wait().unwrap().is_none());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("send connection failed: {e}");
+            }
+        }
+    };
+    peer.set_nonblocking(false).unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut request = String::new();
+    BufReader::new(&peer).read_line(&mut request).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&request).unwrap()["op"],
+        "inboxSend"
+    );
+    writeln!(peer, "{}", json!({"v":1,"error":{"code":"bad_request"}})).unwrap();
+    drop(peer);
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        socket.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn inbox_bounds_pending_copies_and_admits_duplicate_retries_when_full() {
+    let p = place();
+    let ts = stand_in(&p);
+    let home = tempfile::tempdir().unwrap();
+    assert!(tailnet_cmd(&p, &ts, home.path(), &["setup", "--tailnet"])
+        .status
+        .success());
+    let port = tailnet_port(&p);
+    let _host = start_tailnet(&p, &ts);
+    let phone = pair_inbox(&p, &ts, home.path(), port, "iphone");
+    let send = |n: usize| {
+        run(
+            &p,
+            &[
+                "send",
+                "--to",
+                "iphone",
+                "--key",
+                &n.to_string(),
+                "--json",
+                "--",
+                "a.md",
+            ],
+        )
+    };
+    let first = send(0);
+    assert!(first.status.success());
+    for n in 1..128 {
+        assert!(send(n).status.success());
+    }
+    assert_eq!(send(128).status.code(), Some(1));
+    assert_eq!(send(0).stdout, first.stdout);
+    let mut client = inbox_connection(port, &phone);
+    let items = client.call(json!({"op":"inbox"}))["items"].clone();
+    assert_eq!(items.as_array().unwrap().len(), 128);
+    let id = &items[0]["delivery"];
+    for state in ["transferred", "offline"] {
+        assert_eq!(
+            client.call(
+                json!({"op":"inboxAck","delivery":id,"revision":items[0]["revision"],"state":state})
+            )["state"],
+            state
+        );
+    }
+    assert_eq!(
+        serde_json::from_slice::<Value>(&send(0).stdout).unwrap()["state"],
+        "offline"
+    );
+    assert!(send(128).status.success());
+    assert_eq!(send(129).status.code(), Some(1));
 }

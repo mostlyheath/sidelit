@@ -2,7 +2,7 @@
 //! one private file beside the list of documents waiting, the pairing code, who may connect, and the commands
 //! `setup --tailnet`, `pair`, `devices`, and `unpair`. A connection is let in only when Tailscale itself says its peer
 //! is a device of the same person as this machine (`tailscaled.rs`), and then only with a device token the person
-//! paired; what a paired device may do is exactly what a loopback client may do, through the same `protocol::serve`.
+//! paired. An inbox-only pairing can only fetch and acknowledge its own deliveries.
 //! Nothing here writes a token, a code, a peer's address, or a document's name to standard error, and the file keeps
 //! only the SHA-256 of each token.
 use crate::{
@@ -94,6 +94,22 @@ pub fn sha_hex(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
 
+// The prefix cannot occur in a UTF-8 protocol token. Even a previous host
+// ignoring inboxOnly will never authenticate this token for desktop access.
+fn token_hash(token: &str, inbox: bool) -> String {
+    if inbox {
+        format!(
+            "{:x}",
+            Sha256::new()
+                .chain_update(b"\xffinbox")
+                .chain_update(token)
+                .finalize()
+        )
+    } else {
+        sha_hex(token)
+    }
+}
+
 fn random_hex(bytes: usize) -> Option<String> {
     let mut buf = vec![0u8; bytes];
     getrandom::fill(&mut buf).ok()?;
@@ -112,6 +128,12 @@ pub struct Device {
     /// The node Tailscale named when it paired. Its token opens nothing from any other node, so a token copied to
     /// another device of the same person is no use there.
     pub node: String,
+    #[serde(
+        default,
+        rename = "inboxOnly",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub inbox_only: bool,
     #[serde(flatten)]
     extra: Map<String, Value>,
 }
@@ -174,6 +196,12 @@ fn parse(bytes: &[u8]) -> Result<State, Problem> {
         Some(v) if v > FORMAT => return Err(Problem::Newer),
         _ => return Err(Problem::Unreadable),
     }
+    if file
+        .get("ownerID")
+        .is_some_and(|id| !id.as_i64().is_some_and(|v| v > 0))
+    {
+        return Err(Problem::Unreadable);
+    }
     let on = match file.get("on") {
         Some(Value::Bool(on)) => *on,
         _ => return Err(Problem::Unreadable),
@@ -222,6 +250,9 @@ fn render(state: &State, extra: &Map<String, Value>) -> String {
     let mut file = extra.clone();
     file.insert("version".into(), json!(FORMAT));
     file.insert("on".into(), json!(state.on));
+    if let Some(owner) = state.extra.get("ownerID") {
+        file.insert("ownerID".into(), owner.clone());
+    }
     file.insert(
         "port".into(),
         if state.port == 0 {
@@ -476,6 +507,7 @@ impl Runtime {
         code: &str,
         label: &str,
         node: &str,
+        inbox: bool,
         now: Instant,
     ) -> Result<(String, Credential), &'static str> {
         let label = clean_label(label).ok_or("bad_request")?;
@@ -488,7 +520,8 @@ impl Runtime {
             let device = Device {
                 label: label.clone(),
                 at: now_secs(),
-                sha256: sha_hex(&token),
+                sha256: token_hash(&token, inbox),
+                inbox_only: inbox,
                 node: node.to_string(),
                 extra: Map::new(),
             };
@@ -513,16 +546,20 @@ impl Runtime {
         };
         // A device that held the label before is no longer paired.
         self.reap();
+        crate::inbox::purge_revoked();
         Ok(paired)
     }
 
     /// The device whose token this is and which is on `node`. Every stored hash is compared, whichever matches.
-    pub fn token(&self, given: &str, node: &str) -> Option<Credential> {
+    pub fn token(&self, given: &str, node: &str, inbox: bool) -> Option<Credential> {
         let state = load().ok().filter(|s| s.on)?;
-        let hash = sha_hex(given);
+        let hash = token_hash(given, inbox);
         let mut found = None;
         for device in &state.devices {
-            if same_token(hash.as_bytes(), device.sha256.as_bytes()) && device.node == node {
+            if same_token(hash.as_bytes(), device.sha256.as_bytes())
+                && device.node == node
+                && device.inbox_only == inbox
+            {
                 found = Some((device.label.clone(), device.sha256.clone()));
             }
         }
@@ -614,12 +651,18 @@ impl Drop for DeviceGate<'_> {
 }
 
 impl protocol::Gate for DeviceGate<'_> {
-    fn token(&self, given: &str) -> Option<Credential> {
-        self.runtime.token(given, &self.node)
+    fn token(&self, given: &str, inbox: bool) -> Option<Credential> {
+        self.runtime.token(given, &self.node, inbox)
     }
 
-    fn pair(&self, code: &str, label: &str) -> Result<(String, Credential), &'static str> {
-        self.runtime.pair(code, label, &self.node, Instant::now())
+    fn pair(
+        &self,
+        code: &str,
+        label: &str,
+        inbox: bool,
+    ) -> Result<(String, Credential), &'static str> {
+        self.runtime
+            .pair(code, label, &self.node, inbox, Instant::now())
     }
 
     fn admit(&self, credential: &Credential) -> bool {
@@ -687,7 +730,8 @@ fn start(info: &mut Info) -> Result<Vec<TcpListener>, Option<&'static str>> {
             "this host runs on a Mac, where the tailnet listener is not supported yet",
         ));
     }
-    let own = tailscaled::own().map_err(Some)?;
+    let owner = state.extra.get("ownerID").and_then(Value::as_i64);
+    let own = tailscaled::own(owner).map_err(Some)?;
     info.name = own.name.clone();
     let addresses = match test_bind() {
         Some(ip) => vec![ip],
@@ -707,7 +751,7 @@ fn start(info: &mut Info) -> Result<Vec<TcpListener>, Option<&'static str>> {
     }
     // A name that resolves to an address nothing here listens on could send a pairing code or a token to whatever
     // else holds the port there: with any address missed, only one that is bound is given out.
-    if let (true, Some(ip)) = (missed, named) {
+    if let (true, Some(ip)) = (missed || owner.is_some(), named) {
         info.name = ip.to_string();
     }
     if listeners.is_empty() {
@@ -743,10 +787,13 @@ fn greet(host: &Host, stream: TcpStream) {
     let Ok(peer) = stream.peer_addr() else {
         return;
     };
-    if !load().is_ok_and(|s| s.on) {
+    let Ok(state) = load() else {
+        return;
+    };
+    if !state.on {
         return;
     }
-    let Ok(own) = tailscaled::own() else {
+    let Ok(own) = tailscaled::own(state.extra.get("ownerID").and_then(Value::as_i64)) else {
         return;
     };
     // The tailnet's own addresses only, and never this machine's: a process here that dials the machine's tailnet
@@ -810,7 +857,7 @@ fn random_port() -> u16 {
 }
 
 /// `sidelit-host setup --tailnet [--remove] [--dry-run] [--json]`; `host` is the running host's status, if any.
-pub fn setup(remove: bool, dry: bool, as_json: bool, host: &Value) -> i32 {
+pub fn setup(owner: Option<i64>, remove: bool, dry: bool, as_json: bool, host: &Value) -> i32 {
     let report = |value: Value, text: Vec<String>, code: i32| {
         if as_json {
             println!("{}", serde_json::to_string_pretty(&value).unwrap());
@@ -842,12 +889,14 @@ pub fn setup(remove: bool, dry: bool, as_json: bool, host: &Value) -> i32 {
         if !dry && (before.on || forgotten > 0) {
             let result = change(|state| {
                 state.on = false;
+                state.extra.remove("ownerID");
                 state.devices.clear();
                 Ok(())
             });
             if let Err(fail) = result {
                 return refuse(failure(fail));
             }
+            crate::inbox::purge_revoked();
             if running {
                 // The host now running refuses every device at once, though its listener stays bound until it restarts.
                 let _ = local::send(&json!({"v": protocol::VERSION, "op": "tailnetDrop"}));
@@ -868,6 +917,14 @@ pub fn setup(remove: bool, dry: bool, as_json: bool, host: &Value) -> i32 {
         }
         return report(value, text, 0);
     }
+    if let Some(id) = owner {
+        if before.on && before.extra.get("ownerID") != Some(&json!(id)) {
+            return refuse("remove tailnet access before changing its owner");
+        }
+        if let Err(reason) = tailscaled::own(owner) {
+            return refuse(reason);
+        }
+    }
     let port = if before.port == 0 {
         random_port()
     } else {
@@ -875,6 +932,14 @@ pub fn setup(remove: bool, dry: bool, as_json: bool, host: &Value) -> i32 {
     };
     if !dry && !before.on {
         let result = change(|state| {
+            if state.on {
+                return Err("setup changed, try again");
+            }
+            if let Some(id) = owner {
+                state.extra.insert("ownerID".into(), json!(id));
+            } else {
+                state.extra.remove("ownerID");
+            }
             state.on = true;
             if state.port == 0 {
                 state.port = port;
@@ -981,6 +1046,7 @@ pub fn unpair(label: &str) -> i32 {
     match result {
         Ok(()) => {
             let _ = local::send(&json!({"v": protocol::VERSION, "op": "tailnetDrop"}));
+            crate::inbox::purge_revoked();
             println!("Unpaired {label}.");
             0
         }

@@ -1,6 +1,6 @@
 ---
 name: sidelit
-description: Use Sidelit to open PDFs, Markdown, HTML, or MDX for human review beside a terminal agent, or help connect visual feedback to an existing Pi session in Rex. Also for a Linux machine or a Mac with only the Sidelit host installed, where `sidelit -- report.md` hands a PDF, Markdown, code or text file, to the person's Sidelit app on their Mac. Covers CLI handoff, `sidelit review` (hand a Markdown plan over and wait for the person's one verdict), preview limitations, and safe external edits. Not a guide to changing Sidelit's application code.
+description: Use Sidelit to open PDFs, Markdown, HTML, or MDX for human review beside a terminal agent, or help connect visual feedback to an existing Pi session in Rex. Also for a Linux machine or a Mac with only the Sidelit host installed, where `sidelit -- report.md` hands a PDF, Markdown, code or text file, to the person's Sidelit app on their Mac. Use `sidelit send` for a private Markdown snapshot sent to a paired iPhone inbox, even while disconnected. Covers CLI handoff, `sidelit review` (hand a Markdown plan over and wait for the person's one verdict), preview limitations, and safe external edits. Not a guide to changing Sidelit's application code.
 license: MIT
 metadata:
   compatibility: macOS with Sidelit installed, or Linux (x86_64 or arm64) or an Apple Silicon Mac with the Sidelit host installed, where `sidelit --version` prints the word host. Other platforms are not yet verified.
@@ -15,6 +15,22 @@ Files on disk are the shared interface. The app keeps unsaved human edits in mem
 First run `sidelit --version`. If it prints the word `host` (for example `Sidelit 0.12.0 host`), you are on a machine where only the Sidelit host is installed and the person reads from Sidelit on another computer: follow [On a machine with only the Sidelit host](#on-a-machine-with-only-the-sidelit-host). The rest of this skill describes the app on the person's own Mac.
 
 ## On a machine with only the Sidelit host
+
+### Send Markdown to a paired phone
+
+When the person explicitly wants a report on their phone, run `sidelit-host devices` on the machine holding the report, such as Arthur or Marvin. Use the exact intended label paired on **that machine**. Check `sidelit --help` for `send --to`. Stop on an ambiguous or missing pairing, unsupported host, refusal or uncertain outcome. Never substitute another device, the desktop handoff or a public link. Leave pairing, revocation and enabling the listener to the person unless specifically asked. Keep one-time codes private.
+
+```sh
+sidelit send --to iphone -- report.md
+sidelit send --to iphone --title "Research findings" --find "Key conclusions" --note "Start here" --key "research-run-42" --json -- report.md
+sidelit send --status "$delivery" --json
+```
+
+These are separate examples. Send once. Use an existing UTF-8 Markdown file under the running host’s root, up to 4,194,304 UTF-16 code units. This creates a private, immutable copy on the host for that paired reader. The phone can retrieve it later even if the file moves or disappears. Send the updated file at the same path with a fresh key for a new revision. Use a unique, stable `--key` per intended delivery for safe agent retries. A retained key with changed arguments, pairing or bytes fails. Without a key, unchanged arguments, pairing and bytes deduplicate. Deduplication lasts while pending and within the host’s 1,024 retained receipts.
+
+Keep the `delivery` ID for status. Report `queued` as waiting on the host. `transferred` means the app verified the bytes. `offline` means the app confirmed local storage. `opened` means the app reported opening it. None proves the person read it or still has a copy. `revoked` means pairing ended before offline confirmation.
+
+### Live desktop handoffs
 
 Here `sidelit` is a small command that hands a PDF, Markdown, code or other text file to the Sidelit app on the person's Mac, through the Sidelit host running on this machine. The file stays on this machine. The person reads it in Sidelit on their Mac.
 

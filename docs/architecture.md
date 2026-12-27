@@ -244,7 +244,7 @@ See [Document clients](document-clients.md) for the shared [session](../client/s
 
 One binary: `sidelit-host serve` serves Markdown under a root, and to a client that lists `textFiles` in its `hello` any other UTF-8 file there but HTML, MDX, and the known stores of keys (`paths.rs`'s `served` and `secret`, a second line, not the boundary; `docs/host-protocol.md`, "Code and text files") (with `--detach`, in the background, `host/src/detach.rs`: it takes `host.lock` in the socket folder for its life, refuses only a host that answers `listening`, opens the port, ignores SIGHUP and forks before any thread, and returns only once the child has `setsid`, bound the socket, and put its standard streams on `/dev/null`; `doctor` gives its pid from the socket's `status`, and `sidelit-host stop` ends the one process listening on the socket, by its peer's pid, never by name), and the images it names (`image`, base64 in one line), read only, over loopback with a token or over standard input and output, and passes the app's request about a document it serves to a Pi session of the same user on its machine whose project holds it (`host/src/pi.rs`: `piSessions`, `piSend`, `piStatus`; the `piRequests` capability in `hello`), never writing a document; started through a link named `sidelit`, it is the machine's command for agents and hands a document to the connected app over a private Unix socket.
 
-`host/src/waiting.rs`: the one state a host keeps, the list of documents waiting (requests no app took), in `$XDG_STATE_HOME/sidelit/waiting.json`; the rule for it is in `docs/host-protocol.md`, "What a host keeps". It compiles `files.rs`, `cli.rs`, and `pi_link.rs` (the Pi registry and socket rules the app's `agents.rs` uses too) from `src-tauri/src` with `#[path]`, so a change there must build in both crates. `docs/host-protocol.md` is the protocol.
+[The waiting list](../host/src/waiting.rs) stores untargeted requests no app took in `$XDG_STATE_HOME/sidelit/waiting.json`. See [What a host keeps](host-protocol.md#what-a-host-keeps). The host compiles `files.rs`, `cli.rs`, and `pi_link.rs` (the Pi registry and socket rules the app's `agents.rs` uses too) from `src-tauri/src` with `#[path]`, so a change there must build in both crates. `docs/host-protocol.md` is the protocol.
 
 `host/src/setup.rs`: `sidelit-host setup` installs the skill for Codex and Pi (`~/.agents/skills`), when `~/.claude` exists Claude Code (`~/.claude/skills`), and when Pi's agent folder exists (decided as `agent_folder` decides it) the Pi extension, with `integrations.rs`'s rules, copied and held identical by a test (change both together), and `sidelit-host doctor` is read only.
 
@@ -252,11 +252,17 @@ One binary: `sidelit-host serve` serves Markdown under a root, and to a client t
 
 ### Tailnet devices
 
-`host/src/tailnet.rs`, `host/src/tailscaled.rs`: the host's opt-in listener on the machine's own Tailscale addresses (SID-35), the first step toward a client with no Rex, such as a phone.
+The [opt-in listener](host-protocol.md#devices-on-the-tailnet) binds only this machine’s own Tailscale addresses. A tagged server requires a locally pinned human owner ID. Only that person’s untagged, unshared devices can pair.
 
 `tailscaled.rs` speaks the LocalAPI by hand over its Unix socket (status for the machine's own user and tailnet addresses, whois for each peer), with the pure rules (which addresses count, who may connect) apart from the asking; `tailnet.rs` is the state file (`tailnet.json` beside `waiting.json`), the pairing code, the device gate `protocol::serve_gated` takes in place of the loopback token, the listener, and `setup --tailnet`, `pair`, `devices`, `unpair`.
 
-A debug build reads `SIDELIT_TEST_TAILSCALED` and `SIDELIT_TEST_TAILNET_BIND` so `host/tests/host.rs` can run the real binary against a stand-in `tailscaled`; a release build reads neither. No Sidelit app uses it yet; `docs/host-protocol.md`, "Devices on the tailnet".
+A debug build reads `SIDELIT_TEST_TAILSCALED` and `SIDELIT_TEST_TAILNET_BIND` so `host/tests/host.rs` can run the real binary against a stand-in `tailscaled`; a release build reads neither.
+
+### Device inbox
+
+[`sidelit send`](host-protocol.md#device-inbox) uses a separate operation on the same-user socket. [The inbox](../host/src/inbox.rs) resolves one exact pairing and freezes the Markdown bytes before returning a delivery ID. Paths never leave the host in this mode. A private lock protects the versioned index and bodies across host restarts. Device acknowledgments advance monotonically. Until the app confirms durable storage, the same frozen bytes remain retrievable even if the source changes.
+
+[Protocol dispatch](../host/src/protocol.rs) handles `inboxHello` separately from desktop `hello`. This avoids registering an inbox in the hub that receives opens, reviews and waiting-list events. Older hosts close the connection. The [iOS transport](../ios/App/Transport.swift) verifies a complete transfer before [sync](../ios/App/Hosts.swift) gives it to native storage. [Host integration tests](../host/tests/host.rs) run real commands with simulated Tailscale membership and exercise restart, interruption, targeting, retries, revocation and capacity.
 
 ### Remote client and transports
 

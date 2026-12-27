@@ -366,7 +366,15 @@ fn served(path: &Path, text: bool) -> Result<(), Code> {
 }
 
 /// Folders that hold keys and credentials: nothing but Markdown is served from one, at any depth.
-const SECRET_FOLDERS: [&str; 6] = [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"];
+const SECRET_FOLDERS: [&str; 7] = [
+    ".sidelit-inbox",
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".kube",
+    ".docker",
+];
 /// Folders that do, named by two parts in a row.
 const SECRET_PAIRS: [(&str, &str); 2] = [(".config", "gh"), (".config", "gcloud")];
 /// Files that hold them, by their whole name.
@@ -665,6 +673,10 @@ mod tests {
             // Folders, at any depth, in any case of ASCII letters, and the folder itself.
             ("/home/me/.ssh/config", WITHHELD),
             ("/home/me/.ssh/known_hosts", WITHHELD),
+            (
+                "/home/me/.local/state/sidelit/.sidelit-inbox/index",
+                WITHHELD,
+            ),
             ("/home/me/.SSH/config", WITHHELD),
             ("/home/me/.ssh", WITHHELD),
             ("/home/me/.gnupg/gpg.conf", WITHHELD),

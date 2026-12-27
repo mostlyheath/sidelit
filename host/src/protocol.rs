@@ -143,9 +143,14 @@ pub type Credential = (String, String);
 /// one-time pairing code. The loopback token is never accepted through a gate, and a device's token never without.
 pub trait Gate {
     /// The device whose token this is, when it is also the device Tailscale says is on the other end.
-    fn token(&self, given: &str) -> Option<Credential>;
+    fn token(&self, given: &str, inbox: bool) -> Option<Credential>;
     /// Uses a pairing code: the new device's token and its credential.
-    fn pair(&self, code: &str, label: &str) -> Result<(String, Credential), &'static str>;
+    fn pair(
+        &self,
+        code: &str,
+        label: &str,
+        inbox: bool,
+    ) -> Result<(String, Credential), &'static str>;
     /// Whether the device is still paired as it was, and from now on its connection is ended when it is not.
     fn admit(&self, credential: &Credential) -> bool;
 }
@@ -790,6 +795,7 @@ pub fn serve_gated(
         pdf: false,
         gate,
         paired: None,
+        inbox: None,
     };
     loop {
         let text = match read_line(&mut input, MAX_LINE) {
@@ -827,7 +833,8 @@ struct Session<'a, F: FnOnce()> {
     pdf: bool,
     gate: Option<&'a dyn Gate>,
     /// The device a `pair` on this connection made: its next `hello` needs no token.
-    paired: Option<Credential>,
+    paired: Option<(Credential, bool)>,
+    inbox: Option<Credential>,
 }
 
 impl<F: FnOnce()> Session<'_, F> {
@@ -855,10 +862,31 @@ impl<F: FnOnce()> Session<'_, F> {
         }
         let op = message.get("op").and_then(Value::as_str);
         if !self.greeted() {
-            if op == Some("pair") && self.gate.is_some() && self.paired.is_none() {
-                return self.pair(&id, &message);
+            if matches!(op, Some("pair" | "inboxPair"))
+                && self.gate.is_some()
+                && self.paired.is_none()
+            {
+                return self.pair(&id, &message, op == Some("inboxPair"));
             }
-            return op == Some("hello") && self.hello(&id, &message);
+            return match op {
+                Some("hello") => self.hello(&id, &message, false),
+                // An old host closes the connection before registering this client for live opens.
+                Some("inboxHello") if self.gate.is_some() && !id.is_null() => {
+                    self.hello(&id, &message, true)
+                }
+                _ => false,
+            };
+        }
+        if let Some(device) = &self.inbox {
+            if id.is_null() {
+                self.send(error(&id, "bad_request"));
+                return true;
+            }
+            self.send(match crate::inbox::request(self.host, device, &message) {
+                Ok(fields) => reply(&id, object(fields)),
+                Err(code) => error(&id, code),
+            });
+            return true;
         }
         // A review's answer is replied to once its command has it, from the thread that serves the command.
         if matches!(op, Some("reviewVerdict" | "reviewDone")) && !id.is_null() {
@@ -940,18 +968,18 @@ impl<F: FnOnce()> Session<'_, F> {
 
     /// A client from the tailnet pairs with a code: a right one makes it a device and gives it its token, a wrong one
     /// ends the connection. Either way one fixed code, so a refusal says nothing of why.
-    fn pair(&mut self, id: &Value, message: &Map<String, Value>) -> bool {
+    fn pair(&mut self, id: &Value, message: &Map<String, Value>, inbox: bool) -> bool {
         let Some(gate) = self.gate else {
             return false;
         };
         let text = |name: &str| message.get(name).and_then(Value::as_str).unwrap_or("");
-        match gate.pair(text("code"), text("label")) {
+        match gate.pair(text("code"), text("label"), inbox) {
             Ok((token, credential)) => {
                 self.send(reply(
                     id,
                     object(json!({"token": token, "label": credential.0})),
                 ));
-                self.paired = Some(credential);
+                self.paired = Some((credential, inbox));
                 true
             }
             Err(code) => {
@@ -961,18 +989,21 @@ impl<F: FnOnce()> Session<'_, F> {
         }
     }
 
-    fn hello(&mut self, id: &Value, message: &Map<String, Value>) -> bool {
+    fn hello(&mut self, id: &Value, message: &Map<String, Value>, inbox: bool) -> bool {
         if let Some(gate) = self.gate {
             let credential = match &self.paired {
-                Some(credential) => Some(credential.clone()),
+                Some((credential, kind)) => (*kind == inbox).then(|| credential.clone()),
                 None => message
                     .get("token")
                     .and_then(Value::as_str)
-                    .and_then(|given| gate.token(given)),
+                    .and_then(|given| gate.token(given, inbox)),
             };
-            if !credential.is_some_and(|credential| gate.admit(&credential)) {
+            let Some(device) = credential.filter(|credential| gate.admit(credential)) else {
                 self.send(error(id, Code::Denied.as_str()));
                 return false;
+            };
+            if inbox {
+                self.inbox = Some(device);
             }
         } else if let Some(expected) = &self.host.token {
             let given = message.get("token").and_then(Value::as_str).unwrap_or("");
@@ -983,6 +1014,16 @@ impl<F: FnOnce()> Session<'_, F> {
         }
         if let Some(authenticated) = self.authenticated.take() {
             authenticated();
+        }
+        if self.inbox.is_some() {
+            self.send(reply(
+                id,
+                object(json!({
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "protocols": [VERSION], "machine": self.host.machine, "capabilities": ["inbox"],
+                })),
+            ));
+            return true;
         }
         let takes = |name: &str| {
             message

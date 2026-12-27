@@ -548,6 +548,24 @@ fn setup_claude_hook(
 /// `sidelit-host setup [--dry-run] [--json]`: installs the skill and nothing else; with `--claude-hook`, only the
 /// plan hook; with `--claude-requests`, only the entries for requests from Sidelit to Claude Code on this machine.
 pub fn setup(args: &[String]) -> i32 {
+    let mut options = args.to_vec();
+    let mut owner = None;
+    if let Some(i) = options.iter().position(|s| s.starts_with("--owner-id=")) {
+        owner = options.remove(i)["--owner-id=".len()..]
+            .parse::<i64>()
+            .ok()
+            .filter(|id| *id > 0);
+        if owner.is_none()
+            || !options.iter().any(|s| s == "--tailnet")
+            || options.iter().any(|s| s == "--remove")
+        {
+            return fail(
+                "--owner-id=NUMBER requires --tailnet and a positive Tailscale user ID",
+                false,
+            );
+        }
+    }
+    let args = &options;
     let args = match flags(
         args,
         &[
@@ -575,7 +593,7 @@ pub fn setup(args: &[String]) -> i32 {
                 as_json,
             );
         }
-        return crate::tailnet::setup(removing, dry, as_json, &status());
+        return crate::tailnet::setup(owner, removing, dry, as_json, &status());
     }
     if removing && !hook && !requests {
         return fail(

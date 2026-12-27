@@ -27,6 +27,7 @@ mod files;
 #[allow(dead_code)]
 #[path = "../../src-tauri/src/hooks.rs"]
 mod hooks;
+mod inbox;
 mod local;
 mod paths;
 mod pi;
@@ -70,6 +71,8 @@ const COMMAND_HELP: &str =
     "Sidelit: opens a Markdown, PDF, code, or text file on this machine in a connected Sidelit app, read only.
 
 Usage: sidelit --clients
+       sidelit send --to LABEL [--title TEXT] [--find TEXT] [--note TEXT] [--key KEY] [--json] -- PATH
+       sidelit send --status DELIVERY [--json]
        sidelit [--to ID] [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH
        sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH
        sidelit --help
@@ -82,6 +85,10 @@ credentials, and .env files.
 The command returns once the app has queued the request, not after anyone reads it.
 --clients prints JSON with connection IDs and optional self-reported labels. Use --to ID first
 to select one live connection. IDs expire on disconnect. Targeted requests are never kept or rerouted.
+send queues a private Markdown snapshot (up to 4,194,304 UTF-16 units) for one paired inbox.
+To open a file named send, use sidelit -- send.
+Use sidelit-host devices for labels. Repeat with the same --key and payload for safe retries.
+--status reports the last acknowledgment. Even opened does not imply someone read it.
 For untargeted requests with no app connected, or none that answers, the running Sidelit host keeps the request and says
 so: the app lists it when it next connects, and nothing opens by itself. Each file is listed once.
 Exit codes: 0 queued or kept, 1 not opened or kept (no Sidelit host running, the app refused
@@ -113,7 +120,7 @@ Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host snapshot --session -- ABSOLUTE_MARKDOWN_PATH
        sidelit-host stop
        sidelit-host setup [--dry-run] [--json]
-       sidelit-host setup --tailnet [--remove] [--dry-run] [--json]
+       sidelit-host setup --tailnet [--owner-id=NUMBER | --remove] [--dry-run] [--json]
        sidelit-host pair
        sidelit-host devices
        sidelit-host unpair LABEL
@@ -146,10 +153,11 @@ setup      installs the Sidelit agent skill in ~/.agents/skills/sidelit (Codex, 
            --remove takes them out. Off unless you choose it, and separate from the plan
            hook. Nothing is typed into a terminal.
            With --tailnet it turns the opt-in tailnet listener on, or with --remove off, forgetting
-           every paired device. Off unless you choose it; Linux only for now. No Sidelit app uses
-           it yet.
+           every paired device. Off unless you choose it; Linux only for now. On a tagged
+           server, pin your numeric Tailscale user ID with --owner-id=NUMBER. Only your own
+           untagged devices can pair. Remove access before changing the owner.
 pair       prints a one-time code, valid for 10 minutes, with this machine's tailnet name and the
-           port, to pair a device. Needs the tailnet listener on and a host running.
+           port, to pair a device or an inbox-only reader. Needs the tailnet listener on and a host running.
 devices    lists the paired devices. unpair LABEL removes one and ends its connections.
 doctor     says whether a host is running, whether an app is connected, how many documents
            are waiting for one, where the sidelit links point, whether the skill and the Pi
@@ -199,6 +207,7 @@ fn main() {
                 USAGE
             }
             Some("review") => review(&args),
+            Some("send") => inbox::command(&args[1..]),
             _ => command(&args),
         },
         Some("serve") => serve(&args[1..]),

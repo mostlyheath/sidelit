@@ -540,6 +540,9 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
     if message.get("op") == Some(&json!("tailnetDrop")) {
         return json!({"v": VERSION, "dropped": host.tailnet.reap()});
     }
+    if let Some(op @ ("inboxSend" | "inboxStatus")) = message.get("op").and_then(Value::as_str) {
+        return crate::inbox::local_request(host, op, &message).unwrap_or_else(failed);
+    }
     // A distinct operation ensures an older host cannot silently ignore a target.
     let target = match message.get("op").and_then(Value::as_str) {
         Some("clients") => return json!({"v": VERSION, "clients":host.hub.clients()}),

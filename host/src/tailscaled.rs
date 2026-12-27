@@ -68,7 +68,12 @@ pub const TAGGED: &str = "this machine is a tagged node, which the listener does
 pub const NO_ADDRESS: &str = "Tailscale lists no tailnet address for this machine";
 
 /// The machine's own user, addresses, and name from `GET /localapi/v0/status`.
-pub fn own_from_status(status: &Value) -> Result<Own, &'static str> {
+#[cfg(test)]
+fn own_from_status(status: &Value) -> Result<Own, &'static str> {
+    status_for_owner(status, None)
+}
+
+fn status_for_owner(status: &Value, owner: Option<i64>) -> Result<Own, &'static str> {
     if status.get("BackendState").and_then(Value::as_str) != Some("Running") {
         return Err(NOT_RUNNING);
     }
@@ -76,14 +81,20 @@ pub fn own_from_status(status: &Value) -> Result<Own, &'static str> {
         .get("Self")
         .filter(|s| s.is_object())
         .ok_or(NOT_RUNNING)?;
-    if !tags_empty(me.get("Tags"))? {
-        return Err(TAGGED);
-    }
+    let tagged = !tags_empty(me.get("Tags"))?;
     let user = me
         .get("UserID")
         .and_then(Value::as_i64)
         .filter(|&u| u != 0)
         .ok_or(NOT_RUNNING)?;
+    // A tagged server has no human Self.UserID. Require an explicit local pin.
+    // Never let that pin override the actual owner of an untagged host.
+    let user = match (tagged, owner) {
+        (true, Some(id)) if id > 0 && id != user => id,
+        (true, _) => return Err(TAGGED),
+        (false, Some(id)) if id != user => return Err(NOT_RUNNING),
+        _ => user,
+    };
     let mut ips = Vec::new();
     for ip in me
         .get("TailscaleIPs")
@@ -261,8 +272,8 @@ fn dechunk(mut rest: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// `GET /localapi/v0/status` without its peers, read as the machine's own details.
-pub fn own() -> Result<Own, &'static str> {
-    own_from_status(&get(&socket(), "/localapi/v0/status?peers=false")?)
+pub fn own(owner: Option<i64>) -> Result<Own, &'static str> {
+    status_for_owner(&get(&socket(), "/localapi/v0/status?peers=false")?, owner)
 }
 
 /// `GET /localapi/v0/whois` for the address a connection came from.
@@ -388,6 +399,22 @@ mod tests {
             s["Self"]["Tags"] = tags;
             assert!(own_from_status(&s).is_ok());
         }
+    }
+
+    #[test]
+    fn tagged_servers_require_a_human_pin_and_still_reject_tagged_peers() {
+        let mut s = status();
+        assert!(status_for_owner(&s, Some(8)).is_err());
+        s["Self"]["Tags"] = json!(["tag:server"]);
+        s["Self"]["UserID"] = json!(12);
+        for invalid in [None, Some(0), Some(-1), Some(12)] {
+            assert!(status_for_owner(&s, invalid).is_err());
+        }
+        let user = status_for_owner(&s, Some(7)).unwrap().user;
+        let mut peer = whois();
+        assert!(same_person(&peer, user));
+        peer["Node"]["Tags"] = json!(["tag:server"]);
+        assert!(!same_person(&peer, user));
     }
 
     #[test]
