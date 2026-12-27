@@ -1,5 +1,6 @@
 import type { Nodes } from "mdast";
-import { assemble, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
+import { reindexBlocks } from "./render-anchor";
+import { type BlockEdit, assemble, isCompact, freezeTree, matchTarget, readingInput, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
 import { prosePreview } from "./prose";
 import { loadDocument, prepareParser } from "./loader";
 import { createRenderer, installMathSelection, type ScorroRenderer } from "./render";
@@ -29,6 +30,38 @@ const inset = 24;
 const grouped = new WeakMap<HTMLElement, HTMLElement[]>();
 export function blocksOf(page: HTMLElement) {
   return grouped.get(page) ?? page.children;
+}
+
+const layoutRevision = new WeakMap<HTMLElement, (doc: ScorroDocument) => void>();
+
+// Stage the changed blocks off-page. Grouped pages keep an ordered array in
+// addition to the actual DOM. Unchanged nodes and native ranges stay mounted.
+export function patchPage(page: HTMLElement, view: HTMLElement, previous: ScorroDocument,
+  next: ScorroDocument, { first, remove, fragment }: BlockEdit) {
+  const blocks = grouped.get(page) ?? Array.from(page.children) as HTMLElement[];
+  const anchor = blocks[first];
+  const parent = anchor?.parentElement;
+  if (!parent || (parent !== page && (parent.parentElement !== page || !parent.classList.contains("sc-batch")))) return false;
+  const removed = blocks.slice(first, first + remove);
+  if (removed.some(el => !page.contains(el))) return false;
+  const renderer = createRenderer(fragment);
+  const added = fragment.root.children.map((_, i) => renderer.renderBlock(i));
+  const shift = added.length - remove;
+  const spot = view.scrollTop > 0 ? place(view, page) : undefined;
+  if (!reindexBlocks(previous, next, page, blocks, first, remove, added)) return false;
+  anchor.before(...added);
+  for (const old of removed) {
+    const group = old.parentElement!;
+    old.remove();
+    arrivals.get(page)?.delete(old);
+    if (group !== page && !group.childElementCount) {
+      arrivals.get(page)?.delete(group);
+      group.remove();
+    }
+  }
+  layoutRevision.get(page)?.(next);
+  if (spot && spot.block >= first + remove) reveal(view, page, { ...spot, block: spot.block + shift });
+  return true;
 }
 
 // Avoid repeatedly retaining a full report's line boxes when skimming files
@@ -100,7 +133,8 @@ const eagerBlockLimit = 8192;
 // without retaining the returned text. Idle time catches up on missed groups.
 // Deferred pages instead measure a child to lay out just its skipped subtree.
 function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal, eagerGroups: boolean) {
-  const blocks = doc.root.children;
+  let blocks = doc.root.children;
+  layoutRevision.set(page, next => { blocks = next.root.children; });
   // Record groups as they are built. A live class collection rescans the
   // article after each append.
   const groups: HTMLElement[] = [];
@@ -158,6 +192,7 @@ function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal,
   signal.addEventListener("abort", () => {
     cancel();
     remeasure.delete(page);
+    layoutRevision.delete(page);
   }, { once: true });
   return { groups, schedule, finish: () => observer?.disconnect() };
 }
@@ -444,7 +479,7 @@ export function scrollToMatch(view: HTMLElement, element: Element, range?: Range
 
 /** Track the passage through late font, container and content resizes. */
 export function observePosition(el: HTMLElement, article: HTMLElement, onChange?: (spot: Place, progress: number) => void) {
-  let previous: { place: Place; top: number; height: number; width: number; count: number } | undefined;
+  let previous: { place: Place; element: Element; top: number; height: number; width: number; count: number } | undefined;
   let frame = 0;
   function update() {
     frame = 0;
@@ -453,12 +488,13 @@ export function observePosition(el: HTMLElement, article: HTMLElement, onChange?
     const count = article.childElementCount;
     // ResizeObserver fires after layout. Reuse the previous frame's passage only if
     // the reader hasn't scrolled or followed a link in the meantime.
-    if (previous && count === previous.count && (width !== previous.width || height !== previous.height) &&
+    if (previous && count === previous.count && blocksOf(article)[previous.place.block] === previous.element &&
+      (width !== previous.width || height !== previous.height) &&
       el.scrollTop === Math.min(previous.top, height - el.clientHeight)) {
       reveal(el, article, previous.place);
     }
     const spot = place(el, article);
-    previous = { place: spot, top: el.scrollTop, height, width, count };
+    previous = { place: spot, element: blocksOf(article)[spot.block], top: el.scrollTop, height, width, count };
     const fraction = el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight);
     onChange?.(spot, Math.min(1, Math.max(0, fraction)));
   }

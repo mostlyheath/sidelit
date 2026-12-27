@@ -170,59 +170,103 @@ const completeDocuments = new WeakSet<ScorroDocument>();
 
 // Keep one original per block, never a chain of previous revisions. The
 // source tree is frozen. Translate its nested positions only when requested.
-const origins = new WeakMap<ScorroDocument, { nodes: Root["children"]; offsets: Int32Array; source: string }>();
+const origins = new WeakMap<ScorroDocument, { nodes: Root["children"]; offsets: Int32Array; rows?: Int32Array; source: string }>();
 
-function translated(node: Nodes, delta: number, input: string): Nodes {
+function translated(node: Nodes, delta: number, rows: number, input: string): Nodes {
   const compact = node.type === "paragraph" && lines.get(node);
   if (compact) return compactParagraph(input, {
-    ...compact, offset: compact.offset + delta, end: compact.end + delta,
+    ...compact, line: compact.line + rows, offset: compact.offset + delta, end: compact.end + delta,
   });
   const copy = { ...node };
   if (node.position) {
     const { start, end } = node.position;
     copy.position = Object.freeze({
-      start: Object.freeze({ ...start, offset: start.offset === undefined ? undefined : start.offset + delta }),
-      end: Object.freeze({ ...end, offset: end.offset === undefined ? undefined : end.offset + delta }),
+      start: Object.freeze({ ...start, line: start.line + rows, offset: start.offset === undefined ? undefined : start.offset + delta }),
+      end: Object.freeze({ ...end, line: end.line + rows, offset: end.offset === undefined ? undefined : end.offset + delta }),
     });
   }
   if ("children" in copy) {
-    copy.children = copy.children.map(child => translated(child, delta, input)) as typeof copy.children;
+    copy.children = copy.children.map(child => translated(child, delta, rows, input)) as typeof copy.children;
     Object.freeze(copy.children);
   }
   return Object.freeze(copy);
 }
 
-function translatedBlock(node: Root["children"][number], delta: number, input: string) {
+function translatedBlock(node: Root["children"][number], delta: number, rows: number, input: string) {
   let value: Root["children"][number] | undefined;
-  return () => value ??= translated(node, delta, input) as Root["children"][number];
+  return () => value ??= translated(node, delta, rows, input) as Root["children"][number];
 }
 
-// The verified edit preserves line count and all block boundaries.
-export function replaceParagraph(previous: ScorroDocument, input: ScorroInput, index: number, paragraph: Paragraph): ScorroDocument | undefined {
+export interface BlockEdit {
+  first: number;
+  remove: number;
+  offset: number;
+  line: number;
+  lineDelta: number;
+  fragment: ScorroDocument;
+}
+
+// Preserve sparse index entries as well as the ranges of verified prose.
+// The replacement is ordinary mdast, so it does not join either prose run.
+function spliceRuns(runs: readonly number[], first: number, remove: number, count: number) {
+  const next: number[] = [];
+  const end = first + remove, shift = count - remove;
+  for (let i = 0; i < runs.length; i += 2) {
+    const a = runs[i], b = runs[i + 1];
+    if (a < first) next.push(a, Math.min(b, first));
+    if (b > end) next.push(Math.max(a, end) + shift, b + shift);
+  }
+  return next;
+}
+
+export function replaceParagraph(previous: ScorroDocument, input: ScorroInput, index: number, paragraph: Paragraph) {
+  return revise(previous, input, index, 1, [paragraph], 0);
+}
+
+export function replaceBlocks(previous: ScorroDocument, input: ScorroInput, edit: BlockEdit) {
+  const { first, remove, fragment, offset, line, lineDelta } = edit;
+  const added = fragment.root.children.map(node =>
+    translated(node, offset, line - 1, input.text) as Root["children"][number]);
+  return revise(previous, input, first, remove, added, lineDelta, edit);
+}
+
+function revise(previous: ScorroDocument, input: ScorroInput, index: number, remove: number,
+  added: Root["children"], lineDelta: number, edit?: BlockEdit): ScorroDocument | undefined {
   const delta = input.text.length - previous.input.text.length;
   const root = previous.root, position = root.position;
-  if (!position || position.end.offset === undefined || root.children.length > 32768) return;
+  const length = root.children.length - remove + added.length;
+  if (!position || position.end.offset === undefined || length > 32768) return;
   const base = origins.get(previous);
   const nodes = (base?.nodes ?? root.children).slice();
-  nodes[index] = paragraph;
-  const offsets = base?.offsets.slice() ?? new Int32Array(nodes.length);
-  offsets[index] = 0;
+  nodes.splice(index, remove, ...added);
+  const offsets = new Int32Array(length);
+  const rows = lineDelta || base?.rows ? new Int32Array(length) : undefined;
   const children = nodes.slice();
-  for (let i = 0; i < nodes.length; i++) {
-    if (i > index) offsets[i] += delta;
-    if (offsets[i]) Object.defineProperty(children, i, { get: translatedBlock(nodes[i], offsets[i], input.text) });
+  for (let i = 0; i < length; i++) {
+    if (i >= index && i < index + added.length) continue;
+    const suffix = i >= index;
+    const original = suffix ? i + remove - added.length : i;
+    const shift = offsets[i] = (base?.offsets[original] ?? 0) + (suffix ? delta : 0);
+    const lines = rows ? rows[i] = (base?.rows?.[original] ?? 0) + (suffix ? lineDelta : 0) : 0;
+    if (shift || lines) Object.defineProperty(children, i, { get: translatedBlock(nodes[i], shift, lines, input.text) });
   }
-  const end = Object.freeze({ ...position.end, offset: position.end.offset + delta,
-    column: position.end.column + (position.end.line === paragraph.position!.end.line ? delta : 0) });
+  let column = position.end.column;
+  if (edit && index + remove === root.children.length) column = edit.fragment.root.position!.end.column;
+  else if (!edit && position.end.line === added[0].position!.end.line) column += delta;
+  const end = Object.freeze({ line: position.end.line + lineDelta, column, offset: position.end.offset + delta });
   Object.freeze(children);
   const updated = Object.freeze({ ...root, children, position: Object.freeze({ start: position.start, end }) });
-  const doc = Object.freeze({ input, root: updated, headings: previous.headings, partial: false });
-  origins.set(doc, { nodes, offsets, source: base?.source ?? previous.input.text });
+  const headings = edit ? outline(nodes) : previous.headings;
+  const doc = Object.freeze({ input, root: updated, headings, partial: false });
+  origins.set(doc, { nodes, offsets, rows, source: base?.source ?? previous.input.text });
   const runs = proseRuns.get(previous);
-  if (runs) proseRuns.set(doc, runs);
+  if (runs) proseRuns.set(doc, edit ? spliceRuns(runs, index, remove, added.length) : runs);
   const cache = indices.get(previous)?.slice();
   if (cache) {
-    delete cache[index];
+    if (edit) {
+      cache.length = root.children.length;
+      cache.splice(index, remove, ...new Array(added.length));
+    } else delete cache[index];
     indices.set(doc, cache);
   }
   completeDocuments.add(doc);
@@ -239,11 +283,11 @@ export function readingInput(source: ScorroInput | ScorroDocument) {
   return { input: source.input, prepared: source };
 }
 
-export function assemble(input: ScorroInput, root: Root, partial = false, prose?: readonly number[]): ScorroDocument {
+function outline(nodes: Root["children"]) {
   // GitHub-style slugs, reserving generated suffixes as well as literal ones.
   const taken = new Map<string, number>();
   const headings: ScorroHeading[] = [];
-  root.children.forEach((node, block) => {
+  nodes.forEach((node, block) => {
     if (node.type !== "heading") return;
     const title = plainText(node).trim();
     const base = title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-") || "section";
@@ -254,9 +298,14 @@ export function assemble(input: ScorroInput, root: Root, partial = false, prose?
     if (id !== base) taken.set(id, 0);
     headings.push(Object.freeze({ id, title, depth: node.depth, block }));
   });
+  return Object.freeze(headings);
+}
+
+export function assemble(input: ScorroInput, root: Root, partial = false, prose?: readonly number[]): ScorroDocument {
+  const headings = outline(root.children);
   Object.freeze(root.children);
   Object.freeze(root);
-  const doc = Object.freeze({ input, root, headings: Object.freeze(headings), partial });
+  const doc = Object.freeze({ input, root, headings, partial });
   if (prose?.length) proseRuns.set(doc, prose);
   if (!partial) completeDocuments.add(doc);
   return doc;
@@ -365,16 +414,23 @@ export function findMatches(doc: ScorroDocument, query: string, limit = 1000) {
   // entities are decoded. Each letter/number run therefore occurs intact
   // in the source. Only reject a batch on absence, never accept a hit here.
   const runs = proseRuns.get(doc);
-  const word = runs && needle.match(/[\p{L}\p{N}]{2,}/gu)?.reduce((a, b) => a.length >= b.length ? a : b);
+  const words = runs && needle.match(/[\p{L}\p{N}]{2,}/gu);
+  const word = words?.reduce((a, b) => a.length >= b.length ? a : b);
   const required = word && new RegExp(word, "iu");
-  const blocks = doc.root.children;
+  // A recurring section title can contain the longest word in every
+  // batch. Check one other word before materializing all its paragraphs.
+  const other = words?.find(w => w !== word && w.length >= 4);
+  const secondary = other && new RegExp(other, "iu");
+  const base = origins.get(doc);
+  const blocks = base?.nodes ?? doc.root.children;
   for (let block = 0, run = 0; block < blocks.length; block++) {
     if (required && runs && block === runs[run]) {
       const end = runs[run + 1];
       run += 2;
-      const startOffset = blocks[block].position!.start.offset!;
-      const endOffset = blocks[end - 1].position!.end.offset!;
-      if (!required.test(doc.input.text.slice(startOffset, endOffset))) {
+      const startOffset = blocks[block].position!.start.offset! + (base?.offsets[block] ?? 0);
+      const endOffset = blocks[end - 1].position!.end.offset! + (base?.offsets[end - 1] ?? 0);
+      const source = doc.input.text.slice(startOffset, endOffset);
+      if (!required.test(source) || (secondary && !secondary.test(source))) {
         block = end - 1;
         continue;
       }

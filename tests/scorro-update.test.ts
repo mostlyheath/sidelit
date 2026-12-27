@@ -93,3 +93,60 @@ describe("incremental snapshots", () => {
     expect(updateDocument(first, { ...next, id: "other" }).headings).not.toBe(first.headings);
   });
 });
+
+describe("structural updates", () => {
+  it.each(["\n", "\r\n"])("matches fresh trees across block insertion, replacement and removal (%j)", eol => {
+    const render = (section: string) => ["# Start", section, "## End", "Tail marker.", "[link]: dest.md"]
+      .filter(Boolean).join("\n\n").replaceAll("\n", eol);
+    const initial = parseDocument(input(render("First."), "0"));
+    let doc = initial;
+    for (const [i, section] of ["First.\n\nAdded **word**.", "## End", "## End\n\n- Alpha\n- Beta",
+      "## End\n\n- Alpha\n- Beta\n- Gamma", "## End\n\n| Name |\n| --- |\n| One |",
+      "## End\n\n| Name |\n| --- |\n| 東京 |\n| Two |", "## Renamed", "", "Back.", "Back again."].entries()) {
+      const next = input(render(section), String(i + 1));
+      findMatches(doc, "Tail marker");
+      doc = updateDocument(doc, next);
+      expect(doc.root.children[0], section).toBe(initial.root.children[0]);
+      expect(doc.root).toEqual(parseTree(next.text));
+      expect(doc.headings).toEqual(parseDocument(next).headings);
+      const [match] = findMatches(doc, "Tail marker").matches;
+      expect(sourceRanges(doc, match)?.[0].start).toBe(next.text.indexOf("Tail marker"));
+      expect(findMatches(doc, "Gamma").matches.length).toBe(Number(section.includes("Gamma")));
+    }
+  });
+
+  it("retains compact suffixes and precise indexed hits across line shifts", () => {
+    const original = scorroReport(30);
+    const first = parseDocument(input(original, "1"));
+    const revised = original.replace("## Observation 9", "Extra paragraph.\n\n## Observation 9");
+    const next = updateDocument(first, input(revised));
+    expect(next.root.children[0]).toBe(first.root.children[0]);
+    const [hit] = findMatches(next, "Exposure 20.5").matches;
+    expect(isCompact(next.root.children[hit.block])).toBe(true);
+    expect(sourceRanges(next, hit)?.[0].start).toBe(revised.indexOf("Exposure 20.5"));
+    const again = updateDocument(next, input(revised.replace("## Observation 15", "# Longer heading"), "3"));
+    expect(again.root).toEqual(parseTree(again.input.text));
+    expect(next.root).toEqual(parseTree(revised));
+  });
+
+  it.each([["# Start\n\nA", "## New\n\nA"], ["# Start\n\nA", "# Start\n\nA\n\nNew."],
+    ["# Start\n\nA\n", "# Start\n\n## Last\n"], ["# Start\n\nA\n\nB", "# Start\n\nA"],
+    ["# Start\n\nA\n\nB", "A\n\nB"], ["A\n\nB", "# Start\n\nA\n\nB"]])(
+    "keeps file boundaries exact for %j", (a, b) => {
+      expect(updateDocument(parseDocument(input(a, "1")), input(b))).toEqual(parseDocument(input(b)));
+    });
+
+  it.each([["Plain\n\n\tcode", "Plain\n\n1. Item\n\n\tcode"],
+    ["- Item\n\nBetween\n\n    code", "- Item\n\n    code"],
+    ["- One\n\nDivider\n\n- Two", "- One\n\n- Two"],
+    ["# A\n\nPlain\n\n[ref]: url", "# A\n\n[ref]\n\n[ref]: url"],
+    ["# A\n\nPlain\n\nTail", "# A\n\n~~~\n\nTail"],
+    ["# A\n\nPlain\n\nTail", "# A\n\n<div>\n\nTail"],
+    ["# A\n\nPlain\n\nTail", "# A\n\n    indented\n\nTail"]])(
+    "reparses ambiguous Markdown for %j", (a, b) => {
+      const first = parseDocument(input(a, "1"));
+      const next = updateDocument(first, input(b));
+      expect(next.root.children[0]).not.toBe(first.root.children[0]);
+      expect(next).toEqual(parseDocument(input(b)));
+    });
+});

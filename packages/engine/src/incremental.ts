@@ -1,4 +1,5 @@
-import { freezeTree, replaceParagraph, type ScorroDocument, type ScorroInput } from "./document";
+import type { Nodes, Root } from "mdast";
+import { assemble, freezeTree, replaceBlocks, replaceParagraph, type BlockEdit, type ScorroDocument, type ScorroInput } from "./document";
 import { proseLine, expandLine } from "./prose";
 
 // Check the actual snapshots, even when the host has its own edit ranges.
@@ -7,10 +8,7 @@ import { proseLine, expandLine } from "./prose";
 export function paragraphEdit(previous: ScorroDocument, input: ScorroInput) {
   const { text } = input, old = previous.input.text;
   if (previous.partial || previous.input.id !== input.id || old === text) return;
-  let first = 0;
-  while (first + 16384 <= old.length && old.slice(first, first + 16384) === text.slice(first, first + 16384))
-    first += 16384;
-  while (first < old.length && old.charCodeAt(first) === text.charCodeAt(first)) first++;
+  const first = difference(old, text);
 
   const nodes = previous.root.children;
   let low = 0, high = nodes.length;
@@ -54,4 +52,112 @@ export function paragraphEdit(previous: ScorroDocument, input: ScorroInput) {
   freezeTree(paragraph);
   const doc = replaceParagraph(previous, input, low, paragraph);
   if (doc) return { doc, block: low, ...change };
+}
+
+function difference(old: string, text: string) {
+  let first = 0;
+  while (first + 16384 <= old.length && old.slice(first, first + 16384) === text.slice(first, first + 16384))
+    first += 16384;
+  while (first < old.length && old.charCodeAt(first) === text.charCodeAt(first)) first++;
+  return first;
+}
+
+// A fragment parsed without the rest of the file must neither supply nor
+// consume definitions, nor leave an open construct at either boundary.
+function local(node: Nodes): boolean {
+  switch (node.type) {
+    case "text": case "inlineCode": case "break": return true;
+    case "heading": case "paragraph": case "emphasis": case "strong": case "delete":
+    case "list": case "listItem": case "table": case "tableRow": case "tableCell":
+      return node.children.every(local);
+    default: return false;
+  }
+}
+
+const blank = /\r?\n\r?\n$/;
+function isolated(text: string, at: number) {
+  return !at || blank.test(text.slice(Math.max(0, at - 4), at));
+}
+
+type Plan = Omit<BlockEdit, "fragment"> & { source: ScorroInput };
+
+// Start at a known top-level boundary. End at the first unchanged block
+// whose entire suffix still matches and is separated by a blank line.
+export function blockPlan(previous: ScorroDocument, input: ScorroInput): Plan | undefined {
+  const old = previous.input.text, text = input.text;
+  if (previous.partial || previous.input.id !== input.id || old === text) return;
+  const nodes = previous.root.children;
+  if (!nodes.length || nodes.length > 32768) return;
+  const change = difference(old, text);
+  let low = 0, high = nodes.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const start = nodes[mid].position?.start.offset;
+    if (start === undefined) return;
+    if (start <= change) low = mid + 1;
+    else high = mid;
+  }
+  if (!low) return;
+  const first = low - 1;
+  const start = nodes[first].position!.start;
+  const offset = start.offset!;
+  if (start.column !== 1 || !isolated(old, offset)) return;
+  const delta = text.length - old.length;
+  for (let end = first; end <= Math.min(first + 16, nodes.length); end++) {
+    const boundary = nodes[end]?.position?.start;
+    const to = boundary?.offset ?? old.length, next = to + delta;
+    if (Math.max(to, next) - offset > 8192) return;
+    if (next < offset || (boundary && (boundary.column !== 1 || !isolated(old, to) || !isolated(text, next)))) continue;
+    if (old.slice(to) !== text.slice(next)) continue;
+    // Indented code can become a continuation of a preceding list even
+    // though its mdast position starts at column one.
+    if ((!first && end === nodes.length) || (boundary && /[ \t]/.test(old[to]))) return;
+    const fragment = text.slice(offset, next), removed = old.slice(offset, to);
+    // A bracket can resolve against a remote definition. A BOM or metadata
+    // delimiter can change meaning when parsed at a synthetic file start.
+    if (/^[\uFEFF]|^(?:---|\+\+\+)[ \t]*(?:\r?\n|$)/.test(text.slice(offset)) ||
+        /\[|\r(?!\n)/.test(fragment) || /\r(?!\n)/.test(removed)) return;
+    for (let i = first; i < end; i++) if (!local(nodes[i])) return;
+    const count = (value: string) => value.split("\n").length - 1;
+    return { first, remove: end - first, offset, line: start.line, lineDelta: count(fragment) - count(removed),
+      source: Object.freeze({ ...input, text: fragment.split("").join("") }) };
+  }
+}
+
+// Reuse the verified prose grammar for short runs of headings and
+// paragraphs. Lists and tables still use the regular Markdown parser.
+export function simpleFragment({ source }: Plan) {
+  const { text } = source;
+  const children: Root["children"] = [];
+  const row = /([^\r\n]+)(\r?\n\r?\n|\r?\n?$)/y;
+  const links = new Set<string>();
+  let line = 1, column = 1;
+  while (row.lastIndex < text.length) {
+    const offset = row.lastIndex;
+    const match = row.exec(text);
+    if (!match || children.length === 16) return;
+    const parsed = proseLine(match[1], offset, line, links);
+    if (!parsed) return;
+    children.push(expandLine(match[1], parsed));
+    line += match[2].split("\n").length - 1;
+    column = match[2] ? 1 : match[1].length + 1;
+  }
+  const root: Root = { type: "root", children, position: {
+    start: { line: 1, column: 1, offset: 0 }, end: { line, column, offset: text.length },
+  } };
+  freezeTree(root);
+  return assemble(source, root);
+}
+
+export function finishBlocks(previous: ScorroDocument, input: ScorroInput, plan: Plan, fragment: ScorroDocument) {
+  const added = fragment.root.children;
+  if (added.length > 16 || added.some(n => n.position?.start.column !== 1 || !local(n))) return;
+  const { first, remove } = plan;
+  const before = previous.root.children[first - 1], after = previous.root.children[first + remove];
+  // Lists of the same kind can merge even across blank lines.
+  if ((before?.type === "list" && (added[0] ?? after)?.type === "list") ||
+      (after?.type === "list" && added.at(-1)?.type === "list")) return;
+  const edit = { ...plan, fragment };
+  const doc = replaceBlocks(previous, input, edit);
+  if (doc) return { doc, edit };
 }

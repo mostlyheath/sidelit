@@ -46,11 +46,18 @@ await reader.open(draft);
 const next = await reader.update({ ...draft, revision: "2", text: "# Log\n\nThe sky was cloudy." });
 const [weather] = reader.find("cloudy").matches;
 if (weather) reader.reveal(weather);
+
+await reader.update({
+  ...draft, revision: "3",
+  text: "# Log\n\n## Conditions\n\nThe sky was cloudy.\n\n- Wind rising\n- Light rain",
+});
 ```
 
-A verified text change inside one isolated, single-line paragraph can keep the page mounted and emit a single `ready` event. Existing emphasis and full reference links can stay in that paragraph. Keep the reader's DOM under its control. Edits to Markdown syntax, multiple blocks, local figures and other unsupported cases take the ordinary `open` path, which resets the scroll position. Use a passage anchor to return to a location across revisions. Obtain fresh matches and reading places after updating.
+A verified change emits a single `ready` event. A text edit in an isolated paragraph can preserve even the text node. Scorro can also insert, remove or replace isolated paragraphs, headings, lists and tables. It keeps unaffected blocks mounted and adjusts the outline, fragment links, search index and source positions. Keep the reader's DOM under its control.
 
-An identical snapshot with the current revision returns the current model. Changing its text without changing the revision fails. A signal already aborted leaves the page alone. The in-place change is synchronous, while a full reopen can be canceled during loading.
+The structural optimization checks blank-line boundaries and handles up to 16 old and 16 new blocks within 8,192 UTF-16 units per side. Simple paragraphs and headings can update synchronously. For lists and tables a worker parses the changed region while the existing page remains usable. A later valid update, open or close cancels that work. An aborted update rejects with `AbortError`.
+
+An identical snapshot with the current revision returns the current model. Changing its text without changing the revision fails. Changes with uncertain boundaries or dependencies, such as merging two lists, changing definitions or editing documents with local figures, use the ordinary `open` path. This resets the scroll position. Keep a passage anchor for navigation across revisions and obtain fresh search results and reading places after updating.
 
 For a DOM-free host, import `updateDocument(previous, input)` from `@sidelit/scorro`. Pass the original complete model and a full snapshot. The result is immutable and the previous model remains usable. The fallback runs a synchronous parse, so prefer the browser reader for large files on the UI thread.
 

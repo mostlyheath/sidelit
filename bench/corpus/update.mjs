@@ -13,9 +13,17 @@ const config = {
   build: { target: "safari16", outDir: resolve("test-results/scorro-update/site"), emptyOutDir: true },
 };
 const meridian = scorroReport(1280);
-const cases = {
+const manual = scorroManual();
+const structural = process.argv.includes("--structure");
+const cases = structural ? {
+  insertion: [meridian, meridian.replace("## Observation 640", "Another observation arrived.\n\n## Observation 640"),
+    "Another observation arrived"],
+  heading: [meridian, meridian.replace("## Observation 640", "### Revised observation"), "Revised observation"],
+  list: [manual, manual.replace("- Check `station-640`.", "- Check `station-640`.\n- Verify calibration."), "Verify calibration"],
+  table: [manual, manual.replace("| 640 | `ready` |", "| 640 | `ready` |\n| 640a | verified |"), "640a"],
+} : {
   meridian: [meridian, meridian.replace("Exposure 640.1. The plates", "Exposure 640.1. Revised plates"), "Revised plates"],
-  manual: [scorroManual(), scorroManual(1280, true), "after calibration"],
+  manual: [manual, scorroManual(1280, true), "after calibration"],
 };
 const rounds = Number(process.argv[2] ?? 5);
 assert(Number.isSafeInteger(rounds) && rounds > 0);
@@ -25,7 +33,7 @@ let browser;
 try {
   browser = await chromium.launch();
   for (const [name, [text, next, query]] of Object.entries(cases)) {
-    if (process.argv[3] === "--find") {
+    if (process.argv.includes("--find")) {
       await repeatedFind(browser, name, text, next);
       continue;
     }
@@ -71,7 +79,7 @@ try {
           return { blocks: doc.root.children.length, preserved: first.isConnected, ready, frames, indexed, native };
         }, method);
         assert.equal(metrics.preserved, method === "update");
-        if (method === "update") assert.equal(workers, started);
+        if (method === "update") assert.equal(workers - started, name === "list" || name === "table" ? 1 : 0);
         console.log(JSON.stringify({ name, bytes: Buffer.byteLength(next), chromium: browser.version(), round,
           method, workers: workers - started, ...metrics }));
         await page.close();

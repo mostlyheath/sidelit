@@ -144,11 +144,11 @@ interface Footnote {
 
 export function createRenderer(doc: ScorroDocument, options: RendererOptions = {}): ScorroRenderer {
   const blocks = doc.root.children;
-  const registerBlock = blockRegistry(doc, options.container);
+  const targets = new Map<string, number>();
+  const registerBlock = blockRegistry(doc, targets, options.container);
   const link = linkRenderer(options);
   const drawDiagram = diagramRenderer(options.signal);
   const headings = new Map<number, string>();
-  const targets = new Map<string, number>();
   for (const { block, id } of doc.headings) {
     headings.set(block, id);
     targets.set(id.toLowerCase(), block);

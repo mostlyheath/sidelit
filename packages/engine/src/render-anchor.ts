@@ -8,22 +8,22 @@ import { activeRange } from "./render-selection";
 // A surviving element must not keep its whole Markdown revision alive.
 const revisions = new WeakMap<ScorroDocument, object>();
 type Mount = { revision: object };
-const mounts = new WeakMap<HTMLElement, Mount>();
+const mounts = new WeakMap<HTMLElement, { mount: Mount; targets: Map<string, number> }>();
 const mounted = new WeakMap<HTMLElement, { mount: Mount; block: number }>();
 
-export function blockRegistry(doc: ScorroDocument, container?: HTMLElement) {
+export function blockRegistry(doc: ScorroDocument, targets: Map<string, number>, container?: HTMLElement) {
   if (doc.partial) return;
   let revision = revisions.get(doc);
   if (!revision) revisions.set(doc, revision = {});
   const mount = { revision };
-  if (container) mounts.set(container, mount);
+  if (container) mounts.set(container, { mount, targets });
   return (el: HTMLElement, block: number) => mounted.set(el, { mount, block });
 }
 
 // Transfer only the renderer that produced this paragraph. Sharing a
 // completed model between panes does not share a mutable mount.
 export function transferBlocks(previous: ScorroDocument, next: ScorroDocument, page: HTMLElement, el: HTMLElement, block: number) {
-  const mount = mounts.get(page), entry = mounted.get(el);
+  const mount = mounts.get(page)?.mount, entry = mounted.get(el);
   if (!mount || mount.revision !== revisions.get(previous) || entry?.mount !== mount || entry.block !== block) return false;
   mount.revision = {};
   revisions.set(next, mount.revision);
@@ -147,4 +147,43 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
   if (endContainer === page) end = offset;
   if (start === undefined || end === undefined) return;
   return createAnchor(doc, { block, start, end });
+}
+
+// The original renderer still handles delegated links. Keep its destination
+// map in sync, including footnote destinations beyond the edited region.
+export function reindexBlocks(previous: ScorroDocument, next: ScorroDocument, page: HTMLElement,
+  blocks: HTMLElement[], first: number, remove: number, added: HTMLElement[]) {
+  const state = mounts.get(page);
+  if (!state || state.mount.revision !== revisions.get(previous)) return false;
+  const { mount, targets } = state;
+  const shift = added.length - remove;
+  if (blocks.length !== previous.root.children.length) return false;
+  for (let i = first; i < (shift ? blocks.length : first + remove); i++) {
+    const entry = mounted.get(blocks[i]);
+    if (entry?.mount !== mount || entry.block !== i) return false;
+  }
+  // A heading can reserve a footnote slug (including a generated suffix).
+  // Let a full renderer recompute both sets if those names change.
+  if (targets.size > previous.headings.length) {
+    const reserved = (doc: ScorroDocument) => doc.headings.filter(h => h.id.startsWith("fn-")).map(h => h.id).join(" ");
+    if (reserved(previous) !== reserved(next)) return false;
+  }
+  for (const heading of previous.headings) targets.delete(heading.id);
+  if (shift) {
+    for (const [id, block] of targets) if (block >= first + remove) targets.set(id, block + shift);
+  }
+  for (let i = first; i < first + remove; i++) mounted.delete(blocks[i]);
+  blocks.splice(first, remove, ...added);
+  for (let i = first; i < (shift ? blocks.length : first + added.length); i++) {
+    const el = blocks[i];
+    mounted.set(el, { mount, block: i });
+    el.dataset.block = String(i);
+  }
+  for (const { id, block } of next.headings) {
+    targets.set(id, block);
+    if (blocks[block].dataset.anchor !== id) blocks[block].dataset.anchor = id;
+  }
+  mount.revision = {};
+  revisions.set(next, mount.revision);
+  return true;
 }

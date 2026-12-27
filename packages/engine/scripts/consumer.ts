@@ -22,6 +22,8 @@ const ready = reader.open(input).then(async doc => {
   const heading = host.querySelector("h1")!;
   await reader.update({ ...input, revision: "2", text: input.text.replace("First report", "Revised report") });
   if (!heading.isConnected || !reader.find("Revised").matches.length) throw Error("Incremental update failed");
+  await reader.update({ ...input, revision: "3", text: input.text.replace("First report.", "## Results\n\nRevised report.") });
+  if (!heading.isConnected || reader.document?.headings[1]?.id !== "results") throw Error("Heading insertion failed");
   const [match] = reader.find("needle").matches;
   if (!match || !reader.reveal(match)) throw Error("Could not reveal a search result");
   if (!createRenderer(doc).renderBlock(match.block).textContent?.includes("needle")) {

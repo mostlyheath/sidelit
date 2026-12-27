@@ -796,3 +796,109 @@ test("updates keep an untouched phrase selected in the edited text node and rebu
   });
   expect(result).toEqual({ quote: "harbour", correct: true, replaced: true });
 });
+
+test("structural edits preserve untouched nodes, move links and reindex a later cell in one pane", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, b, host, states, links }) => {
+    const source = (body: string) => ["# Start", "[Jump](#end)", body, "## End", "| Name |\n| --- |\n| Harbour |"]
+      .filter(Boolean).join("\n\n");
+    const first = await a.open({ id: "doc", revision: "0", text: source("Text.") });
+    await b.open(first);
+    const link = host.querySelector("a")!, heading = host.querySelector("h2")!;
+    const cell = host.querySelector("td")!.firstChild!;
+    document.getSelection()!.setBaseAndExtent(cell, 0, cell, 7);
+    const oldMatch = a.find("Harbour").matches[0];
+    states.length = 0;
+    const jumps = [];
+    for (const [i, body] of ["Text.\n\nAdded.", "## End", "## Renamed\n\n- First\n- Second",
+      "## Renamed\n\n- First\n- Third", "| A |\n| --- |\n| Extra |", "", "Final."].entries()) {
+      const text = source(body), revision = String(i + 1);
+      const doc = await a.update({ id: "doc", revision, text });
+      const selected = a.selection();
+      if (!heading.isConnected || !link.isConnected || !cell.isConnected || selected?.quote !== "Harbour" ||
+          selected.revision !== revision || selected.ranges[0].start !== text.indexOf("Harbour") ||
+          a.find("Harbour").matches[0].block !== selected.match.block) throw Error("Lost selection at " + i);
+      if (i === 1 && heading.dataset.anchor !== "end-1") throw Error("Duplicate slug");
+      if (i === 3 && host.querySelector("li:last-child")?.textContent !== "Third") throw Error("Old list");
+      if (i === 4 && host.querySelector("td")?.textContent !== "Extra") throw Error("Old table");
+      link.click();
+      const target = links.at(-1)!;
+      if (target.revision !== revision || target.block !== doc.headings.find(h => h.id === "end")?.block)
+        throw Error("Stale target");
+      jumps.push(target.block);
+    }
+    return { jumps, stages: states.map(s => s.stage), old: b.document === first && b.find("Text.").matches.length,
+      stale: a.reveal(oldMatch), final: a.find("Final.").matches.length };
+  });
+  expect(result).toEqual({ jumps: [4, 2, 4, 4, 3, 2, 3], stages: Array(7).fill("ready"), old: 1, stale: false, final: 1 });
+});
+
+test("bounded worker edits abort without displacing a newer revision", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, states }) => {
+    const input = { id: "log", revision: "a", text: "# Header\n\nOld sentence.\n\nTail." };
+    const first = await a.open(input);
+    const h = host.querySelector("h1")!;
+    const change = { ...input, revision: "b", text: input.text.replace("Old sentence.", "- One\n- Two") };
+    const controller = new AbortController();
+    const canceled = a.update(change, controller.signal).catch(e => e.name);
+    controller.abort();
+    const aborted = await canceled;
+    const unchanged = a.document === first && h.isConnected;
+    const pending = a.update(change).catch(e => e.name);
+    const latest = await a.update({ ...input, revision: "c", text: input.text.replace("Old", "New") });
+    const superseded = await pending;
+    const updated = h.isConnected && latest === a.document;
+    const closed = a.update(change).catch(e => e.name);
+    a.close();
+    return { aborted, unchanged, superseded, updated, closed: await closed, stale: states.some(s => s.revision === "b") };
+  });
+  expect(result).toEqual({ aborted: "AbortError", unchanged: true, superseded: "AbortError", updated: true,
+    closed: "AbortError", stale: false });
+});
+
+test("grouped edits preserve the visible passage and native Find through later blocks", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host }, text) => {
+    const input = { id: "report", revision: "1", text };
+    await a.open(input);
+    const target = a.find("Observation 110").matches[0];
+    a.goTo(target.block);
+    await new Promise(requestAnimationFrame);
+    const heading = host.querySelector<HTMLElement>('[data-block="' + target.block + '"]')!;
+    const top = heading.getBoundingClientRect().top;
+    const next = text.replace("## Observation 89", "Added paragraph.\n\n## Observation 89");
+    await a.update({ ...input, revision: "2", text: next });
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const distance = Math.abs(heading.getBoundingClientRect().top - top);
+    const shifted = a.find("Observation 110").matches[0];
+    document.getSelection()!.removeAllRanges();
+    const found = (window as Window & typeof globalThis & { find: (s: string) => boolean }).find("Hawthorn observatory archive");
+    const selected = a.selection();
+    return { same: heading.isConnected, distance, found, shifted: shifted.block === target.block + 1 &&
+      heading.dataset.block === String(shifted.block), mapped: selected?.ranges[0].start === next.indexOf("Hawthorn"),
+      reveal: a.reveal(shifted), stale: a.reveal(target) };
+  }, scorroReport(160));
+  expect(result).toMatchObject({ same: true, found: true, shifted: true, mapped: true, reveal: true, stale: false });
+  expect(result.distance).toBeLessThan(3);
+});
+
+test("structural updates shift footnote targets and reopen when heading slugs conflict", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, links, states }) => {
+    const input = { id: "log", revision: "1", text: "# Notes\n\nSee this.[^one]\n\nTail.\n\n[^one]: The note." };
+    await a.open(input);
+    const ref = host.querySelector<HTMLElement>("sup a")!;
+    const text = input.text.replace("Tail.", "Added.\n\nTail.");
+    await a.update({ ...input, revision: "2", text });
+    ref.click();
+    const preserved = ref.isConnected;
+    states.length = 0;
+    await a.update({ ...input, revision: "3", text: text.replace("Added.", "## fn-one") });
+    host.querySelector<HTMLElement>("sup a")!.click();
+    return { preserved, href: links.map(l => l.href), blocks: links.map(l => l.block),
+      revisions: links.map(l => l.revision), reopened: !ref.isConnected && states[0].stage === "loading" };
+  });
+  expect(result).toEqual({ preserved: true, href: ["#fn-one", "#fn-one-"], blocks: [4, 4], revisions: ["2", "3"], reopened: true });
+});

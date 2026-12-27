@@ -157,3 +157,26 @@ Run the [summary](../bench/corpus/update/summary.mjs) without arguments to check
 Ready ends at promise resolution. The frame measurement includes that interval and gives the browser time for layout. It does not measure display hardware. The supplied strings are already in the browser. Each update kept the original heading mounted, started zero workers and found the changed text. Native Find uses Chromium's `window.find`. The reader must map its selection to the correct revision and source offset. A quick reopen of a large report can defer offscreen layout, which moves work into the first native search.
 
 **Settled pages** · Native Find on the manual took 10.3 ms longer after updating than after reopening in the fresh-page run. A [separate comparison](../bench/corpus/update/find.jsonl) holds the reader and DOM constant. After one warmup pair it alternates editing and leaving the document alone, starting each search at the first heading. Over 20 pairs, median native Find took 119.05 ms after editing Meridian and 124.65 ms without an edit. The manual took 64.15 ms and 65.70 ms respectively. These results cover two fixtures in one browser.
+
+## Structural updates
+
+The same harness can insert a paragraph or change a heading in chapter 640 of Meridian. The manual cases add a list item and a table row at station 640. Use the two commands below to create fresh samples, or pass the recorded files to the summary directly.
+
+```sh
+pnpm --silent bench:scorro:update 3 --structure > /tmp/scorro-structure.jsonl
+pnpm --silent bench:scorro:update 10 --structure --find > /tmp/scorro-structure-find.jsonl
+pnpm exec node bench/corpus/update/summary.mjs /tmp/scorro-structure.jsonl /tmp/scorro-structure-find.jsonl
+```
+
+Headless Linux Chromium 159.0.8154.6, medians in milliseconds. The [three fresh-page pairs](../bench/corpus/update/structure.jsonl) per case compare updating an open reader with reopening the new revision. The [ten settled-page pairs](../bench/corpus/update/structure-find.jsonl) compare native Find after an edit with the same search on an idle page.
+
+| Edit | Update ready | Reopen ready | Native Find after update / reopen | Settled native Find after edit / idle |
+| --- | ---: | ---: | ---: | ---: |
+| Insert paragraph | 29.8 | 423.0 | 169.3 / 946.0 | 181.80 / 172.20 |
+| Rename and demote heading | 18.8 | 363.1 | 128.9 / 803.5 | 146.95 / 153.00 |
+| Add list item | 49.5 | 1,513.3 | 76.9 / 61.0 | 76.90 / 75.80 |
+| Add table row | 44.2 | 1,566.7 | 65.6 / 61.9 | 72.80 / 69.35 |
+
+All four operations preserved the original heading at the top of the document and mapped the last search target to the new source. The two report cases started no workers. Each manual edit used one worker for the replacement fragment. The measured time to ready includes reindexing later blocks after an insertion. It excludes painting and subsequent searches.
+
+The largest increase in median settled Find time was 9.6 ms for paragraph insertion. In the fresh-page comparison the manual's first native search took 15.9 ms longer after the list edit and 3.7 ms longer after the table edit. These small samples pass the local thresholds above but do not establish equal search performance.

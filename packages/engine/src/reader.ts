@@ -1,9 +1,10 @@
 import { resolveAnchor, type Resolution, type ScorroAnchor } from "./anchors";
 import { findMatches, readingInput, snapshot, validMatch, type ScorroDocument, type ScorroInput, type ScorroMatch } from "./document";
-import { paragraphEdit } from "./incremental";
+import { loadDocument } from "./loader";
+import { blockPlan, finishBlocks, paragraphEdit, simpleFragment } from "./incremental";
 import { hasFigures } from "./render";
 import { selectionAnchor, transferBlocks } from "./render-anchor";
-import { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, prepareReflow, reveal, scrollToMatch, type Place, type Stage } from "./surface";
+import { blocksOf, matchRange, mountPage, observePosition, patchPage, place, prepareDestination, prepareReflow, reveal, scrollToMatch, type Place, type Stage } from "./surface";
 
 export { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, prepareReflow, prepareReader, reveal, scrollToMatch } from "./surface";
 export type { Place, ReadingState, Stage } from "./surface";
@@ -34,7 +35,7 @@ export interface ScorroReader {
   readonly document: ScorroDocument | undefined;
   /** Resolves after the final append. Pass a completed document to reuse its parse. A new open cancels a pending one. */
   open(input: ScorroInput | ScorroDocument, signal?: AbortSignal): Promise<ScorroDocument>;
-  /** Replace the current snapshot. Safe prose edits keep the mounted page. Other changes use open. */
+  /** Replace the current snapshot. Verified local edits keep the mounted page. Other changes use open. */
   update(input: ScorroInput, signal?: AbortSignal): Promise<ScorroDocument>;
   find(query: string, limit?: number): { matches: ReaderMatch[]; truncated: boolean; tooLong?: boolean };
   selection(): ScorroAnchor | undefined;
@@ -84,10 +85,13 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
   let disposed = false, generation = 0;
   let doc: ScorroDocument | undefined;
   let complete = false;
+  let pending: AbortController | undefined;
   let release: (() => void) | undefined;
   const current = (key: Identity) => doc && key.id === doc.input.id && key.revision === doc.input.revision;
   const canceled = () => new DOMException("Reading was canceled.", "AbortError");
   function close() {
+    pending?.abort();
+    pending = undefined;
     generation++;
     release?.();
     release = undefined;
@@ -111,11 +115,33 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
 
   async function update(source: ScorroInput, signal?: AbortSignal) {
     const { input } = checked(source, signal);
+    pending?.abort();
+    pending = undefined;
     if (!complete || !doc) return open(input, signal);
     if (current(input)) return doc;
     // Local image grants and metadata belong to the original renderer.
-    const edit = !hasFigures(doc) && paragraphEdit(doc, input);
-    if (!edit) return open(input, signal);
+    if (hasFigures(doc)) return open(input, signal);
+    const edit = paragraphEdit(doc, input);
+    if (!edit) {
+      const previous = doc;
+      const plan = blockPlan(previous, input);
+      if (!plan) return open(input, signal);
+      // Keep the last complete page interactive while the worker parses
+      // only the bounded replacement. A later request always wins.
+      const controller = pending = new AbortController();
+      const abort = () => controller.abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      try {
+        const fragment = simpleFragment(plan) ?? await loadDocument(plan.source, controller.signal);
+        if (pending !== controller || controller.signal.aborted || doc !== previous) throw canceled();
+        const result = finishBlocks(previous, input, plan, fragment);
+        if (result && patchPage(page, view, previous, result.doc, result.edit)) return publish(result.doc);
+      } finally {
+        signal?.removeEventListener("abort", abort);
+        if (pending === controller) pending = undefined;
+      }
+      return open(input, signal);
+    }
     const elements = blocksOf(page);
     const paragraph = elements[edit.block];
     const leaf = paragraph?.childNodes[edit.child];
@@ -130,11 +156,15 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     while (start < length && before[start] === after[start]) start++;
     while (tail < length - start && before.at(-1 - tail) === after.at(-1 - tail)) tail++;
     leaf.replaceData(start, before.length - start - tail, after.slice(start, after.length - tail));
-    doc = edit.doc;
-    const { id, revision } = input;
+    return publish(edit.doc);
+  }
+
+  function publish(next: ScorroDocument) {
+    doc = next;
+    const { id, revision } = next.input;
     const total = doc.root.children.length;
     if (options.onState) queueMicrotask(() => {
-      if (doc === edit.doc) options.onState?.({ id, revision, stage: "ready", drawn: total, total, navigable: true });
+      if (doc === next) options.onState?.({ id, revision, stage: "ready", drawn: total, total, navigable: true });
     });
     return doc;
   }
