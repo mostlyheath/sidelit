@@ -2,6 +2,8 @@
 
 ## Production baseline
 
+The latest verified code in this series is [`d17d67b`](https://github.com/mostlyheath/sidelit/commit/d17d67b4e9a417b43f9e0a1e142154115796a3f5). Use that commit as the control for the next comparisons. The public 0.1.0 archives and the December 26 chart on the documentation site are separate snapshots.
+
 The starting point on 27 December 2026 was `ad7c76c` on GitHub main. The running bb plugin reported 0.1.0 from the local extension path. That identifier alone cannot establish the loaded script revision. The saved control bundle and the initial checkout build differed only in the three experimental CSS changes. Benchmark builds here do not install the plugin, update the hosted downloads or release Sidelit.
 
 [The engine](../packages/engine/README.md) owns immutable revisions, UTF-16 coordinates, search, anchors and the browser surface. [The adapters](architecture.md#resuming-in-scorro) own file access and user actions. bb and Tern can parse independent regions in Rust/Wasm inside the offline worker. JavaScript verifies boundaries and handles rejected syntax. The other readers can use the JavaScript worker. Keep previews provisional, ranges tied to the correct revision, HTML inert, and navigation and refresh under host control. See [safety rules](safety-invariants.md#scorro-reader).
@@ -16,6 +18,7 @@ The starting point on 27 December 2026 was `ad7c76c` on GitHub main. The running
 - `0084b6d` recorded memory through file switches and rejected two text projection experiments.
 - `0cd4894` recorded the decoder tradeoff and added position tests.
 - `829ade1` kept longer fenced code appends local within explicit size limits.
+- `d17d67b` kept paragraph selection available through a late resize or a queued scroll event at the same position.
 
 ## Opening and rendering
 
@@ -48,10 +51,10 @@ The timings use a shared Linux host. The file API in bb tests serves in-memory t
 
 ## Priorities
 
-1. Reduce the time spent loading the reader and waiting for its worker. Measure asset bytes, first paragraph, model completion, complete DOM, exact native match and indexed query separately. Check ordinary prose as a control. Monitor long tasks and retained memory through repeated switches.
-2. Measure search across opening and refresh in a live pane. Include typed, corrected, distinct and dense queries.
-3. Measure mounted appends around 32,768 units and repeated updates on longer answers. Explore retaining the code leaf, its selection and the incremental highlighter across appends.
-4. Investigate avoiding a second tree construction during worker transfer. Add irregular repository guides to the worker comparison. Recheck CommonMark, GFM, invalid inputs and exact source ranges before extending native coverage.
-5. Confirm on WebKit, the packaged embed, Sidelit and bb/Tern. Linux browser tests cannot establish behavior on a physical Mac. Keep the public API and examples aligned with shipped behavior.
+1. **Close the gap between first text and readiness on ordinary LF manuals.** Run the [bb opener](../bench/wasm-parser/README.md#opener-methodology) on fresh and repeat opens with `manual`, `crlf` and `prose`. Use separate `--stages` and `--trace-layout` runs to measure asset delivery, worker startup and layout. The worker completion message precedes model assembly. Time assembly separately before deciding whether to change the transfer format. Test the largest measured cost first. The offline worker already cuts full manual completion in the standalone comparison, but costs about 30 ms at first text. Check whether an earlier preview can recover that time without parsing the same section twice or trusting unresolved definitions.
+2. **Protect Find in the mounted reader.** Replay the [typing and correction sequence](../bench/corpus/find-typing.md) in a real bb frame, then run the six unrelated terms. Measure input to exact visible highlight before and after refresh. Compare with unrelated terms alone. Include a dense query and a Unicode query. Keep a separate native run so one search cannot warm layout for the other.
+3. **Measure what a person sees during a stream.** Append across the 8,192 and 32,768 unit boundaries with syntax coloring on and off. Track frame gaps, worker count, active Find and selection in the unchanged prefix. The model now takes about 1 ms per edit at 24,000 units. Profile rendering before increasing the limit or replacing the highlighter.
+
+For each candidate, repeat alternating pairs in a fresh run. Compare first text, full readiness, native and indexed search latency and time from open to the exact target. Include irregular repository guides and check retained memory over longer sessions. Confirm promising results in WebKit and on a physical Mac. Keep the existing parser differential, fallback, source range and security checks.
 
 No product decision is pending. Stable release, publishing and infrastructure changes remain separate decisions.

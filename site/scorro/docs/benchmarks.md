@@ -1,4 +1,4 @@
-Compare Scorro and markdown-it on three Markdown reports. The December 26 snapshot of `main` includes faster browser search. The downloadable 0.1.0 release still uses the earlier renderer.
+The chart compares Scorro and markdown-it on three Markdown reports using the December 26 snapshot and the 0.1.0 release. Separate December 27 trials cover [opening Windows files in bb](#windows-line-endings-in-bb), [editing a query](#typing-and-correcting-a-query) and [streaming code](#streaming-code).
 
 ## Browser timings
 
@@ -57,6 +57,39 @@ These [opening results](https://github.com/mostlyheath/sidelit/blob/f9c1fc4/benc
 In a [12-pair check on the manual](https://github.com/mostlyheath/sidelit/blob/f9c1fc4/bench/wasm-parser/results/bb-open-find.jsonl), median Scorro Find took 6.15 ms on both builds. Browser Find took 31.25 ms before and 30.45 ms after.
 
 A [separate refresh trial](https://github.com/mostlyheath/sidelit/blob/f9c1fc4/bench/wasm-parser/results/bb-refresh.jsonl) compared `69ab121` with `3a3cae1`. After one sentence changed, median refresh time fell from 235 to 11.6 ms for prose and from 644.4 to 15.9 ms for the manual. The newer reader kept Find open and updated the match count.
+
+## Windows line endings in bb
+
+The offline worker can now use the Rust parser on eligible sections with CRLF line endings. We compared `01477fe` and `1d34e6e` using the same 600-section manual in the built bb opener on Linux. The plugin was already loaded and a simulated host supplied the text from memory.
+
+| Median elapsed time | Before | After |
+| --- | ---: | ---: |
+| Fresh open to ready, Chromium | 814 ms | 637 ms |
+| Repeat open to ready, Chromium | 739 ms | 547 ms |
+| Open to visible indexed match, Chromium | 688 ms | 433 ms |
+| Open to visible indexed match, WebKit | 1,052 ms | 695 ms |
+
+The readiness rows use ten alternating pairs. Separate runs submitted a query as soon as Find was enabled and checked that the exact highlight in the final heading stayed visible through completion. That jump happened sooner in all ten Chromium pairs and all six WebKit pairs.
+
+Timing the query **after** readiness told a different story. Median input to visible match rose from 4.45 to 5.45 ms in Chromium and 26 to 27.5 ms in WebKit. Native browser Find varied across runs. These results apply to the CRLF workload. [See both runs and the exact search checks](https://github.com/mostlyheath/sidelit/blob/d17d67b/bench/wasm-parser/README.md#windows-line-endings-and-indexed-jumps).
+
+## Typing and correcting a query
+
+On a 1,280-section manual, the median time to search as someone typed **Hawthorn** fell from **6.49 to 2.60 ms**. A seven-query typo correction fell from **5.37 to 0.034 ms**. Scorro can reuse the blocks that matched an earlier prefix.
+
+Six unrelated searches immediately after the correction slowed from 5.69 to 7.38 ms. Those searches ran faster in isolation. The [two 60-pair runs and isolated controls](https://github.com/mostlyheath/sidelit/blob/d17d67b/bench/corpus/find-typing.md) compare the search implementation in `ad7c76c` with the changes in `01477fe`. The numbers above are confirmation medians for complete sequences of core API calls on a warm model. They exclude typing delays, drawing and scrolling.
+
+## Streaming code
+
+We appended 12 lines to a fenced code sample at the end of a report. Scorro checked each new revision against the previous one and kept the unchanged blocks. [Try the sample](/examples/#stream-a-code-sample) with a word split across chunks.
+
+| Starting code body | Earlier update | Source build | Source build p95 |
+| --- | ---: | ---: | ---: |
+| Empty | 5.48 ms | 0.24 ms | 0.64 ms |
+| 8,100 UTF-16 units | 8.22 ms | 0.61 ms | 2.10 ms |
+| 24,000 UTF-16 units | 14.74 ms | 1.05 ms | 1.57 ms |
+
+Each row reports the median and 95th percentile for model updates across 144 edits in a confirmation run. The empty sample compares against `ad7c76c`. The longer samples compare against `1d34e6e`, which already handled short fences. For the longest sample, all 12 updates **including indexed Find** took a median 14.30 ms, compared with 207.97 ms for 12 full parses with Find. These Node measurements exclude syntax coloring and layout. [Methods, limits and raw samples](https://github.com/mostlyheath/sidelit/blob/d17d67b/bench/corpus/update/stream-code.md).
 
 ## Updating an open document
 

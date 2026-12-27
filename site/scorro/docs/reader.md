@@ -24,7 +24,9 @@ document.querySelector("input").addEventListener("click", prepareReader);
 
 This assumes an empty, sized `main`, a file input and an `output` for progress. Calling `prepareReader()` on picker intent overlaps startup with file selection. It sends no document to the worker.
 
-The reader starts at `loading`. Large files may show a `preview` before `drawing` finishes. Definitions may be unresolved and a table can still be filling in. Wait for `open()` to resolve before using headings, search or selections. A successful open reaches `ready`. On `failed`, show a fallback.
+The reader starts at `loading`. Large files may show a `preview` before `drawing` finishes. Definitions may be unresolved and a table can still be filling in. A successful open reaches `ready`. On `failed`, show a fallback.
+
+With the 0.1.0 archive, wait for `open()` to resolve before searching. A [source build can search during drawing](/navigation/#search-during-opening) when `onState` reports `navigable`. In both builds, wait for readiness before reading `reader.document` or capturing a selection.
 
 ## Change the text
 

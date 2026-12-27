@@ -17,6 +17,39 @@ The query is trimmed. Empty input returns no matches. The maximum is 4,096 UTF-1
 
 `reveal` rejects matches from another revision. If precise positioning is unavailable for generated content, the reader can scroll to the containing block.
 
+## Search during opening
+
+With a [build from source](/updates/#build-from-source), you can open a report at a search result. Wait for `onState` to report `navigable`. At that point Find can search the whole model, even if the reader is still drawing the page. Some documents first become navigable at `ready`.
+
+This example jumps once so the final drawing event won't pull someone back after they scroll. Start with an empty, sized `main` as in the [quickstart](/quickstart/).
+
+```js
+import "@sidelit/scorro/page.css";
+import { createReader } from "@sidelit/scorro/reader";
+
+let pending = true;
+const reader = createReader(document.querySelector("main"), {
+  onState({ navigable }) {
+    if (!pending || !navigable) return;
+    pending = false;
+    const [hit] = reader.find("Harbour").matches;
+    if (hit) reader.reveal(hit);
+  },
+});
+await reader.open({
+  id: "log", revision: "1",
+  text: "# Field log\n\nWind rising.\n\n## Harbour\n\nHigh tide.",
+});
+```
+
+For a search box, keep the latest query while loading. Before the model is available, `find` returns an empty list with `truncated: true`. Wait for navigation to become available before reporting “no matches”. The 0.1.0 archive can use the [after-open example](#find-and-reveal).
+
+## Keep Find open across edits
+
+On the source build, keep the query string and call `reader.find(query)` again after each [completed update](/updates/). Use the new matches for navigation. A heading insertion can move a hit to a different block even when the words stay the same.
+
+Scorro can narrow a complete search as you type, reuse a short list of candidate blocks when you correct a suffix, and rescan changed blocks after an edit. An unrelated query or a truncated result can require a full scan. [See the measured typing and correction times](/benchmarks/#typing-and-correcting-a-query).
+
 ## Headings and links
 
 Each heading has a title, depth, fragment ID and block index. Use its block, even if hidden definitions precede it.

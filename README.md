@@ -75,6 +75,8 @@ Choose **Tools → Set Up Agents…** to install the [agent skill](skills/sideli
 
 [Markdown package](packages/engine) · [PDF package](packages/pdf) · [Vanilla JS, React and server examples](examples/scorro) · [Reproduce the benchmarks](bench/competitive)
 
+The [source build](site/scorro/docs/updates.md#build-from-source) adds incremental updates beyond the 0.1.0 downloads. Try [searching during opening](site/scorro/docs/navigation.md#search-during-opening) or [streaming Markdown](site/scorro/docs/updates.md#stream-markdown). The [engineering notes](docs/scorro-progress.md) track measurements, tradeoffs and next steps.
+
 To run the browser playground from this checkout, use `pnpm install --frozen-lockfile` and `pnpm scorro`, then open [localhost:5192](http://127.0.0.1:5192/).
 
 ## Updates and development

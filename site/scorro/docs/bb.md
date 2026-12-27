@@ -12,6 +12,8 @@ The plugin accepts saved UTF-8 Markdown up to 4 MiB and PDFs up to 64 MiB. Reque
 
 ## Follow a change
 
+On a long report, open **Find in document** as soon as the button becomes available. Enter a phrase near the end. Scorro waits for the full search model and can jump to the match while other sections are still drawing. Browser Find can only search text already on the page.
+
 Open Find and search for a phrase that appears twice. Edit one occurrence in your editor, save the file and choose **Refresh document** in Scorro. The query stays open and the count drops to one.
 
 The plugin checks the original host, root and path before and after reading the saved file. The sandbox can only request another copy of that file. Scorro [updates changed blocks](/updates/) where possible and reparses the document when a change could affect distant text. Reopen PDFs and [one-time handoffs](https://github.com/mostlyheath/sidelit/blob/main/docs/scorro-remote.md#refresh-a-saved-report) to see changes.
@@ -19,6 +21,8 @@ The plugin checks the original host, root and path before and after reading the 
 ## How the reader opens Markdown
 
 Short [prose documents](/render/#open-short-prose) can open directly. For other documents a worker can use the bundled Rust parser through WebAssembly for supported sections. The standard parser handles unsupported syntax and takes over if WebAssembly is unavailable. Authored HTML stays inert.
+
+The bb and Tern readers accept LF, Windows CRLF and mixed line endings without converting your file. The worker maps positions back to the original text, counting both characters in CRLF. A lone carriage return sends that section to the standard parser. [See opening and Find measurements](/benchmarks/#windows-line-endings-in-bb).
 
 Label fenced code blocks with a language such as `ts`, `rust` or `python`. In supported browsers, Scorro highlights code near the viewport using bundled grammars. Unknown languages and blocks over 32,768 UTF-16 units stay plain. You can still select and search the original text.
 

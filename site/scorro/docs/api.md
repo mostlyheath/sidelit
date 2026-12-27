@@ -69,7 +69,9 @@ For custom surfaces, see [loader and renderer](/render/).
 
 ## Source build on main
 
-These [incremental update APIs](/updates/) are available when building from source. The 0.1.0 archives above predate them.
+The [source build](/updates/#build-from-source) adds early navigation and [incremental updates](/updates/). The 0.1.0 archives above predate these features.
+
+The `onState` callback receives an optional `navigable` flag. When true, the reader supports `find`, `reveal`, `goTo`, `revealAnchor`, `location` and `restore`. See [search during opening](/navigation/#search-during-opening). The document and selection APIs still require readiness.
 
 | Method | Contract |
 | --- | --- |

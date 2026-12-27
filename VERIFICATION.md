@@ -1,5 +1,11 @@
 # Verification
 
+## Scorro opening, Find and streamed code (2026-12-27)
+
+- Through `d17d67b`, Linux passed type checking, 1,549 unit tests with five skipped, 29 Rust parser tests and six browser conformance runs of 694 examples each. The [line-ending differential](bench/wasm-parser/results/region-crlf.jsonl) added 1,096 CRLF and mixed cases. All 832 accepted cases matched the JavaScript tree and source positions. The others used fallback.
+- The first broad Chromium run passed 216 of 217 tests. After fixing the disappearing paragraph control, a 60-test confirmation and three repetitions of the [paragraph suite](browser/scorro-paragraph.spec.ts) passed. Chromium and WebKit verified the built bb and Tern readers with simulated hosts. The packed engine passed development and production checks.
+- See the [engineering record](docs/scorro-progress.md) for the paired measurements and limitations. These runs did not exercise a physical Mac or an installed app.
+
 ## Rex session cleanup (2026-12-26)
 
 On headless Linux, a private Rex server passed `real_rex_only_removes_an_empty_session_it_created`. A separate trial kept a live terminal, a renamed session, a borrowed session and another active tunnel. Killing just the forwarding process left an away tunnel. Rex marked it orphaned after about a minute, and the wrapper's retry removed it and the empty session.
