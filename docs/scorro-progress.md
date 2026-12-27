@@ -2,7 +2,7 @@
 
 ## Production baseline
 
-The latest verified code in this series is [`d17d67b`](https://github.com/mostlyheath/sidelit/commit/d17d67b4e9a417b43f9e0a1e142154115796a3f5). Use that commit as the control for the next comparisons. The public 0.1.0 archives and the December 26 chart on the documentation site are separate snapshots.
+The latest verified code in this series is [`7ee05ab`](https://github.com/mostlyheath/sidelit/commit/7ee05ab7e85810429254cf57cb598c690649c19b). Use that commit as the control for the next comparisons. The public 0.1.0 archives and the December 26 chart on the documentation site are separate snapshots.
 
 The starting point on 27 December 2026 was `ad7c76c` on GitHub main. The running bb plugin reported 0.1.0 from the local extension path. That identifier alone cannot establish the loaded script revision. The saved control bundle and the initial checkout build differed only in the three experimental CSS changes. Benchmark builds here do not install the plugin, update the hosted downloads or release Sidelit.
 
@@ -19,6 +19,18 @@ The starting point on 27 December 2026 was `ad7c76c` on GitHub main. The running
 - `0cd4894` recorded the decoder tradeoff and added position tests.
 - `829ade1` kept longer fenced code appends local within explicit size limits.
 - `d17d67b` kept paragraph selection available through a late resize or a queued scroll event at the same position.
+- `e379490` added optional PDF parser preparation while a file picker is open.
+- `60f38e1` retained in-code selections through verified appends to a mounted code sample.
+- `7ee05ab` accelerated papers with numeric citations and soft breaks and shortened the path to the first readable introduction.
+
+## Large research papers
+
+[The Markdown study](../bench/wasm-parser/papers.md) compares isolated parser and preview changes against `f51dba1`. The synthetic astronomy supplement varies citations and measurements and includes late links, Unicode, equations, tables and fences. These results do not cover every academic format.
+
+- The 1.11 MB bb paper reached its last indexed target in 608 ms instead of 1,208 ms in Chromium and 967 ms instead of 1,897 ms in Linux WebKit. Fresh Chromium first text fell from 379 to 239 ms and readiness from 1,836 to 1,085 ms. The first attempt made first text slower. The final reader can show an isolated heading and introduction before the next complex block. Numeric shortcut definitions still take the ordinary Markdown path.
+- On the 2.23 MB standalone paper, all 18 pairs improved first text and completion. In the final six pairs median first paragraph fell from 41 to 25 ms and completion from 2,282 to 1,585 ms. The longest frame interval increased from 57 to 79 ms and native Find after scrolling from 150 to 166 ms. Markdown-it finished in 1,405 ms and showed its first paragraph at 1,361 ms. The manual control in bb got earlier first text but showed mixed completion times.
+- The isolated numbered paper model fell from 308 to 39 ms. Both repository guides were slower in mixed runs and faster in isolation. The isolated plain report took 1.6 ms longer. [Mounted typing](../bench/wasm-parser/papers.md#indexed-find) did not consistently reproduce the manual's unrelated-query slowdown. After refreshing the paper, six unrelated queries following correction cost 3.5 ms more than the same six alone.
+- [PDF preparation](../bench/pdf/research/README.md) reads no bytes before selection. On a synthetic 1,200-page, 50.8 MiB file with a 350 ms picker pause, selection to first page improved in 47/48 Chromium and 12/12 WebKit pairs. Immediate selection saw little benefit. Local range reads saved memory but delayed opening and remain experimental. Limits remain 4,194,304 UTF-16 units in the Markdown core, 4 MiB of Markdown in bb and 64 MiB in the PDF opener.
 
 ## Opening and rendering
 
@@ -34,6 +46,8 @@ The [bb measurements](../bench/wasm-parser/README.md#isolating-the-three-css-cha
 
 ## Reusing an open document
 
+- [Mounted code](../bench/corpus/update/stream-mounted.md) retained selections in every confirmation series. Layout CPU over 12 visible appends fell from 75 to 47 ms for TypeScript and 89 to 66 ms for plain text. TypeScript took 5 ms longer to settle. Up to 128 text nodes share the original code element. Visible samples still require a fresh grammar pass.
+
 - [Long streamed code](../bench/corpus/update/stream-code.md) can now cross the ordinary structural limit on a verified append. At 24,000 units the confirmation median dropped from 14.74 to 1.05 ms per edit, with p95 falling from 34.07 to 1.57 ms. This still rescans the bounded fence. It leaves the general fragment parser and non-append edits at the original limits.
 - [Four paired memory runs](../bench/wasm-parser/README.md#retained-memory-when-switching-files) across eight file switches showed stable DOM counts and no remaining workers after Find. Used JS heap after closing the pane settled at 13.65 MiB in both builds, with the host and plugin still loaded.
 - Rejected two [cold Find experiments](../bench/corpus/find-typing.md#cold-text-projection). Projecting short groups directly saved 8–16% on the isolated manual. The mounted LF reader showed no indexed benefit and slower native calls. No change to production text projection.
@@ -43,7 +57,9 @@ The [bb measurements](../bench/wasm-parser/README.md#isolating-the-three-css-cha
 
 ## Verification and remaining gaps
 
-On headless Linux, the full unit run passed 1,549 tests with five skips. Type checking, 29 Rust parser tests with the session feature, the generated region and session comparisons, six sets of 694 browser conformance cases, packed delivery and position tests passed. The final bb and Tern artifacts passed the Chromium and WebKit verifiers. The locally packed engine passed development and production consumer checks.
+The paper work passed type checking, a 1,558-test unit run with five skips, and 81 focused tests after the final preview change. The generated comparisons, six 694-case Chromium conformance runs, revision guards, 109 Chromium integration tests and the Chromium and WebKit bb and Tern verifiers passed. The packed engine passed development and production smoke tests. The local site passed at 1,280, 390 and 320 pixels. The PDF example also ran against the 0.1.0 archive.
+
+In the earlier headless Linux baseline, the full unit run passed 1,549 tests with five skips. Type checking, 29 Rust parser tests with the session feature, the generated region and session comparisons, six sets of 694 browser conformance cases, packed delivery and position tests passed. The final bb and Tern artifacts passed the Chromium and WebKit verifiers. The locally packed engine passed development and production consumer checks.
 
 The broader Sidelit and playground Chromium suite passed 216 of 217 cases before the final fixes. The failed paragraph test exposed a button disappearing during late layout changes. Reproduced it with a resize, then traced a queued scroll event arriving at the same position. The control now rechecks the hovered paragraph on resize and hides when the reading pane actually moves. The [paragraph suite](../browser/scorro-paragraph.spec.ts) passed three repetitions including real scroll, keyboard, touch and Find dismissal. A separate 60-test confirmation covered paragraphs, embedded readers, streams, questions and technical content.
 
@@ -51,9 +67,9 @@ The timings use a shared Linux host. The file API in bb tests serves in-memory t
 
 ## Priorities
 
-1. **Close the gap between first text and readiness on ordinary LF manuals.** Run the [bb opener](../bench/wasm-parser/README.md#opener-methodology) on fresh and repeat opens with `manual`, `crlf` and `prose`. Use separate `--stages` and `--trace-layout` runs to measure asset delivery, worker startup and layout. The worker completion message precedes model assembly. Time assembly separately before deciding whether to change the transfer format. Test the largest measured cost first. The offline worker already cuts full manual completion in the standalone comparison, but costs about 30 ms at first text. Check whether an earlier preview can recover that time without parsing the same section twice or trusting unresolved definitions.
-2. **Protect Find in the mounted reader.** Replay the [typing and correction sequence](../bench/corpus/find-typing.md) in a real bb frame, then run the six unrelated terms. Measure input to exact visible highlight before and after refresh. Compare with unrelated terms alone. Include a dense query and a Unicode query. Keep a separate native run so one search cannot warm layout for the other.
-3. **Measure what a person sees during a stream.** Append across the 8,192 and 32,768 unit boundaries with syntax coloring on and off. Track frame gaps, worker count, active Find and selection in the unchanged prefix. The model now takes about 1 ms per edit at 24,000 units. Profile rendering before increasing the limit or replacing the highlighter.
+1. **Keep large papers responsive through the last frame.** Trace the [standalone paper](../bench/wasm-parser/papers.md#standalone-reader) on `7ee05ab`. Separate model assembly, garbage collection, drawing and style work. The synchronous parser improvement is much larger than the full-reader gain. Check the extra time in native Find after scrolling alongside overall completion. Protect the new early indexed jump, full copy and selection behavior.
+2. **Measure a broader set of papers.** Include dense inline equations, long linked bibliographies, scanned plates and documents near the existing size limits. Compare peak memory and first text on a physical Mac and lower-memory devices. For PDFs, test coalesced reads against whole-file and 64 KiB range controls. Keep the existing size and access checks while establishing the memory cost of larger inputs.
+3. **Reduce remaining interaction costs.** Profile the complete syntax pass after an append and measure cancellation under sustained input. Compare the mounted typing sequence after multiple refreshes with cold and warm controls. Check retained memory across repeated switches including superseded previews.
 
 For each candidate, repeat alternating pairs in a fresh run. Compare first text, full readiness, native and indexed search latency and time from open to the exact target. Include irregular repository guides and check retained memory over longer sessions. Confirm promising results in WebKit and on a physical Mac. Keep the existing parser differential, fallback, source range and security checks.
 
