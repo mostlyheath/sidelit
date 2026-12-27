@@ -1,8 +1,8 @@
 import { resolveAnchor, type Resolution, type ScorroAnchor } from "./anchors";
-import { blockAt, blockCount, findMatches, readingInput, snapshot, validMatch, type ScorroDocument, type ScorroInput, type ScorroMatch } from "./document";
+import { blockAt, blockCount, blockKind, blockOffset, findMatches, readingInput, requireComplete, snapshot, validMatch, type ScorroDocument, type ScorroInput, type ScorroMatch } from "./document";
 import { loadDocument } from "./loader";
 import { finishBlocks, planEdit, simpleFragment } from "./incremental";
-import { hasFigures } from "./render";
+import { createRenderer, hasFigures, installMathSelection } from "./render";
 import { selectionAnchor, transferBlocks } from "./render-anchor";
 import { blocksOf, matchRange, mountPage, observePosition, patchPage, place, prepareDestination, prepareReflow, reveal, scrollToMatch, type Place, type Stage } from "./surface";
 
@@ -102,8 +102,7 @@ export function updatePage(page: HTMLElement, view: HTMLElement, doc: ScorroDocu
   return edit.doc;
 }
 
-/** Mount a framework-independent reader inside an empty, sized host. */
-export function createReader(host: HTMLElement, options: ReaderOptions = {}): ScorroReader {
+function readingPane(host: HTMLElement, options: ReaderAppearance & { label?: string }) {
   if (host.ownerDocument !== document || host.childNodes.length) throw new Error("Use an empty host in this document");
   const view = document.createElement("div");
   view.className = "scorro sc-scroll sc-embed";
@@ -111,6 +110,24 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
   view.setAttribute("role", "region");
   view.setAttribute("aria-label", options.label || "Reading pane");
   appearance(view, options);
+  return view;
+}
+
+function checkIdentity({ id, revision, text }: ScorroInput) {
+  if ([id, revision].some(s => typeof s !== "string" || !s.trim() || s.length > 4096) || typeof text !== "string")
+    throw new TypeError("A document needs a nonempty ID and revision, and Markdown text");
+}
+
+function search(doc: ScorroDocument, query: string, limit?: number) {
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw new RangeError("Invalid match limit");
+  const { id, revision } = doc.input;
+  const result = findMatches(doc, query, limit);
+  return { ...result, matches: result.matches.map(m => ({ id, revision, ...m })) };
+}
+
+/** Mount a framework-independent reader inside an empty, sized host. */
+export function createReader(host: HTMLElement, options: ReaderOptions = {}): ScorroReader {
+  const view = readingPane(host, options);
   const page = document.createElement("article");
   page.className = "scorro-page";
   view.append(page);
@@ -140,9 +157,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     if (signal?.aborted) throw canceled();
     const { input: raw, prepared } = readingInput(source);
     const input = snapshot(raw);
-    const { id, revision } = input;
-    if ([id, revision].some(s => typeof s !== "string" || !s.trim() || s.length > 4096) || typeof input.text !== "string")
-      throw new TypeError("A document needs a nonempty ID and revision, and Markdown text");
+    checkIdentity(input);
     if (current(input) && doc!.input.text !== input.text) throw new Error("Changed text requires a new revision");
     return { input, prepared };
   }
@@ -266,10 +281,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     open, update,
     find(query, limit) {
       if (!doc) return { matches: [], truncated: true };
-      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw new RangeError("Invalid match limit");
-      const { id, revision } = doc.input;
-      const result = findMatches(doc, query, limit);
-      return { ...result, matches: result.matches.map(m => ({ id, revision, ...m })) };
+      return search(doc, query, limit);
     },
     selection: () => complete && doc ? selectionAnchor(page, doc) : undefined,
     goTo: block => jump({ block, fraction: 0 }),
@@ -296,6 +308,121 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
       if (disposed) return;
       disposed = true;
       close();
+      view.remove();
+    },
+  };
+}
+
+export interface SectionView extends Pick<ScorroReader, "find" | "reveal" | "goTo" | "selection" | "dispose"> {
+  /** Half-open block interval in the complete document. */
+  readonly range: { readonly start: number; readonly end: number };
+}
+
+// Plan on the original tree so a translated revision doesn't expand every
+// inline node. Definitions belong to the surrounding interval and only
+// supply link targets. Never make an empty page of bibliography metadata.
+function sectionStarts(doc: ScorroDocument) {
+  const starts = [0];
+  let count = 0, offset = 0;
+  for (let i = 0, n = blockCount(doc); i < n; i++) {
+    const kind = blockKind(doc, i);
+    if (kind === "definition") continue;
+    const title = kind === "heading" && blockAt(doc, i);
+    if (count && (count >= 64 || (title && title.type === "heading" && title.depth <= 2) ||
+        (blockOffset(doc, i, "end") ?? Infinity) - offset > 16384)) {
+      starts.push(i);
+      count = 0;
+    }
+    if (!count) offset = blockOffset(doc, i, "start") ?? 0;
+    count++;
+  }
+  starts.push(blockCount(doc));
+  return starts;
+}
+
+/** Show one section of an immutable model. Browser Find, selection and print
+ * see only this section. The view's find method searches the entire model. */
+export function createSectionView(host: HTMLElement, doc: ScorroDocument,
+  options: Omit<ReaderOptions, "onState"> & { block?: number } = {}): SectionView {
+  requireComplete(doc);
+  checkIdentity(doc.input);
+  const initial = options.block ?? 0;
+  const total = blockCount(doc);
+  const valid = (block: number) => Number.isInteger(block) && block >= 0 && block < total;
+  if (!valid(initial) && (total || initial !== 0)) throw new RangeError("Invalid starting block");
+  const view = readingPane(host, { ...options, label: options.label || "Document section" });
+  const starts = sectionStarts(doc);
+  const { id, revision } = doc.input;
+  let mounted: { page: HTMLElement; blocks: Map<number, HTMLElement>; stop: () => void } | undefined;
+  let range: SectionView["range"];
+  let current: ScorroDocument | undefined = doc;
+
+  function show(doc: ScorroDocument, block: number) {
+    if (mounted && block >= range.start && block < range.end) return mounted;
+    let low = 0, high = starts.length - 1;
+    while (low + 1 < high) {
+      const mid = (low + high) >>> 1;
+      if (starts[mid] <= block) low = mid;
+      else high = mid;
+    }
+    const start = starts[low], end = starts[high];
+    const page = document.createElement("article");
+    page.className = "scorro-page";
+    const blocks = new Map<number, HTMLElement>();
+    const controller = new AbortController();
+    const { signal } = controller;
+    // Build offscreen before retiring the previous section. The renderer
+    // indexes the full revision so footnotes and late references still work.
+    try {
+      const renderer = createRenderer(doc, {
+        container: page, signal,
+        onLink: !options.onLink ? undefined : (href, el) => {
+          if (!signal.aborted) options.onLink?.({ id, revision, href, label: el.textContent || href,
+            block: href.startsWith("#") ? renderer.targetBlock(href) : undefined });
+        },
+      });
+      for (let i = start; i < end; i++) {
+        if (blockKind(doc, i) === "definition") continue;
+        const element = renderer.renderBlock(i);
+        blocks.set(i, element);
+        page.append(element);
+      }
+    } catch (error) {
+      controller.abort();
+      throw error;
+    }
+    mounted?.stop();
+    view.replaceChildren(page);
+    view.scrollTop = 0;
+    const removeSelection = installMathSelection(page);
+    range = Object.freeze({ start, end });
+    return mounted = { page, blocks, stop() { removeSelection(); controller.abort(); } };
+  }
+
+  function jump(block: number, match?: ReaderMatch) {
+    if (!current || !valid(block)) return false;
+    const el = show(current, block).blocks.get(block);
+    if (el) scrollToMatch(view, el, match && matchRange(current, match, el));
+    else view.scrollTop = block === range.start ? 0 : view.scrollHeight;
+    return true;
+  }
+
+  show(doc, initial);
+  host.append(view);
+  if (initial) jump(initial);
+  return {
+    get range() { return range; },
+    find: (query, limit) => current ? search(current, query, limit) : { matches: [], truncated: true },
+    goTo: block => jump(block),
+    reveal: match => !!current && match.id === id && match.revision === revision &&
+      validMatch(current, match) && jump(match.block, match),
+    selection: () => current && mounted ? selectionAnchor(mounted.page, current) : undefined,
+    dispose() {
+      if (!current) return;
+      current = undefined;
+      mounted?.stop();
+      mounted = undefined;
+      view.replaceChildren();
       view.remove();
     },
   };

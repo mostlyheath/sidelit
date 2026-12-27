@@ -114,6 +114,22 @@ Save the example above as `main.ts`. Run `pnpm exec vite` or `pnpm exec vite bui
 
 From the repository root, `pnpm --dir packages/engine smoke` checks a freshly packed archive in an isolated project with a populated pnpm cache.
 
+## Section views for research apps
+
+Use a section view for a result pane that needs whole-document search but displays one part of a completed revision. Use an empty, sized host with the page stylesheet.
+
+```ts
+import { createSectionView } from "@sidelit/scorro/reader";
+
+const view = createSectionView(host, doc, { block: 0, label: "Report section" });
+const [match] = view.find("measurement", 1).matches;
+if (match) view.reveal(match);
+```
+
+`view.range` gives the current half-open interval of block indices. Use `view.goTo(view.range.end)` for the next section and `view.goTo(view.range.start - 1)` for the previous one. Invalid jumps return false. Use `view.selection()` before changing sections. Dispose the view before replacing it or mounting the complete document via `reader.open(doc)`.
+
+The whole document supplies definitions and indexed search. Only the visible section is available for native Find, printing, selection and assistive technology. Make that scope clear and provide a continuous reading option. [See the integration guide](https://scorro.mostlyheath.com/navigation/#read-one-section-at-a-time).
+
 ## Host responsibilities
 
 - **Identity.** Supply nonblank strings up to 4,096 UTF-16 units for each ID and revision. Change the revision whenever text changes, including unsaved edits. The text limit is `SCORRO_LIMIT` (4,194,304 UTF-16 units). Keep the original source available if opening fails.

@@ -1,6 +1,6 @@
 import type { findMatches, ScorroInput } from "@sidelit/scorro";
 import { prepareParser } from "@sidelit/scorro/loader";
-import { createReader } from "@sidelit/scorro/reader";
+import { createReader, createSectionView } from "@sidelit/scorro/reader";
 import { createRenderer } from "@sidelit/scorro/render";
 import "@sidelit/scorro/page.css";
 
@@ -13,6 +13,14 @@ const host = document.querySelector("main")!;
 prepareParser();
 const reader = createReader(host);
 const ready = reader.open(input).then(async doc => {
+  const preview = document.createElement("aside");
+  document.body.append(preview);
+  const section = createSectionView(preview, doc);
+  const jump = section.find("First report").matches[0];
+  if (!jump || !section.reveal(jump) || section.range.start !== 0) throw Error("Section navigation failed");
+  section.dispose();
+  if (preview.childNodes.length) throw Error("Section disposal failed");
+  preview.remove();
   if (await reader.open(doc) !== doc) throw Error("Completed document was reparsed");
   if (doc.headings[0]?.title !== "Inputs & outputs") throw Error("Character reference mismatch");
   const paragraph = doc.root.children[1];

@@ -11,7 +11,7 @@ async function embed(page: Page) {
   return page.evaluateHandle(async () => {
     const load = (path: string) => import(path);
     await load("/packages/engine/src/page.css");
-    const { createReader } = await load("/packages/engine/src/reader.ts") as typeof import("../packages/engine/src/reader");
+    const { createReader, createSectionView } = await load("/packages/engine/src/reader.ts") as typeof import("../packages/engine/src/reader");
     const states: ReaderState[] = [], links: ReaderLink[] = [];
     const host = document.querySelector("main")!;
     const a = createReader(host, { onState: s => states.push(s), onLink: l => links.push(l) });
@@ -30,7 +30,7 @@ async function embed(page: Page) {
       }
       return { callbacks, scheduled: () => id, tick };
     }
-    return { a, b, states, links, host, createReader, controlIdle };
+    return { a, b, states, links, host, createReader, createSectionView, controlIdle };
   });
 }
 
@@ -1296,4 +1296,80 @@ test("duplicate rows, moved cells and header changes retire the old table", asyn
       if (a.selection()) throw Error("Old cell accepted");
     }
   });
+});
+
+test("section view resolves the full paper, verifies selection and can return to continuous reading", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, links, createReader, createSectionView }) => {
+    const text = ["# Report", "Read [Results](#results) and [the source][late]. See [^a].",
+      "## Results", "The distant measurement is **precise**.", "### Detail", "Temperature $x^2$.",
+      "## End", "Last sentence.", "[late]: https://example.org/paper", "[^a]: Note body."].join("\n\n");
+    const doc = await a.open({ id: "study", revision: "one", text });
+    a.dispose();
+    const view = createSectionView(host, doc, { label: "Current chapter", onLink: link => links.push(link) });
+    const first = view.range;
+    const hidden = !window.find("distant measurement") && !host.textContent?.includes("distant");
+    const opening = host.querySelector("article")!;
+    const targets = opening.querySelectorAll<HTMLElement>("[role=link]");
+    targets.forEach(link => link.click());
+    const [hit] = view.find("distant measurement").matches;
+    const stale = view.reveal({ ...hit, revision: "old" }) || view.reveal({ ...hit, id: "other" });
+    const stayed = opening.isConnected && !view.goTo(-1) && !view.goTo(doc.root.children.length);
+    const jumped = view.reveal(hit);
+    const second = view.range;
+    targets[1].click();
+    const local = window.find("distant measurement");
+    const anchor = view.selection();
+    getSelection()!.removeAllRanges();
+    const retained = host.querySelector("p");
+    const same = view.goTo(links[0].block!) && host.querySelector("p") === retained;
+    const note = view.goTo(links[2].block!) && host.querySelector("aside")?.textContent;
+    view.dispose();
+    const inert = !view.reveal(hit) && !view.goTo(0) && !view.selection() && view.find("Report").truncated;
+    const whole = createReader(host);
+    const reused = await whole.open(doc) === doc;
+    view.dispose();
+    const complete = whole.reveal(hit) && host.querySelectorAll("[data-block]").length === doc.root.children.length &&
+      window.find("Last sentence.");
+    return { first, second, hidden, stale, stayed, jumped, local, same, note, inert, reused, complete,
+      quote: anchor?.quote, exact: anchor?.ranges[0].start === text.indexOf("distant"), links };
+  });
+  expect(result).toMatchObject({ first: { start: 0, end: 2 }, second: { start: 2, end: 6 }, hidden: true,
+    stale: false, stayed: true, jumped: true, local: true, same: true, note: "1Note body.",
+    inert: true, reused: true, complete: true, quote: "distant measurement", exact: true,
+    links: [{ href: "#results", block: 2 }, { href: "https://example.org/paper" }, { block: 9 }] });
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("main article p").first()).toContainText("Read Results");
+  await expect(page.locator("main article aside")).toContainText("Note body");
+});
+
+test("section view covers long chapters without splitting blocks or accepting provisional models", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, createSectionView }) => {
+    const text = ["# Title", ...Array.from({ length: 148 }, (_, i) => "Paragraph " + i),
+      "X".repeat(18000), "Last visible line", ...Array.from({ length: 80 }, (_, i) => "[id" + i + "]: /path")].join("\n\n");
+    const doc = await a.open({ id: "long", revision: "one", text });
+    a.dispose();
+    const issues: string[] = [];
+    for (const invalid of [structuredClone(doc), { ...doc, partial: true }]) {
+      try { createSectionView(host, invalid); issues.push("accepted"); } catch { /* required */ }
+    }
+    const view = createSectionView(host, doc, { block: 150 });
+    const late = host.textContent?.includes("Last visible line");
+    const pages: number[] = [];
+    for (let i = 0; i < doc.root.children.length;) {
+      if (!view.goTo(i) || view.range.start !== i || view.range.end <= i) throw Error("Invalid range");
+      const blocks = host.querySelectorAll("[data-block]");
+      pages.push(blocks.length);
+      for (const block of blocks) {
+        if (Number(block.getAttribute("data-block")) === 149 && block.textContent?.length !== 18000)
+          issues.push("split");
+      }
+      i = view.range.end;
+    }
+    const previous = view.goTo(view.range.start - 1) && view.range.start;
+    view.dispose();
+    return { late, pages, previous, issues, empty: !host.childNodes.length };
+  });
+  expect(result).toEqual({ late: true, pages: [64, 64, 21, 1, 1], previous: 149, issues: [], empty: true });
 });

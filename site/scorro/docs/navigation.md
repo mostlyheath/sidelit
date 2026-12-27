@@ -46,6 +46,41 @@ await reader.open({
 
 For a search box, keep the latest query while loading. Before the model is available, `find` returns an empty list with `truncated: true`. Wait for navigation to become available before reporting “no matches”. The 0.1.0 archive can use the [after-open example](#find-and-reveal).
 
+## Read one section at a time
+
+For a citation preview or a search result pane, a [source build](/updates/#build-from-source) can mount only the part a person is reading. `createSectionView` accepts a completed document from the same Scorro instance. It keeps the full search index, heading IDs, footnotes and link definitions. The continuous reader stays available for scrolling through the entire paper.
+
+**Label the scope in your app.** Browser Find, assistive technology, text selection and printing see only the mounted section. Provide a whole-paper Find box backed by `view.find`, controls for adjacent sections and a way to open the continuous reader before printing or using browser Find across sections.
+
+```js
+import "@sidelit/scorro/page.css";
+import { loadDocument } from "@sidelit/scorro/loader";
+import { createSectionView } from "@sidelit/scorro/reader";
+
+export async function inspectPaper(host, input, query, signal) {
+  const doc = await loadDocument(input, signal);
+  signal.throwIfAborted();
+  const view = createSectionView(host, doc, { label: "Paper section" });
+  const [hit] = view.find(query, 1).matches;
+  if (hit) view.reveal(hit);
+
+  return {
+    doc,
+    previous: () => view.goTo(view.range.start - 1),
+    next: () => view.goTo(view.range.end),
+    find: text => view.find(text),
+    reveal: match => view.reveal(match),
+    close: () => view.dispose(),
+  };
+}
+```
+
+Use an empty, sized host and an AbortSignal. Each move replaces the visible section if necessary. Save any selection anchor before leaving it. The range uses original block numbers and excludes `end`. A move past either end returns `false`.
+
+To switch to the full paper, retain the completed `doc`, call `view.dispose()`, then create a continuous reader in the empty host and await `reader.open(doc)`. This reuses the parse. Reveal the chosen match again if needed. Dispose the reader when finished.
+
+Headings at levels one and two begin sections. Long sections split between blocks after at most 64 visible blocks or about 16,384 UTF-16 units. A single table, list or paragraph stays intact and can exceed that budget. The view renders synchronously and omits invisible link definitions. For a new revision, dispose the old view and pass the new complete model to a fresh view.
+
 ## Keep Find open across edits
 
 On the source build, keep the query string and call `reader.find(query)` again after each [completed update](/updates/). Use the new matches for navigation. A heading insertion can move a hit to a different block even when the words stay the same.
