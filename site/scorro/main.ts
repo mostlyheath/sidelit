@@ -118,3 +118,32 @@ stations.open(stationInput(revision)).then(() => {
   describeStation();
   document.addEventListener("selectionchange", describeStation);
 }).catch(() => { status.textContent = "The station log couldn’t load."; });
+
+// Manual steps keep the stream reproducible and allow time to read each revision.
+const log = createReader(el("stream"), { font: "sans", fontSize: 17, label: "Streaming code example" });
+const append = el("append") as HTMLButtonElement;
+const restart = el("restart") as HTMLButtonElement;
+const chunks = ['# Field log\n\n~~~js\nconst site = "Har', 'bour";\n', 'const tide = 17;\n', '~~~'];
+let part = 0;
+let logRevision = 0;
+async function showLog(next: number) {
+  append.disabled = restart.disabled = true;
+  try {
+    const input = { id: "log", revision: String(++logRevision), text: chunks.slice(0, next + 1).join("") };
+    await log.update(input);
+    part = next;
+    const count = log.find("Harbour").matches.length;
+    const closed = part === chunks.length - 1;
+    el("stream-revision").textContent = "Revision " + input.revision;
+    el("stream-result").textContent = (closed ? "Closed" : "Open") +
+      " fence. “Harbour” has " + count + (count === 1 ? " match." : " matches.");
+    append.disabled = closed;
+    restart.disabled = part === 0;
+  } catch {
+    el("stream-result").textContent = "The stream couldn’t update. Choose Start over to retry.";
+    restart.disabled = false;
+  }
+}
+append.onclick = () => showLog(part + 1);
+restart.onclick = () => showLog(0);
+void showLog(0);

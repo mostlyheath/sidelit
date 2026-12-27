@@ -14,6 +14,12 @@ export const widgets = {
       <p id="station-result" role="status">Opening the station log…</p>
       <div class="buttons"><button id="select-station" disabled>Select Harbour</button><button id="toggle-station" disabled>Insert row</button></div>
     </div>`,
+  stream: `<div class="demo">
+      <div class="bar"><span>log.md</span><span id="stream-revision">Revision 1</span></div>
+      <div id="stream"></div>
+      <p id="stream-result" role="status">Opening the log…</p>
+      <div class="buttons"><button id="append" disabled>Append chunk</button><button id="restart" disabled>Start over</button></div>
+    </div>`,
   examples: `<div class="buttons" id="examples" role="group" aria-label="Choose example">
       <button data-example="vanilla" aria-pressed="true">Vanilla JS</button>
       <button data-example="react" aria-pressed="false">React</button>

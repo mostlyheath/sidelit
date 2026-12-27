@@ -20,6 +20,16 @@ rows
 
 This example uses the [source build](/updates/#keep-a-selection-in-a-list-or-table). Offsets count UTF-16 units from the start of the Markdown.
 
+## Stream a code sample
+
+The first chunk ends halfway through a word. Choose **Append chunk** to finish the word, add a second line and finally close the code fence. Watch the Find count as each revision arrives.
+
+```widget
+stream
+```
+
+[Use an async iterable](/updates/#stream-markdown) to connect the same reader to an application that produces Markdown.
+
 ## Run an example
 
 Choose a project to see its install command and entry point. The browser examples use Vite. The server example runs without a DOM.

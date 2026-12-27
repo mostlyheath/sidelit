@@ -60,6 +60,31 @@ For simple changes inside a tight dash list or a pipe table, Scorro can keep unc
 
 Pass an optional AbortSignal to `reader.update(input, signal)`. While a fragment is parsing, the last complete revision stays interactive. A newer valid update, an open or a close cancels pending work. Ignore `AbortError` and handle other failures. If you read files asynchronously, check the revision before submitting a result that might have arrived late.
 
+## Stream Markdown
+
+[Step through a code sample](/examples/#stream-a-code-sample). A top-level code fence can stay open at the end of the file. The reader can patch a simple backtick or tilde fence within the structural limits above. More complex changes may reopen the page.
+
+Pass an async iterable of decoded strings to this function. Each call starts a new document with its own ID. Await each update so the next chunk cannot cancel the previous revision. For a fast producer, batch tokens into chunks before yielding them.
+
+```js
+async function showStream(reader, id, chunks, signal) {
+  let text = "";
+  let revision = 0;
+  for await (const chunk of chunks) {
+    signal.throwIfAborted();
+    if (!chunk) continue;
+    text += chunk;
+    const input = { id, revision: String(++revision), text };
+    if (revision === 1) await reader.open(input, signal);
+    else await reader.update(input, signal);
+    const { matches, truncated } = reader.find("Harbour");
+    console.log(matches.length, truncated);
+  }
+}
+```
+
+Give the producer the same abort signal so it can stop while waiting for data. Abort the old stream before opening another file. For UTF-8 byte streams, use a streaming decoder such as `TextDecoderStream` to keep characters intact across chunk boundaries. Dispose of the reader when its host is removed.
+
 ## Update without a browser
 
 ```js

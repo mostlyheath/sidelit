@@ -185,6 +185,20 @@ try {
     await cell.evaluate(el => document.getSelection().selectAllChildren(el));
     await page.locator("#toggle-station:enabled").waitFor();
     assert.equal(await offset(), initial);
+    const log = await page.locator("#stream h1").elementHandle();
+    const result = page.locator("#stream-result");
+    await result.filter({ hasText: "Open fence. “Harbour” has 0 matches." }).waitFor();
+    for (let i = 2; i <= 4; i++) {
+      await page.locator("#append").click();
+      await page.locator("#stream-revision").filter({ hasText: "Revision " + i }).waitFor();
+      assert.equal(await result.innerText(), (i === 4 ? "Closed" : "Open") + " fence. “Harbour” has 1 match.");
+      assert(await log.evaluate(el => el.isConnected), "Stream remounted the title");
+    }
+    assert.equal(await page.locator("#stream pre code").textContent(), 'const site = "Harbour";\nconst tide = 17;');
+    assert(await page.locator("#append").isDisabled());
+    await page.locator("#restart").click();
+    await result.filter({ hasText: "Open fence. “Harbour” has 0 matches." }).waitFor();
+    assert(await page.locator("#restart").isDisabled());
     for (const name of ["react","pdf","node","vanilla"]) {
       await page.locator('[data-example="' + name + '"]').click();
       assert((await page.locator("#snippet").textContent()).includes("@sidelit/scorro"));
