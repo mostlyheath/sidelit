@@ -6,6 +6,12 @@ export const widgets = {
       <p id="outcome" role="status">Opening the field notes…</p>
       <div class="buttons"><button id="move" disabled>Insert a paragraph</button><button id="remove" disabled>Delete the quote</button><button id="reset" disabled>Reset</button></div>
     </div>`,
+  rows: `<div class="demo">
+      <div class="bar"><span>stations.md</span><span id="station-revision">Revision 1</span></div>
+      <div id="stations"></div>
+      <p id="station-result" role="status">Opening the station log…</p>
+      <div class="buttons"><button id="select-station" disabled>Select Harbour</button><button id="toggle-station" disabled>Insert row</button></div>
+    </div>`,
   examples: `<div class="buttons" id="examples" role="group" aria-label="Choose example">
       <button data-example="vanilla" aria-pressed="true">Vanilla JS</button>
       <button data-example="react" aria-pressed="false">React</button>

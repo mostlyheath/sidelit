@@ -10,6 +10,16 @@ passage
 
 The live demo uses [incremental updates](/updates/) from the source build. The downloadable projects below use 0.1.0. Read about [passage anchors](/anchors/) to handle changes that need review.
 
+## Keep a table selection
+
+Select **Harbour**, then add a station above it. Watch the source offset change as the selected cell moves down. Remove the station to move it back.
+
+```widget
+rows
+```
+
+This example uses the [source build](/updates/#keep-a-selection-in-a-list-or-table). Offsets count UTF-16 units from the start of the Markdown.
+
 ## Run an example
 
 Choose a project to see its install command and entry point. The browser examples use Vite. The server example runs without a DOM.

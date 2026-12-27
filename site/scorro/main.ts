@@ -72,3 +72,49 @@ el("copy").onclick = async () => {
     el("copy").textContent = "Selected";
   }
 };
+
+// Capture a native range once. The demo reads the new offset from the
+// reader after each edit without selecting the word again.
+const stations = createReader(el("stations"), { font: "sans", fontSize: 16, label: "Station log" });
+const select = el("select-station") as HTMLButtonElement;
+const toggle = el("toggle-station") as HTMLButtonElement;
+const status = el("station-result");
+let revision = 1;
+function stationInput(number: number) {
+  const extra = number % 2 ? "" : "| Pier | 17 |\n";
+  return { id: "stations", revision: String(number),
+    text: "# Station log\n\n| Station | Depth (m) |\n| --- | ---: |\n| Inlet | 9 |\n" + extra + "| Harbour | 21 |" };
+}
+function describeStation() {
+  const anchor = stations.selection();
+  const range = anchor?.ranges[0];
+  const valid = anchor?.quote === "Harbour" && range && anchor.revision === String(revision);
+  status.textContent = valid ? "Harbour · source offset " + range.start : "Select Harbour to track its source offset.";
+  toggle.disabled = !valid;
+}
+select.onclick = () => {
+  const node = el("stations").querySelector("tbody tr:last-child td")!.firstChild!;
+  document.getSelection()?.setBaseAndExtent(node, 0, node, "Harbour".length);
+  describeStation();
+};
+toggle.onmousedown = event => event.preventDefault();
+toggle.onclick = async () => {
+  document.removeEventListener("selectionchange", describeStation);
+  toggle.disabled = true;
+  try {
+    await stations.update(stationInput(revision + 1));
+    revision++;
+    el("station-revision").textContent = "Revision " + revision;
+    toggle.textContent = revision % 2 ? "Insert row" : "Remove row";
+    describeStation();
+    document.addEventListener("selectionchange", describeStation);
+  } catch {
+    select.disabled = true;
+    status.textContent = "The station log couldn’t update. Reload the page to try again.";
+  }
+};
+stations.open(stationInput(revision)).then(() => {
+  select.disabled = false;
+  describeStation();
+  document.addEventListener("selectionchange", describeStation);
+}).catch(() => { status.textContent = "The station log couldn’t load."; });

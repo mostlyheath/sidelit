@@ -38,9 +38,15 @@ The heading moves the existing paragraph down one block. Refresh your outline fr
 
 A small prose edit can change just the affected characters. Scorro can also insert, replace or remove paragraphs, headings, lists and tables. It updates heading IDs, link destinations and later source positions. A successful in-place update emits one `ready` event.
 
-The structural check accepts isolated regions separated by blank lines. Each side can contain up to 16 blocks and 8,192 UTF-16 units. The model can have up to 32,768 top-level blocks. Simple headings and prose can update synchronously. A worker handles richer fragments such as lists and tables.
+The structural check accepts isolated regions separated by blank lines. Each side can contain up to 16 blocks and 8,192 UTF-16 units. The model can have up to 32,768 top-level blocks. Simple headings and prose can update synchronously. A worker handles richer fragments.
 
 When Scorro cannot verify the boundaries or dependencies, it reopens the document and resets the scroll position. For example, deleting the paragraph between two lists can turn them into one list. Changes to reference definitions and documents with registered local figures also use a full reopen.
+
+## Keep a selection in a list or table
+
+For simple changes inside a tight dash list or a pipe table, Scorro can keep unchanged rows mounted and preserve a selection in a different row. Leave the table header and alignment line intact. The shortcut checks up to 128 physical lines and a table budget of 256 cells including the delimiter line. Richer edits can still use a worker. If duplicate rows make the edit ambiguous, capture a [passage anchor](/anchors/) before updating and check its resolution afterward.
+
+[Try the table example](/examples/#keep-a-table-selection). The selected word moves to a later source offset when you insert a row above it. Always read the new range from the current revision.
 
 ## Handle rapid edits
 

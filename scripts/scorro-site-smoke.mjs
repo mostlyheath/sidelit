@@ -95,6 +95,23 @@ try {
     await mark.waitFor();
     assert(await heading.evaluate(el => el.isConnected), "Demo remounted the page");
     assert.equal(await mark.count(), 1);
+    const cell = await page.locator("#stations tbody tr:last-child td").first().elementHandle();
+    await page.locator("#select-station").click();
+    const offset = async () => Number((await page.locator("#station-result").innerText()).split(" ").at(-1));
+    const initial = await offset();
+    assert(initial > 0);
+    await page.locator("#toggle-station").click();
+    await page.locator("#station-revision").filter({ hasText: "Revision 2" }).waitFor();
+    assert.equal(await offset(), initial + "| Pier | 17 |\n".length);
+    await page.locator("#toggle-station").click();
+    await page.locator("#station-revision").filter({ hasText: "Revision 3" }).waitFor();
+    assert.equal(await offset(), initial);
+    assert(await cell.evaluate(el => el.isConnected && document.getSelection().toString() === "Harbour"));
+    await page.evaluate(() => document.getSelection().removeAllRanges());
+    await page.locator("#toggle-station:disabled").waitFor();
+    await cell.evaluate(el => document.getSelection().selectAllChildren(el));
+    await page.locator("#toggle-station:enabled").waitFor();
+    assert.equal(await offset(), initial);
     for (const name of ["react","pdf","node","vanilla"]) {
       await page.locator('[data-example="' + name + '"]').click();
       assert((await page.locator("#snippet").textContent()).includes("@sidelit/scorro"));

@@ -54,8 +54,23 @@ How long does a live preview take to reflect an edit? These measurements compare
 | Add a list item | 49.5 ms | 1,513.3 ms |
 | Add a table row | 44.2 ms | 1,566.7 ms |
 
-The first two edits changed the middle of a 2.75 MB report. The other two changed a technical manual with 1,280 sections. Each number is the median of three fresh-page pairs in headless Chromium 159 on Linux. All four updates kept the original page heading mounted. The list and table edits used a worker to parse the replacement fragment.
+The first two edits changed the middle of a 2.75 MB report. The other two changed a technical manual with 1,280 sections. Each number is the median of three fresh-page pairs in headless Chromium 159 on Linux. All four updates kept the original page heading mounted. These measurements come from [c4efd67](https://github.com/mostlyheath/sidelit/commit/c4efd67). That build used a worker to parse the replacement list or table. The [row update measurements](#editing-a-row) below cover the newer source build.
 
 In ten paired searches on an already open page, median native Find after an insertion took 181.8 ms, compared with 172.2 ms without an edit. The heading edit was 6.1 ms faster than leaving the page idle. List and table edits were 1.1 and 3.45 ms slower respectively. These tests measure the browser search call alone.
 
 [Method and reproduction steps](https://github.com/mostlyheath/sidelit/blob/c4efd67/docs/scorro-corpus.md#structural-updates) · [Update samples](https://github.com/mostlyheath/sidelit/blob/c4efd67/bench/corpus/update/structure.jsonl) · [Find samples](https://github.com/mostlyheath/sidelit/blob/c4efd67/bench/corpus/update/structure-find.jsonl)
+
+## Editing a row
+
+In [d4da212](https://github.com/mostlyheath/sidelit/commit/d4da212), Scorro can update simple rows without starting another worker. [Try inserting a row](/examples/#keep-a-table-selection) above a selected cell.
+
+| Manual edit | Update | Reopen | First native Find after update | First native Find after reopen |
+| --- | ---: | ---: | ---: | ---: |
+| Add a list item | 8.2 ms | 1,239.4 ms | 83.2 ms | 60.4 ms |
+| Add a table row | 8.9 ms | 1,324.3 ms | 70.9 ms | 77.9 ms |
+
+Medians of three fresh-page pairs in Chromium 159 on Linux. These runs used the same 1,280-section manual as the earlier measurements. The update timer ends when the revision is ready. A separate timer measures the first native search for the last reference. The list edit took 22.8 ms longer on that search than reopening. The table edit saved 7.0 ms.
+
+On a settled page, the median native search differed by less than 1 ms between editing and leaving the document alone across twelve pairs for each case. Results can vary with browser and machine load.
+
+[Run the benchmark](https://github.com/mostlyheath/sidelit/blob/d4da212/docs/scorro-corpus.md#updates-within-lists-and-tables) · [Fresh-page samples](https://github.com/mostlyheath/sidelit/blob/d4da212/bench/corpus/update/rows.jsonl) · [Settled Find samples](https://github.com/mostlyheath/sidelit/blob/d4da212/bench/corpus/update/rows-find.jsonl)
