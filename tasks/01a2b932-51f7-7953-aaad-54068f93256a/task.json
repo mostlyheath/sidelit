@@ -1,0 +1,19 @@
+{
+  "tool_use_id": "01a2b932-51f7-7953-aaad-54068f93256a",
+  "agent_id": "01a2b932-51f7-7953-aaad-54068f93256a",
+  "subagent_type": "default",
+  "files": [
+    "ios/App/Hosts.swift",
+    "ios/App/Transport.swift",
+    "ios/App/Background.swift"
+  ],
+  "token_usage": {
+    "input_tokens": 80707,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 5160057,
+    "output_tokens": 17276,
+    "api_call_count": 57
+  },
+  "started_at": "2026-12-27T14:30:13.082683399-06:00",
+  "completed_at": "2026-12-27T14:47:29.102431677-06:00"
+}

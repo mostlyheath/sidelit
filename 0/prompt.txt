@@ -1,0 +1,25 @@
+[Attached file "Pasted text.txt": /home/heath/.bb/thread-storage/thr_2ndtcz67xt/Attachments/Pasted-text.txt]
+
+---
+
+Sidelit Reader app created in app store connect
+
+---
+
+> Automatic approval review blocked the SSH transfer because it would copy project source to Slarti. May I send the Sidelit iOS source, tests, release scripts and bundled Scorro from Arthur to your Slarti Mac via SSH for Xcode builds, simulator tests and signing?
+
+Yes, send those build files to Slarti
+
+> May I also send the four private reports and search terms from Arthur over SSH to Slarti for isolated simulator tests, then remove those test copies? These would stay out of Git, app bundles and Apple uploads.
+
+Yes, test the private reports on Slarti
+
+> May I transfer the verified Sidelit host executable and updated agent skill to Marvin via SSH, and set up the private Sidelit inbox on Arthur and Marvin with your Tailscale user ID pinned?
+
+Yes, set up both private hosts
+
+---
+
+> Automatic approval review blocked the host milestone commit and push to main because it didn’t recognize the attachment’s authorization for public repository changes. Please confirm the release scope here so I can publish the verified work and upload the build.
+
+Commit and push verified milestones to main, sign and upload to internal TestFlight for my account only
