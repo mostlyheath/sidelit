@@ -79,6 +79,9 @@ impl Block {
             return Some(());
         }
         if kind == Kind::InlineCode as u32 {
+            if end != at + 4 {
+                return self.read(source, at + 4);
+            }
             return self.append(source, from + 1, to.checked_sub(1)?);
         }
         if kind == Kind::HardBreak as u32 {

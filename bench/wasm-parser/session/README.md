@@ -99,6 +99,12 @@ The [mounted checks](../results/code-compat.jsonl) cover 35 edits and their reve
 
 In [one mixed 1,000-edit run](../results/code-manual.jsonl), the index handled every patch and search. Both paths returned 5,860 cumulative hits, with search p99 at 0.1 ms. Native Find took 87.4 ms for the standard reader and 89.9 ms for the index variant. One probe per path cannot establish a trend. The run uses the same commands as the preceding comparison.
 
+## Inline code and highlighting
+
+The [session comparison](../results/syntax-spec.jsonl) retained all 416 previous matches and added 14 for **430 of 694** pinned inputs. The remaining 264 require fallback. The session verifies the parser's normalized code against the source before retaining literal backticks, padding boundaries and physical line endings. The generated code span suite accepted 1,006 of 1,440 inputs with no mismatches. Both Rust modes passed [38 mounted edits and reversals](../results/syntax-compat.jsonl).
+
+Highlighting runs in the reader independently of the parser. In [one mixed run](../results/syntax-manual.jsonl) with highlighting enabled, both readers reported 5,860 cumulative hits and a search p99 of 0.1 ms. The Rust index handled all 1,000 patches and searches, with edit p99 of 2.4 ms and a maximum of 5.7 ms. The single native Find probes took 63.6 ms for the standard reader and 68.8 ms for the index variant. This run also varies DOM bookkeeping and does not isolate the cost of highlighting.
+
 ## Reproduce
 
 Run serially from the repository root with the workspace dependencies, Playwright Chromium and the `wasm32-unknown-unknown` Rust target installed.

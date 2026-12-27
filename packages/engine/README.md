@@ -69,6 +69,20 @@ An identical snapshot with the current revision returns the current model. Chang
 
 For a DOM-free host, import `updateDocument(previous, input)` from `@sidelit/scorro`. Pass the original complete model and a full snapshot. The result is immutable and the previous model remains usable. The fallback runs a synchronous parse, so prefer the browser reader for large files on the UI thread.
 
+## Highlight fenced code
+
+Put the language after the opening fence and import `@sidelit/scorro/page.css` as shown above. The reader recognizes case-insensitive names, aliases and extensions such as `rust`, `rs`, `tsx`, `py`, `bash` and `sql`.
+
+~~~markdown
+```rust
+pub fn answer() -> i32 { 42 }
+```
+~~~
+
+Scorro loads CodeMirror grammars from your application's bundle as blocks approach the viewport. Keep the generated chunks with your app for offline use. Each block keeps a single text node for Find, selection and copying. Colors follow the reader theme. Mermaid fences still render as diagrams.
+
+Unlabelled and unknown languages stay plain. The same fallback applies if a grammar cannot load or the browser lacks CSS Custom Highlights, StaticRange or IntersectionObserver. To bound work, the reader skips labels over 64 UTF-16 units, blocks over 32,768 units and samples with 4,096 or more colored ranges.
+
 ## Reuse a parsed document
 
 In this checkout, `reader.open` and `mountPage` also accept a completed document. For example, two panes can share one immutable model while keeping their own DOM, navigation, link callbacks and cancellation.
@@ -124,7 +138,7 @@ The DOM-free root entry point exports `readAnchor` for validating stored JSON va
 
 ## Licenses
 
-Scorro is [MIT licensed](LICENSE). The archive includes notices for [IBM Plex Serif](licenses/IBM-Plex-Serif-OFL.txt), [IBM Plex Sans](licenses/IBM-Plex-Sans-OFL.txt), [Inconsolata](licenses/Inconsolata-OFL.txt), [KaTeX](licenses/KaTeX-LICENSE.txt) and [Pele](licenses/pele-LICENSE.txt). The stylesheet resolves fonts through the installed dependencies. Preserve the applicable notices when distributing the resulting assets.
+Scorro is [MIT licensed](LICENSE). The archive includes notices for [IBM Plex Serif](licenses/IBM-Plex-Serif-OFL.txt), [IBM Plex Sans](licenses/IBM-Plex-Sans-OFL.txt), [Inconsolata](licenses/Inconsolata-OFL.txt), [KaTeX](licenses/KaTeX-LICENSE.txt) and [Pele](licenses/pele-LICENSE.txt). The stylesheet resolves fonts through the installed dependencies. Syntax highlighting uses CodeMirror and Lezer packages. Preserve the applicable notices when distributing the resulting assets.
 
 ### Alternative text renderers in this checkout
 

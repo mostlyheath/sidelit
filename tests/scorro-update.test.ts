@@ -270,6 +270,18 @@ describe("local Markdown and table source positions", () => {
       expect(next.root.children[0]).not.toBe(doc.root.children[0]);
     });
 
+  it.each(["` `` `", "`` ` ``", "``\n`\n``", "``\r\n`\r\n``"])(
+    "maps literal backticks to the code body in %j", span => {
+      const text = "See " + span + " now.";
+      const doc = parseDocument(input(text));
+      const start = text.indexOf("`", 4 + span.search(/\s/));
+      const [hit] = findMatches(doc, "`").matches;
+      const expected = { start, end: start + 1 };
+      expect(sourceRanges(doc, hit)).toEqual([expected]);
+      expect(matchSourceText(doc, expected)).toEqual(hit);
+      expect(matchSourceText(doc, { start: 4, end: 5 })).toBeUndefined();
+    });
+
   it("maps escaped inline code pipes without decoding other code punctuation", () => {
     const text = "| A | B |\n| --- | --- |\n| `東京\\|ab\\|end` | `abc` |";
     const doc = parseDocument(input(text));

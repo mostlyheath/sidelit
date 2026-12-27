@@ -20,6 +20,12 @@
   --sc-serif: "IBM Plex Serif", Georgia, serif;
   --sc-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
   --sc-code: "Inconsolata Variable", monospace;
+  --sc-keyword: #903462;
+  --sc-type: #674190;
+  --sc-name: #225a87;
+  --sc-string: #216446;
+  --sc-literal: #924518;
+  --sc-comment: #5b655e;
   --sc-selection: color-mix(in srgb, var(--sc-link) 21%, var(--sc-paper));
   color: var(--sc-ink);
   background: var(--sc-paper);
@@ -57,6 +63,14 @@
   --sc-mark: #51462e;
   --sc-warm: #ffc18e;
   color-scheme: dark;
+}
+.scorro:is([data-paper=dusk], [data-paper=deep]) {
+  --sc-keyword: #ff9eba;
+  --sc-type: #ceb1ff;
+  --sc-name: #93ccff;
+  --sc-string: #9ad9ad;
+  --sc-literal: #ffc087;
+  --sc-comment: #b1b7af;
 }
 .scorro-page {
   --pele-bg: var(--sc-paper);
@@ -118,6 +132,12 @@
   tab-size: 4;
 }
 .scorro-page code { font-family: var(--sc-code); }
+.scorro-page pre code::highlight(scorro-code-keyword) { color: var(--sc-keyword); }
+.scorro-page pre code::highlight(scorro-code-type) { color: var(--sc-type); }
+.scorro-page pre code::highlight(scorro-code-name) { color: var(--sc-name); }
+.scorro-page pre code::highlight(scorro-code-string) { color: var(--sc-string); }
+.scorro-page pre code::highlight(scorro-code-literal) { color: var(--sc-literal); }
+.scorro-page pre code::highlight(scorro-code-comment) { color: var(--sc-comment); }
 .scorro-page :not(pre) > code { padding: .05em .22em; border-radius: .18em; background: var(--sc-soft); font-size: .93em; }
 .scorro-table { overflow: auto; margin: 1.45em auto; }
 .scorro-page table { width: 100%; font: .88em/1.45 var(--sc-sans); font-variant-numeric: tabular-nums; border-collapse: collapse; overflow-wrap: normal; }

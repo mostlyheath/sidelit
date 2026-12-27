@@ -140,6 +140,18 @@ function* structures() {
   }
 }
 
+function* codeSpans() {
+  for (const marker of ["`", "``", "```", "````"]) {
+    for (const before of ["", " ", "  ", "\n", "\r\n", "\t"]) {
+      for (const after of ["", " ", "  ", "\n", "\r\n", "\t"]) {
+        for (const body of ["ab", "東京 😀", "`", "``", "a`b", "a\nb", "a\r\nb", " ", "\t", "&amp;"]) {
+          yield "Use " + marker + before + body + after + marker + " here.";
+        }
+      }
+    }
+  }
+}
+
 function compare(suite, cases) {
   let total = 0, accepted = 0;
   for (const text of cases) {
@@ -155,4 +167,5 @@ function compare(suite, cases) {
 if (session && process.argv.includes("--generated")) {
   compare("generated", generated());
   compare("structures", structures());
+  compare("codeSpans", codeSpans());
 }

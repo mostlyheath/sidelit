@@ -80,6 +80,8 @@ async function check(browser, server) {
     });
     await page.locator(".katex").first().waitFor();
     await page.locator(".scorro-diagram svg").first().waitFor();
+    await page.waitForFunction(() => CSS.highlights.get("scorro-code-keyword")?.size);
+    assert.equal(await page.locator("code[data-language=ts]").textContent(), "const count: number = 42;");
     assert.equal(await page.locator("h1").textContent(), "Inputs & outputs");
     assert.equal(workers.length, 1);
     const fonts = await page.evaluate(async () => {
@@ -89,6 +91,7 @@ async function check(browser, server) {
     assert(fonts.some(name => name.includes("IBM Plex Serif")), "Missing Plex Serif");
     assert(fonts.some(name => name.includes("KaTeX")), "Missing KaTeX");
     await page.evaluate(() => window.reader.dispose());
+    assert.equal(await page.evaluate(() => CSS.highlights.has("scorro-code-keyword")), false);
     assert.equal(await page.locator("main > *").count(), 0);
     assert.deepEqual(errors, []);
   } catch (error) {
@@ -115,6 +118,8 @@ try {
     assert(!modules.some(id => id.includes("/remark-parse/")), "Parser included on the main thread");
     const pele = chunks.find(chunk => chunk.moduleIds.some(id => id.includes("/pele/")));
     assert(pele?.isDynamicEntry, "Diagram renderer is no longer lazy");
+    const syntax = chunks.find(chunk => chunk.moduleIds.some(id => id.endsWith("/syntax-tokens.js")));
+    assert(syntax?.isDynamicEntry, "Syntax highlighting is no longer lazy");
     await check(browser, await vite.preview({ ...config, preview: local }));
     console.log("Scorro archive passed production smoke.");
     const dev = await vite.createServer({ ...config, server: local });

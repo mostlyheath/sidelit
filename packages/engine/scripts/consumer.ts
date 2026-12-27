@@ -7,7 +7,7 @@ import "@sidelit/scorro/page.css";
 const input: ScorroInput = {
   id: "example",
   revision: "1",
-  text: "# Inputs &amp; outputs\n\nA needle and $x^2$.\n\nFirst report.\n\n~~~mermaid\nflowchart LR\nA --> B\n~~~",
+  text: "# Inputs &amp; outputs\n\nA needle and $x^2$.\n\nFirst report.\n\n~~~ts\nconst count: number = 42;\n~~~\n\n~~~mermaid\nflowchart LR\nA --> B\n~~~",
 };
 const host = document.querySelector("main")!;
 prepareParser();

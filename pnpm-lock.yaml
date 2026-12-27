@@ -139,6 +139,9 @@ importers:
 
   packages/engine:
     dependencies:
+      '@codemirror/language-data':
+        specifier: 6.5.2
+        version: 6.5.2
       '@fontsource-variable/ibm-plex-sans':
         specifier: 5.3.0
         version: 5.3.0
@@ -148,6 +151,9 @@ importers:
       '@fontsource/ibm-plex-serif':
         specifier: ^5.2.0
         version: 5.3.1
+      '@lezer/highlight':
+        specifier: 1.2.5
+        version: 1.2.5
       '@types/mdast':
         specifier: 4.0.4
         version: 4.0.4

@@ -78,6 +78,17 @@ function pipeCode(raw: string, value: string) {
   return points;
 }
 
+// A literal backtick can also occur in both delimiters. Only use
+// the exact body or the body with one unit of padding on either side.
+function inlineOffset(raw: string, value: string) {
+  const ticks = /^`+/.exec(raw)?.[0];
+  if (!ticks || !raw.endsWith(ticks)) return;
+  const body = raw.slice(ticks.length, -ticks.length);
+  if (body === value) return ticks.length;
+  const left = /^(?: |\r?\n)/.exec(body)?.[0], right = /(?: |\r?\n)$/.exec(body)?.[0];
+  if (left && right && body.slice(left.length, -right.length) === value) return ticks.length + left.length;
+}
+
 // A multiline code block or wrapped text leaf can lose a different
 // container prefix on each line. Compare the corresponding physical line
 // with its complete visible suffix. Never look for a hit in the info string.
@@ -134,6 +145,10 @@ function sourcePart(doc: ScorroDocument, node: Nodes, value: string, from: numbe
   if (node.type === "code" || node.type === "inlineCode") {
     const points = node.type === "inlineCode" && pipeCode(raw, value);
     if (points) return { start: start + points[from], end: start + points[to] };
+    if (node.type === "inlineCode") {
+      const offset = inlineOffset(raw, value);
+      if (offset !== undefined) return { start: start + offset + from, end: start + offset + to };
+    }
     const at = raw.indexOf(value);
     if (at === -1 && node.type === "code") {
       const shift = lineShift(raw, value, true, from, to);
@@ -183,6 +198,7 @@ export function matchSourceText(doc: ScorroDocument, { start, end }: SourceRange
     const points = node.type === "inlineCode" && pipeCode(raw, value);
     let index = start - from;
     if (points) index = points.indexOf(index);
+    else if (node.type === "inlineCode") index -= inlineOffset(raw, value) ?? raw.indexOf(value);
     else if ((node.type === "text" || node.type === "code") && raw.includes("\n") && !raw.includes(value) &&
         (node.type === "code" || (quoteLines(raw, value) === undefined && decodeString(raw) !== value))) {
       const shift = lineShift(raw, value, node.type === "code", index, end - from, true);

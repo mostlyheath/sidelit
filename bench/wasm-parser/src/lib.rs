@@ -528,6 +528,41 @@ fn parse_records(text: &str, out: &mut Vec<u32>, session: bool) -> Option<()> {
                     Kind::TableCode
                 } else if code == value.as_ref() {
                     Kind::InlineCode
+                } else if session {
+                    // mdast preserves physical line breaks inside a code
+                    // span. Verify pulldown's space-normalized view before
+                    // retaining the exact payload as a child text record.
+                    let width = raw.len() - raw.trim_start_matches('`').len();
+                    let body = raw.get(width..raw.len() - width)?;
+                    let pad = usize::from(
+                        body.starts_with([' ', '\n'])
+                            && body.ends_with([' ', '\n'])
+                            && !body.trim_matches([' ', '\n']).is_empty(),
+                    );
+                    let body = body.get(pad..body.len() - pad)?;
+                    let i = out.len();
+                    if body.is_empty()
+                        || !body
+                            .bytes()
+                            .map(|b| if b == b'\n' { b' ' } else { b })
+                            .eq(value.bytes())
+                        || i + 8 > MAX_WORDS
+                        || stack.len() >= 63
+                    {
+                        return None;
+                    }
+                    let next = (i + 8) as u32;
+                    out.extend([
+                        Kind::InlineCode as u32,
+                        utf16(start),
+                        utf16(end),
+                        next,
+                        Kind::Text as u32,
+                        utf16(start + width + pad),
+                        utf16(end - width - pad),
+                        next,
+                    ]);
+                    continue;
                 } else {
                     return None;
                 }

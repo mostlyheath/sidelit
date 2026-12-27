@@ -891,6 +891,84 @@ test("editing quoted code preserves the page and maps repeated text past its con
     detached: true, revision: "2", reopened: true, swallowed: true });
 });
 
+test("syntax colors respect the fence language, selection, theme and pane lifetime", async ({ page }) => {
+  const harness = await embed(page);
+  const sample = '# Example\n\n~~~RS\npub fn answer() -> i32 { 42 } // 東京\n~~~\n\nTail.';
+  const original = await harness.evaluateHandle(async ({ a, b, host }, text) => {
+    await a.open({ id: "syntax", revision: "1", text });
+    await b.open({ id: "py", revision: "1", text: '~~~py\ndef greet(): return "<script>"\n~~~' });
+    const leaf = host.querySelector("pre code")!.firstChild!;
+    document.getSelection()!.setBaseAndExtent(leaf, 4, leaf, 13);
+    return leaf;
+  }, sample);
+  const highlighted = () => page.evaluate(() => {
+    const output: Record<string, string[]> = {};
+    for (const [name, layer] of CSS.highlights) {
+      if (!name.startsWith("scorro-code-")) continue;
+      output[name.slice(12)] = [...layer].map(r =>
+        r.startContainer.textContent!.slice(r.startOffset, r.endOffset)).sort();
+    }
+    return output;
+  });
+  await expect.poll(highlighted).toMatchObject({ keyword: ["def", "fn", "pub", "return"],
+    literal: ["42"], string: ['"<script>"'], comment: ["// 東京"] });
+  const result = await harness.evaluate(({ a, host }, leaf) => {
+    const code = host.querySelector("pre code")!;
+    const color = () => getComputedStyle(code, "::highlight(scorro-code-keyword)").color;
+    const light = color();
+    a.setAppearance({ theme: "deep" });
+    const selected = a.selection();
+    return { dark: color(), light, same: code.childNodes.length === 1 && code.firstChild === leaf,
+      hit: a.find("fn answer").matches.length, quote: selected?.quote, start: selected?.ranges[0].start,
+      text: document.getSelection()?.toString(), script: !!document.querySelector("aside script") };
+  }, original);
+  expect(result).toEqual({ dark: "rgb(255, 158, 186)", light: "rgb(144, 52, 98)", same: true, hit: 1,
+    quote: "fn answer", text: "fn answer", start: sample.indexOf("fn answer"), script: false });
+  const heading = await page.locator("main h1").elementHandle();
+  await harness.evaluate(({ a }) => a.update({ id: "syntax", revision: "2",
+    text: "# Example\n\n~~~ts\nconst id: number = 123;\n~~~\n\nTail." }).then(() => {}));
+  await expect.poll(highlighted).toMatchObject({ keyword: ["const", "def", "return"], literal: ["123"] });
+  expect(await heading!.evaluate(h => h.isConnected)).toBe(true);
+  await harness.evaluate(({ a }) => a.dispose());
+  expect(await highlighted()).toMatchObject({ keyword: ["def", "return"] });
+  await harness.evaluate(({ b }) => b.close());
+  expect(await highlighted()).toEqual({});
+});
+
+test("syntax colors follow the visible blocks as Find navigates a long page", async ({ page }) => {
+  const harness = await embed(page);
+  await harness.evaluate(async ({ a }) => {
+    const text = "~~~js\nconst first = 42;\n~~~\n\n" + "Paragraph.\n\n".repeat(100) +
+      "~~~py\ndef last(): pass\n~~~";
+    await a.open({ id: "scroll", revision: "1", text });
+  });
+  const keywords = () => page.evaluate(() => Array.from(CSS.highlights.get("scorro-code-keyword") ?? [],
+    r => r.startContainer.textContent!.slice(r.startOffset, r.endOffset)));
+  await expect.poll(keywords).toEqual(["const"]);
+  for (const [query, expected] of [["def last", ["def", "pass"]], ["const first", ["const"]]] as const) {
+    expect(await harness.evaluate(({ a }, q) => a.reveal(a.find(q).matches[0]), query)).toBe(true);
+    await expect.poll(keywords).toEqual(expected);
+  }
+});
+
+test("syntax colors skip unknown, oversized and unlabelled blocks and retire stale work", async ({ page }) => {
+  const harness = await embed(page);
+  const idle = await harness.evaluateHandle(async ({ a, controlIdle }) => {
+    const idle = controlIdle();
+    await a.open({ id: "syntax", revision: "1", text: "~~~js\nconst n = 1;\n~~~" });
+    return idle;
+  });
+  await expect.poll(() => idle.evaluate(i => i.scheduled())).toBeGreaterThan(0);
+  await harness.evaluate(async ({ a }) => {
+    const text = ["~~~unknown-xyz\nconst n = 1;\n~~~", "~~~\nconst n = 1;\n~~~",
+      "~~~js\nconst n = 1;" + " ".repeat(32768) + "\n~~~"].join("\n\n");
+    await a.open({ id: "syntax", revision: "2", text });
+  });
+  await idle.evaluate(i => i.tick(() => 50));
+  await expect(page.locator("pre code")).toHaveCount(3);
+  expect(await page.evaluate(() => Array.from(CSS.highlights.keys()).filter(n => n.startsWith("scorro-code-")))).toEqual([]);
+});
+
 test("bounded worker edits abort without displacing a newer revision", async ({ page }) => {
   const harness = await embed(page);
   const result = await harness.evaluate(async ({ a, host, states }) => {

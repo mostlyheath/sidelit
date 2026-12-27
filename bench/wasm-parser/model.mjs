@@ -83,8 +83,9 @@ export function decode(text, words, parseRow) {
       } else if (type === "display") {
         if (node.position.start.column !== 1 || /[$\n]/.test(raw.slice(3, -3))) throw unsupported;
         node.value = raw.slice(3, -3);
-      } else if (type === "inlineCode") node.value = raw.slice(1, -1);
-      else if (type === "code") {
+      } else if (type === "inlineCode") {
+        node.value = i === end ? raw.slice(1, -1) : children(end)[0].value;
+      } else if (type === "code") {
         const opening = /^```([\w-]*)\n/.exec(raw);
         const last = raw.lastIndexOf("\n");
         if (!opening || !/^ {0,3}```$/.test(raw.slice(last + 1))) throw unsupported;

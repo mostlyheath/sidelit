@@ -2,6 +2,7 @@ import type { Definition, Nodes, Parents, Table } from "mdast";
 import { indexRichBlocks, visitParagraph, type ScorroDocument } from "./document";
 import { diagramRenderer, mathRenderer } from "./render-graphics";
 import { blockRegistry, registerCell } from "./render-anchor";
+import { codePainter } from "./render-code";
 
 export { expandMedia } from "./render-zoom";
 export { installMathSelection } from "./render-selection";
@@ -37,7 +38,8 @@ function permitted(link: string) {
 }
 
 type LinkFactory = (url: string, title?: string | null) => HTMLElement;
-const bindings = new WeakMap<HTMLElement, { detach: () => void; link: LinkFactory }>();
+type Painter = ReturnType<typeof codePainter>;
+const bindings = new WeakMap<HTMLElement, { detach: () => void; link: LinkFactory; syntax: Painter }>();
 
 export interface ImageSource {
   readonly reference: string;
@@ -65,7 +67,7 @@ function registerImage(doc: ScorroDocument, image: HTMLElement, reference: strin
   registry.set(image, Object.freeze({ reference, ...(title && { title }) }));
 }
 
-function linkRenderer({ container, signal, onLink }: RendererOptions): LinkFactory {
+function linkRenderer({ container, signal, onLink }: RendererOptions, syntax: Painter): LinkFactory {
   // Only original elements from this renderer can activate a destination. Never read it back from the DOM.
   const urls = new WeakMap<Element, string>();
   function activate(event: MouseEvent | KeyboardEvent) {
@@ -91,21 +93,23 @@ function linkRenderer({ container, signal, onLink }: RendererOptions): LinkFacto
     }
   }
 
-  if (container && !signal?.aborted) {
+  if (signal?.aborted) syntax.dispose();
+  else if (container) {
     bindings.get(container)?.detach();
     const detach = () => {
+      syntax.dispose();
       container.removeEventListener("click", activate);
       container.removeEventListener("keydown", activate);
       signal?.removeEventListener("abort", detach);
       bindings.delete(container);
     };
-    bindings.set(container, { detach, link });
+    bindings.set(container, { detach, link, syntax });
     signal?.addEventListener("abort", detach, { once: true });
     if (onLink) {
       container.addEventListener("click", activate);
       container.addEventListener("keydown", activate);
     }
-  }
+  } else signal?.addEventListener("abort", syntax.dispose, { once: true });
   // The private shell never receives a destination, title, children or handlers.
   // A host can modify any live link without affecting the next one.
   let shell: HTMLAnchorElement | undefined;
@@ -147,14 +151,16 @@ interface Footnote {
 // Staged fragments must register new anchors with the mounted page's
 // private URL map without replacing its listener or destination index.
 export function createPatchRenderer(doc: ScorroDocument, page: HTMLElement): ScorroRenderer {
-  return renderer(doc, {}, bindings.get(page)?.link ?? linkRenderer({}));
+  const binding = bindings.get(page);
+  return binding ? renderer(doc, {}, binding.link, binding.syntax) : createRenderer(doc);
 }
 
 export function createRenderer(doc: ScorroDocument, options: RendererOptions = {}): ScorroRenderer {
-  return renderer(doc, options, linkRenderer(options));
+  const syntax = codePainter();
+  return renderer(doc, options, linkRenderer(options, syntax), syntax);
 }
 
-function renderer(doc: ScorroDocument, options: RendererOptions, link: LinkFactory): ScorroRenderer {
+function renderer(doc: ScorroDocument, options: RendererOptions, link: LinkFactory, syntax: Painter): ScorroRenderer {
   const blocks = doc.root.children;
   const targets = new Map<string, number>();
   const registerBlock = blockRegistry(doc, targets, options.container);
@@ -299,7 +305,9 @@ function renderer(doc: ScorroDocument, options: RendererOptions, link: LinkFacto
         const pre = element("pre"), code = element("code", undefined, node.value);
         if (node.lang) code.dataset.language = node.lang;
         pre.append(code);
-        return node.lang?.toLowerCase() === "mermaid" ? drawDiagram(node.value, pre) : pre;
+        if (node.lang?.toLowerCase() === "mermaid") return drawDiagram(node.value, pre);
+        if (node.lang && !doc.partial) syntax.observe(code, node.lang, node.value.length);
+        return pre;
       }
       case "inlineMath":
       case "math": {

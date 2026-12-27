@@ -48,9 +48,11 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
+    "@codemirror/language-data": "6.5.2",
     "@fontsource-variable/ibm-plex-sans": "5.3.0",
     "@fontsource-variable/inconsolata": "5.3.0",
     "@fontsource/ibm-plex-serif": "^5.2.0",
+    "@lezer/highlight": "1.2.5",
     "@types/mdast": "4.0.4",
     "dompurify": "3.4.17",
     "katex": "0.18.2",
