@@ -4,7 +4,7 @@ import * as documents from "../../../packages/engine/src/document.ts";
 import * as incremental from "../../../packages/engine/src/incremental.ts";
 import { rowFragment } from "../../../packages/engine/src/row-fragment.ts";
 import { decode } from "../model.mjs";
-import { wasm, rust } from "./wasm.mjs";
+import { wasm, rust, buffers } from "./wasm.mjs";
 export * from "../../../packages/engine/src/document.ts";
 export * from "../../../packages/engine/src/incremental.ts";
 
@@ -48,7 +48,7 @@ export function findMatches(doc, needle, limit) {
   const data = session.hits();
   if (!data) return documents.findMatches(doc, needle, limit);
   const matches = [];
-  for (let i = 0; i < data.length; i += 5) {
+  for (let i = 0; i < data.length; i += session.stride) {
     matches.push({ block: data[i], start: data[i + 1], end: data[i + 2] });
   }
   session.searches++;
@@ -65,6 +65,10 @@ function patchFor(w, revision, previous, cache) {
       documents.blockOffset(previous, first + remove - 1, "end") !== oldEnd) return;
   const raw = String.fromCharCode(...new Uint16Array(w.memory.buffer, w.session_source() + 2 * offset, end - offset));
   const root = decode(raw, words.subarray(6));
+  return assemblePatch(revision, previous, cache, first, remove, offset, oldEnd, raw, root, delta);
+}
+
+function assemblePatch(revision, previous, cache, first, remove, offset, oldEnd, raw, root, delta) {
   // Reuse the stable prefix/suffix during a typing burst. Construct each
   // immutable string from three pieces without a chain of old revisions.
   if (cache.offset !== offset || cache.end !== oldEnd) {
@@ -72,22 +76,79 @@ function patchFor(w, revision, previous, cache) {
     cache.suffix = previous.input.text.slice(oldEnd);
   }
   cache.offset = offset;
-  cache.end = end;
+  cache.end = offset + raw.length;
+  cache.raw = raw;
   const input = { id: previous.input.id, revision: String(revision), text: cache.prefix + raw + cache.suffix };
   const source = Object.freeze({ ...input, text: raw });
-  return { first, remove, offset, line: old.position.start.line, lineDelta: delta | 0, source, input, root };
+  const line = documents.blockAt(previous, first).position.start.line;
+  return { first, remove, offset, line, lineDelta: delta | 0, source, input, root };
 }
 
-export async function attach(reader) {
+function locate(doc, pos) {
+  let lo = 0, hi = documents.blockCount(doc);
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (documents.blockOffset(doc, mid, "start") <= pos) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo && pos <= documents.blockOffset(doc, lo - 1, "end") ? lo - 1 : -1;
+}
+
+// The index shares the reader's revision and block boundaries. Only bounded
+// replacement regions cross the bridge. Scorro retains all source mapping.
+function indexOnly(w, doc) {
+  const { send, words } = buffers(w);
+  const initial = documents.findMatches(doc, query);
+  if (initial.truncated || !w.index_open(documents.blockCount(doc), send(query)) ||
+      !initial.matches.every(m => w.index_seed(m.block, m.start, m.end))) throw Error("index seed rejected");
+  return {
+    close: () => w.index_close(),
+    hits(revision) {
+      const n = w.index_hits(revision);
+      if (n < 0) throw Error("index revision mismatch");
+      return words(n);
+    },
+    patch(op, revision, previous, cache) {
+      const first = locate(previous, op.from), last = locate(previous, op.to);
+      if (first < 0 || last < first || last - first >= 16) return;
+      const offset = documents.blockOffset(previous, first, "start");
+      const oldEnd = documents.blockOffset(previous, last, "end");
+      if (oldEnd - offset > 8192) return;
+      let old = cache.raw;
+      if (cache.offset !== offset || cache.end !== oldEnd) {
+        const text = previous.input.text;
+        if ((offset && text.slice(offset - 2, offset) !== "\n\n") ||
+            (oldEnd < text.length - 1 && text.slice(oldEnd, oldEnd + 2) !== "\n\n")) return;
+        // Keep leaves from pinning one full old input per edited region.
+        old = text.slice(offset, oldEnd).split("").join("");
+      }
+      const raw = old.slice(0, op.from - offset) + op.insert + old.slice(op.to - offset);
+      if (!raw.length || raw.length > 8192 || !raw.isWellFormed()) return;
+      const remove = last - first + 1;
+      const n = w.index_edit(revision, first, remove, send(raw));
+      if (!n) return;
+      const root = decode(raw, words(n));
+      if ((first && root.children[0].type === "list" && documents.blockKind(previous, first - 1) === "list") ||
+          (last + 1 < documents.blockCount(previous) && root.children.at(-1).type === "list" &&
+           documents.blockKind(previous, last + 1) === "list")) return;
+      const delta = root.position.end.line - 1 - (documents.blockAt(previous, last).position.end.line -
+        documents.blockAt(previous, first).position.start.line);
+      return assemblePatch(revision + 1, previous, cache, first, remove, offset, oldEnd, raw, root, delta);
+    },
+  };
+}
+
+export async function attach(reader, index = false) {
   const w = await wasm();
-  const model = rust(w, reader.document.input.text, false, query);
+  const model = index ? indexOnly(w, reader.document) : rust(w, reader.document.input.text, false, query);
   const cache = {};
   let revision = 0;
   let current = reader.document;
   const session = {
     patches: 0, searches: 0, fallback: 0,
-    hits: () => model.hits(true),
-    source: () => model.source(),
+    stride: index ? 3 : 5,
+    hits: () => index ? model.hits(revision) : model.hits(true),
+    source: index ? undefined : () => model.source(),
     linear: () => w.memory.buffer.byteLength,
     close() {
       sessions.delete(current);
@@ -110,8 +171,10 @@ export async function attach(reader) {
       sessions.delete(previous);
       let patch;
       try {
-        if (op.insert.length <= 8192 && op.insert.isWellFormed() && model.edit(op, revision, true))
-          patch = patchFor(w, revision + 1, previous, cache);
+        if (op.insert.length <= 8192 && op.insert.isWellFormed()) {
+          if (index) patch = model.patch(op, revision, previous, cache);
+          else if (model.edit(op, revision, true)) patch = patchFor(w, revision + 1, previous, cache);
+        }
       } catch (error) {
         // An unsupported packed subtree or a Wasm trap retires this session.
         if (typeof error !== "symbol" && !(error instanceof WebAssembly.RuntimeError)) {

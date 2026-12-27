@@ -2,6 +2,8 @@
 
 The [model experiment](README.md) measures a mutable document and one active search. This follow-up keeps the actual Scorro reader, immutable JavaScript revisions, DOM, outline, anchors and native selection handling. Only the disposable benchmark build connects a Rust session.
 
+For the subsequent experiments with lower memory use and fewer DOM changes, see [One document and a Rust search index](index-reader.md).
+
 ## Results
 
 In [two paired runs](../results/session-reader.jsonl) on Linux Chromium 159.0.8154.6, the hybrid reader used **55% less measured time** for 10,000 edits and live searches. The median total went from 9.12 s to 4.11 s. Both runs returned 508,600 hits per reader. All 20,000 candidate edits and queries used the Rust session.

@@ -18,12 +18,12 @@ function verifyTree(doc) {
   check(canonical(doc.root) === canonical(fresh.root), "tree mismatch");
 }
 
-window.start = async ({ text, edits, rust }) => {
+window.start = async ({ text, edits, rust, index }) => {
   ops = edits;
   const start = performance.now();
   const doc = await reader.open({ text, id: "manual", revision: "0" });
   const opened = performance.now();
-  if (rust) session = await attach(reader);
+  if (rust) session = await attach(reader, index);
   const ready = performance.now();
   heading = document.querySelector("article h1");
   anchor = createAnchor(doc, reader.find(target).matches[0]);
@@ -53,12 +53,23 @@ window.probe = async () => {
   return elapsed;
 };
 
-window.batch = async ({ count, audit }) => {
+window.batch = async ({ count, audit, shiftFind }) => {
   const edits = [], searches = [], frames = [];
+  const shifted = [];
+  let saved;
   let hits = 0, checksum = 0, work = 0;
   let tick = await frame();
   for (let i = 0; i < count; i++) {
     const op = ops[revision];
+    if (audit && revision === 98) {
+      const match = reader.find("Station 640").matches[0];
+      check(reader.goTo(match.block), "bad jump");
+      await frame();
+      await frame();
+      const node = blocksOf(document.querySelector("article"))[match.block];
+      saved = { node, match, place: reader.location(), top: node.getBoundingClientRect().top };
+    }
+    const expectedSource = audit && replace(reader.document.input, op, revision + 1).text;
     const start = performance.now();
     const doc = session ? await session.apply(op, revision)
       : await reader.update(replace(reader.document.input, op, revision + 1));
@@ -88,9 +99,23 @@ window.batch = async ({ count, audit }) => {
       const oracle = findMatches(doc, "ab").matches;
       check(oracle.length === matches.length && oracle.every(({ block, start, end }, j) =>
         matches[j].block === block && matches[j].start === start && matches[j].end === end), "search disagreement");
-      check(session.source() === doc.input.text, "source disagreement");
+      check(expectedSource === doc.input.text && (!session.source || session.source() === expectedSource), "source disagreement");
     }
     if (audit && (revision === 1 || step > 90)) verifyTree(doc);
+    if (audit && revision === 99) {
+      await frame();
+      await frame();
+      const moved = reader.find("Station 640").matches[0];
+      check(saved.node.isConnected && moved.block === saved.match.block + 2 &&
+        blocksOf(document.querySelector("article"))[moved.block] === saved.node &&
+        reader.location().block === saved.place.block + 2 &&
+        Math.abs(saved.node.getBoundingClientRect().top - saved.top) < 3 &&
+        !reader.reveal(saved.match), "lost reading place after section insertion");
+      reader.goTo(0);
+    }
+    // Probe while the section still displaces all later block positions,
+    // then again after the deletion. Exclude these runs from frame metrics.
+    if (shiftFind && step >= 99) shifted.push(await window.probe());
     if (step === 100) {
       const result = resolveAnchor(doc, anchor);
       check(["moved", "unchanged"].includes(result.status) &&
@@ -102,13 +127,17 @@ window.batch = async ({ count, audit }) => {
       tick = next;
     }
   }
-  return { edits, searches, frames, work, hits, checksum };
+  return { edits, searches, frames, work, hits, checksum, shifted };
 };
 
 window.verify = expected => {
   const doc = reader.document;
-  check(doc.input.text === expected && (!session || session.source() === expected), "source mismatch");
+  check(doc.input.text === expected && (!session?.source || session.source() === expected), "source mismatch");
   check(blocksOf(document.querySelector("article")).length === doc.root.children.length, "mounted count");
+  for (const [i, el] of Array.from(blocksOf(document.querySelector("article"))).entries()) {
+    check(window.useBlockRegistry ? el.hasAttribute("data-scorro-block") && !el.hasAttribute("data-block") :
+      el.dataset.block === String(i), "incorrect block marker");
+  }
   verifyTree(doc);
   check(retained.doc.input.text === retained.text && !reader.reveal(retained.match), "stale match accepted");
   const old = sourceRanges(retained.doc, retained.match)?.[0];
@@ -125,11 +154,11 @@ window.finish = () => {
 
 // A short isolated pane tests range preservation and the handoff to JS.
 // Never mix intentional declines into the throughput numbers.
-window.guards = async () => {
+window.guards = async index => {
   const original = "# Manual\n\n東京 😀 ab stable.\n\n| Key | State |\n| --- | --- |\n| a | ready |\n\nTail.";
   const input = { id: "guards", revision: "0", text: original };
   const old = await reader.open(input);
-  const trial = await attach(reader);
+  const trial = await attach(reader, index);
   const select = (selector, value) => {
     const text = document.querySelector(selector).firstChild;
     const start = text.data.indexOf(value);

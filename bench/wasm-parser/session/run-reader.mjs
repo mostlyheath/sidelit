@@ -4,19 +4,26 @@ import { chromium } from "@playwright/test";
 import { build, preview } from "vite";
 import { config } from "../../corpus/update/config.mjs";
 import { changes, text } from "./changes.mjs";
+import { profile } from "./profile.mjs";
+import { registry } from "./registry.mjs";
 
 const count = Number(process.argv[2] ?? 1000);
 const rounds = Number(process.argv[3] ?? 2);
 const audit = process.argv.includes("--audit");
 const guards = process.argv.includes("--guards");
 const rustFirst = process.argv.includes("--rust-first");
+const profiling = process.argv.includes("--profile");
+const useRegistry = process.argv.includes("--registry");
+const candidateRegistry = process.argv.includes("--candidate-registry");
+const index = process.argv.includes("--index");
+const shiftFind = process.argv.includes("--shift-find");
 assert(Number.isInteger(count) && count > 0 && count <= 10000 && count % 100 === 0);
 assert(Number.isInteger(rounds) && rounds > 0);
 const edits = changes(count);
 const root = "bench/wasm-parser/session";
 const site = {
   ...config, root,
-  plugins: [{
+  plugins: [profiling && profile(), (useRegistry || candidateRegistry) && registry(), {
     name: "scorro-session-reader", enforce: "pre",
     resolveId(id, importer) {
       if (importer?.endsWith("/packages/engine/src/reader.ts") && ["./incremental", "./document"].includes(id))
@@ -49,17 +56,22 @@ async function measure(round, rust) {
     return { js: usedSize, blink: embedderHeapUsedSize, nodes, jsEventListeners };
   };
   await page.goto(server.resolvedUrls.local[0] + "reader.html");
+  const registered = useRegistry || (rust && candidateRegistry);
+  await page.evaluate(flag => { window.useBlockRegistry = flag; }, registered);
   const empty = await memory();
-  const init = await page.evaluate(args => window.start(args), { text, edits, rust });
+  if (profiling) await page.evaluate(() => { window.reindexes = []; });
+  const init = await page.evaluate(args => window.start(args), { text, edits, rust, index });
   const opened = workers;
   const probe = () => page.evaluate(() => window.probe());
   const idle = [], native = [], times = [], searches = [], frames = [];
+  const shifted = shiftFind ? [] : undefined;
   for (let i = 0; i < 3; i++) idle.push(await probe());
   const loaded = await memory();
   let expected = text, hits = 0, work = 0, verified, retained;
   for (let i = 0; i < count; i += 1000) {
     const n = Math.min(count - i, 1000);
-    const batch = await page.evaluate(args => window.batch(args), { count: n, audit });
+    const batch = await page.evaluate(args => window.batch(args), { count: n, audit, shiftFind });
+    if (shifted) shifted.push(...batch.shifted);
     times.push(...batch.edits);
     searches.push(...batch.searches);
     frames.push(...batch.frames);
@@ -75,22 +87,24 @@ async function measure(round, rust) {
   }
   assert.equal(workers, opened);
   assert.equal(times.length, count);
+  const reindexes = profiling ? await page.evaluate(() => window.reindexes) : undefined;
   await page.evaluate(() => window.finish());
   const closed = await memory();
   assert(closed.nodes < empty.nodes + 1000 && closed.js < empty.js + 12 * 1048576);
   await page.close();
   const byKind = Object.fromEntries([...new Set(times.map(t => t[0]))].map(kind =>
     [kind, stats(times.filter(t => t[0] === kind).map(t => t[1]))]));
-  console.log(JSON.stringify({ round, rust, audit, count, chromium: browser.version(), ...init, ...verified,
-    hits, work, edits: stats(times.map(t => t[1])), byKind, search: stats(searches), frames: stats(frames),
-    idle, native, empty, loaded, retained, closed }));
+  console.log(JSON.stringify({ round, rust, index: rust && index, audit, registry: registered, count, chromium: browser.version(), ...init, ...verified,
+    hits, work, reindexes, edits: stats(times.map(t => t[1])), byKind, search: stats(searches), frames: stats(frames),
+    idle, native, shifted, empty, loaded, retained, closed }));
 }
 try {
   browser = await chromium.launch();
   if (guards || audit) {
     const page = await browser.newPage();
     await page.goto(server.resolvedUrls.local[0] + "reader.html");
-    await page.evaluate(() => window.guards());
+    await page.evaluate(flag => { window.useBlockRegistry = flag; }, useRegistry || candidateRegistry);
+    await page.evaluate(index => window.guards(index), index);
     await page.close();
     console.error("Reader selection, stale revision and fallback checks passed");
   }

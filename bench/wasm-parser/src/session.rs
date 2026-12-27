@@ -3,6 +3,8 @@
 use super::{parse_into, Kind, BUFFERS, MAX_WORDS};
 use std::cell::RefCell;
 
+mod index;
+
 const LIMIT: usize = 4 * 1024 * 1024;
 const MAX_HITS: usize = 1000;
 
@@ -331,15 +333,20 @@ impl Session {
             end as u32,
             patch.line_delta as u32,
         ]);
+        self.write_blocks(patch.first, last, out);
+        Some(())
+    }
+
+    fn write_blocks(&self, first: usize, last: usize, out: &mut Vec<u32>) {
         let header = out.len();
-        for i in patch.first..=last {
+        let start = self.starts[first];
+        for i in first..=last {
             let delta = (self.starts[i] - start) as u32;
             let base = (out.len() - header) as u32;
             for &[kind, from, to, next] in self.blocks[i].tree.as_chunks::<4>().0 {
                 out.extend([kind, from + delta, to + delta, next + base]);
             }
         }
-        Some(())
     }
 }
 

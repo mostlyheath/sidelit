@@ -5,7 +5,7 @@ function check(ok, message) {
   if (!ok) throw Error(message);
 }
 
-export function rust(w, text, full, query) {
+export function buffers(w) {
   const encoder = new TextEncoder();
   function send(s) {
     const length = s.length * 3;
@@ -18,6 +18,11 @@ export function rust(w, text, full, query) {
   function words(length) {
     return new Uint32Array(w.memory.buffer, w.nodes(), length);
   }
+  return { send, words };
+}
+
+export function rust(w, text, full, query) {
+  const { send, words } = buffers(w);
   check(w.session_open(send(text)) && w.session_find(send(query)), "Rust declined open");
   let snapshot = full ? text : null;
   return {
