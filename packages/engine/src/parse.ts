@@ -1,3 +1,4 @@
+import { parseSources } from "./sources";
 import { finishBlocks, planEdit, simpleFragment } from "./incremental";
 import type { Nodes, Root } from "mdast";
 import { unified } from "unified";
@@ -147,9 +148,15 @@ export type RegionParser = (body: string) => Root | undefined;
 
 // A shortcut label can resolve against a definition in another section.
 // Keep any such section with the seeded Markdown parser.
-function parseRegion(body: string, labels: Labels, region?: RegionParser) {
+function parseRegion(body: string, labels: Labels, region?: RegionParser, verifyLabels = false) {
   if (region && (!(labels.links.size || labels.notes.size) || !body.includes("["))) {
     const root = region(body);
+    if (root) return root;
+  }
+  // A numeric label can be a shortcut reference. Only skip its inline
+  // parse when the caller will verify the absence of definitions at EOF.
+  if (verifyLabels && !labels.links.size && body.length >= 8192 && body.includes("   URL: http")) {
+    const root = parseSources(body, masked => parseMarkdown(masked, labels));
     if (root) return root;
   }
   return parseBody(body, labels);
@@ -200,7 +207,7 @@ export function* sectionBlocks(text: string, region?: RegionParser): Generator<P
       ? text.slice(start, end) : undefined;
     const repeated = key !== undefined && key === previous;
     const part = repeated && template ? structuredClone(template) :
-      parseRegion(text.slice(start, match ? next.lastIndex : end), labels, region);
+      parseRegion(text.slice(start, match ? next.lastIndex : end), labels, region, true);
     if (!repeated) template = undefined;
     previous = key;
     const previousLines = lines;
