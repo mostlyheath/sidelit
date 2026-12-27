@@ -1,0 +1,50 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAWBJ9QWXQ4GE18M7QWZZF1E",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "README.md",
+    "VERIFICATION.md",
+    "docs/performance.md",
+    "docs/scorro-progress.md",
+    "site/scorro/docs/api.md",
+    "site/scorro/docs/bb.md",
+    "site/scorro/docs/benchmarks.md",
+    "site/scorro/docs/home.md",
+    "site/scorro/docs/navigation.md",
+    "site/scorro/docs/reader.md",
+    "site/scorro/docs/updates.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 41986,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 6813542,
+    "output_tokens": 10017,
+    "api_call_count": 36
+  },
+  "redaction": {
+    "replacements": 8,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 8,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
