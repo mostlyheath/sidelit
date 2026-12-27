@@ -161,3 +161,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --locked --example update-manifes
 ```
 
 The real install/restart check is `python3 scripts/updater-smoke.py`. It builds only its own `Sidelit Update Check.app`, uses a temporary local feed, and removes the test bundle when finished. Do not put real work in that window. Native administrator approval and browser quarantine still need manual checks.
+
+## Internal iOS builds
+
+Follow the [iOS build and verification procedure](docs/ios-progress.md#reproduce) for Sidelit Reader. It uses an independent iOS bundle and internal TestFlight build numbers. The desktop Stable and Nightly workflows remain separate.

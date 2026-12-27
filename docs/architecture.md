@@ -506,3 +506,7 @@ The [Scorro host adapters](../extensions/scorro/README.md) share a launcher and 
 bb checks UTF-8 byte counts and PDF encoding and padding against the SDK's declared size before mounting Scorro. A mismatch returns control to the original preview. Tern accepts up to four simultaneous loopback requests so an incomplete browser preconnection cannot block a second request. Only one request can claim the page. Expiry clears the unclaimed page and shuts down outstanding sockets.
 
 See [browser checks](../extensions/scorro/verify.mjs), [snapshot tests](../extensions/scorro/test_hosts.py), the [Rex split test](../extensions/scorro/test_rex.py) and the [Tern palette scenario](../extensions/tern-scorro/tests/command.txt).
+
+## Sidelit on iOS
+
+The [iOS engineering record](ios-progress.md) describes the SwiftUI shelf, protected catalog, inbox-only host credentials, isolated Scorro page, simulator tests and internal release path. Reader state belongs to one offline copy. The native application never writes back to source files.

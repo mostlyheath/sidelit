@@ -4617,7 +4617,7 @@ fn the_tailnet_listener_pairs_a_device_and_lets_it_back_in_by_its_token() {
     let on = cmd(&["setup", "--tailnet"]);
     assert_eq!(on.status.code(), Some(0), "{}", stderr(&on));
     assert!(
-        out(&on).contains("No Sidelit app uses this yet"),
+        out(&on).contains("In Sidelit for iOS, open Hosts"),
         "{}",
         out(&on)
     );

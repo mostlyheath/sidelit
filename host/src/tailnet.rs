@@ -969,7 +969,7 @@ pub fn setup(owner: Option<i64>, remove: bool, dry: bool, as_json: bool, host: &
     } else {
         text.push("No host is running; the next one that starts will listen.".into());
     }
-    text.push("No Sidelit app uses this yet; it is for a client that is written from docs/host-protocol.md.".into());
+    text.push("In Sidelit for iOS, open Hosts and paste the output of sidelit-host pair.".into());
     report(value, text, 0)
 }
 

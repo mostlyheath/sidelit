@@ -1,0 +1,19 @@
+html, body, #reader {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+#reader .scorro-page {
+  width: calc(100% - var(--margin, 22px) * 2);
+  padding-top: 1.1em;
+  padding-bottom: max(100px, 26vh);
+}
+#reader .scorro-page h1 { font-size: 1.68em; }
+#reader .scorro-page h2 { font-size: 1.38em; }
+#reader .scorro-page table { font-size: .87em; }
+#reader .scorro-page :is(.scorro-math, .scorro-table, pre) { box-sizing: border-box; }
+#reader .scorro-page .scorro-math { overflow-x: auto; vertical-align: middle; }
+#reader .scorro-page :is(pre, .scorro-table) { overscroll-behavior-x: contain; }
+#reader .scorro-page ::highlight(sidelit-mark) { background-color: var(--sc-mark); }
+#reader .scorro-page ::highlight(sidelit-find) { background-color: #edbd46; color: #231e14; }
