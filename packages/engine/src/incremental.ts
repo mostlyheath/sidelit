@@ -135,7 +135,7 @@ function isolated(text: string, at: number) {
   return !at || blank.test(text.slice(Math.max(0, at - 4), at));
 }
 
-type Plan = Omit<BlockEdit, "fragment"> & { source: ScorroInput };
+type Plan = Omit<BlockEdit, "fragment"> & { source: ScorroInput; prepared?: ScorroDocument };
 
 // Start at a known top-level boundary. End at the first unchanged block
 // whose entire suffix still matches and is separated by a blank line.
@@ -160,7 +160,11 @@ function blockPlan(previous: ScorroDocument, input: ScorroInput, change: number)
   for (let end = first; end <= Math.min(first + 16, count); end++) {
     const boundary = blockAt(previous, end)?.position?.start;
     const to = boundary?.offset ?? old.length, next = to + delta;
-    if (Math.max(to, next) - offset > 8192) return;
+    const large = Math.max(to, next) - offset > 8192;
+    // A pure append can grow an existing final fence past the normal
+    // fragment budget. Never pass a larger region to a general parser.
+    if (large && (end !== count || first + 1 !== count || change !== old.length ||
+        delta > 8192 || next - offset > 32768 || blockAt(previous, first).type !== "code")) return;
     if (next < offset || (boundary && (boundary.column !== 1 || !isolated(old, to) || !isolated(text, next)))) continue;
     if (old.slice(to) !== text.slice(next)) continue;
     // Indented code can become a continuation of a preceding list even
@@ -171,9 +175,12 @@ function blockPlan(previous: ScorroDocument, input: ScorroInput, change: number)
     if (/^[\uFEFF]|^(?:---|\+\+\+)[ \t]*(?:\r?\n|$)/.test(text.slice(offset)) ||
         /\r(?!\n)/.test(fragment) || /\r(?!\n)/.test(removed)) return;
     for (let i = first; i < end; i++) if (!isLocalBlock(blockAt(previous, i), old, i === count - 1)) return;
+    const source = Object.freeze({ ...input, text: fragment.split("").join("") });
+    const parsed = large ? fenceFragment(source) : undefined;
+    if (large && !parsed) return;
     const breaks = (value: string) => value.split("\n").length - 1;
     return { first, remove: end - first, offset, line: start.line, lineDelta: breaks(fragment) - breaks(removed),
-      source: Object.freeze({ ...input, text: fragment.split("").join("") }) };
+      source, prepared: parsed };
   }
 }
 
@@ -204,7 +211,8 @@ function fenceFragment(source: ScorroInput) {
   return assemble(source, root);
 }
 
-export function simpleFragment(previous: ScorroDocument, { first, remove, source }: Plan) {
+export function simpleFragment(previous: ScorroDocument, { first, remove, source, prepared }: Plan) {
+  if (prepared) return prepared;
   if (source.text.startsWith("```") || source.text.startsWith("~~~")) return fenceFragment(source);
   if (remove === 1) {
     const fragment = rowFragment(previous, first, source);

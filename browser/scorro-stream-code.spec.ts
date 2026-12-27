@@ -36,3 +36,31 @@ test("streaming a fenced sample keeps the selection, index and mounted prefix wi
     inert: true, jump: true });
   expect(workers).toBe(1);
 });
+
+test("a long streamed fence crosses the ordinary edit limit without a second worker", async ({ page }) => {
+  await page.route("**/long-stream.html", route => route.fulfill({
+    contentType: "text/html", body: '<!doctype html><main style="height:400px"></main>',
+  }));
+  await page.goto("/long-stream.html");
+  let workers = 0;
+  page.on("worker", () => workers++);
+  const result = await page.evaluate(async () => {
+    const entry = "/packages/engine/src/reader.ts";
+    const { createReader } = await import(entry) as typeof import("../packages/engine/src/reader");
+    const reader = createReader(document.querySelector("main")!);
+    try {
+      const text = "# Answer\n\n~~~text\n" + "line of output\n".repeat(545);
+      await reader.open({ id: "answer", revision: "1", text });
+      const title = document.querySelector("h1")!;
+      reader.find("東京");
+      const chunk = "東京 <img src=x>\n";
+      await reader.update({ id: "answer", revision: "2", text: text + chunk.repeat(120) });
+      await reader.update({ id: "answer", revision: "3", text: text + chunk.repeat(120) + "~~~" });
+      const hits = reader.find("東京").matches;
+      return { title: title.isConnected, count: hits.length, revision: hits[0].revision,
+        inert: !document.querySelector("img"), jump: reader.reveal(hits.at(-1)!) };
+    } finally { reader.dispose(); }
+  });
+  expect(result).toEqual({ title: true, count: 120, revision: "3", inert: true, jump: true });
+  expect(workers).toBe(1);
+});

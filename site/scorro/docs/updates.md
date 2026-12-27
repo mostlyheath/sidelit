@@ -38,7 +38,7 @@ The heading moves the existing paragraph down one block. Refresh your outline fr
 
 A small prose edit can change just the affected characters. Scorro can also insert, replace or remove paragraphs, headings, lists and tables. It updates heading IDs, link destinations and later source positions. A successful in-place update emits one `ready` event.
 
-The structural check accepts isolated regions separated by blank lines. Each side can contain up to 16 blocks and 8,192 UTF-16 units. The model can have up to 32,768 top-level blocks. Simple headings and prose can update synchronously. A worker handles richer fragments.
+The structural check accepts isolated regions separated by blank lines. Each side normally allows up to 16 blocks and 8,192 UTF-16 units. [Appending to code](#stream-markdown) has a separate limit. The model can have up to 32,768 top-level blocks. Simple headings and prose can update synchronously. A worker handles richer fragments.
 
 When Scorro cannot verify the boundaries or dependencies, it reopens the document and resets the scroll position. For example, deleting the paragraph between two lists can turn them into one list. Changes to reference definitions and documents with registered local figures also use a full reopen.
 
@@ -62,7 +62,7 @@ Pass an optional AbortSignal to `reader.update(input, signal)`. While a fragment
 
 ## Stream Markdown
 
-[Step through a code sample](/examples/#stream-a-code-sample). A top-level code fence can stay open at the end of the file. The reader can patch a simple backtick or tilde fence within the structural limits above. More complex changes may reopen the page.
+[Step through a code sample](/examples/#stream-a-code-sample). A top-level code fence can stay open at the end of the file. The reader can patch a simple backtick or tilde fence within the structural limits above. When appending to an existing final fence, one update can add up to 8,192 UTF-16 units and bring the fence to 32,768 units including delimiters. Longer samples, edits to earlier lines and changes that introduce another block can reopen the page.
 
 Pass an async iterable of decoded strings to this function. Each call starts a new document with its own ID. Await each update so the next chunk cannot cancel the previous revision. For a fast producer, batch tokens into chunks before yielding them.
 

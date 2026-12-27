@@ -31,9 +31,12 @@ const orders = [
   ["before", "current", "full"], ["current", "full", "before"], ["full", "before", "current"],
   ["full", "current", "before"], ["before", "full", "current"], ["current", "before", "full"],
 ];
+const long = process.argv.includes("--long");
 const prefix = scorroReport(48) + "\n```ts\n";
-for (const name of ["stream", "closed"]) {
-  const source = i => ({ id: name, revision: String(i), text: prefix +
+for (const name of long ? ["crossing", "long"] : ["stream", "closed"]) {
+  const seed = name === "crossing" ? 8100 : name === "long" ? 24000 : 0;
+  const body = "// field sample\n".repeat(Math.ceil(seed / 16)).slice(0, seed);
+  const source = i => ({ id: name, revision: String(i), text: prefix + body +
     Array.from({ length: i }, (_, j) => "const index" + j + " = ['東京', " + j + "];\n").join("") +
     (name === "closed" ? "```\n\nFinal paragraph.\n" : "") });
   for (let round = -1; round < rounds; round++) {
@@ -53,7 +56,8 @@ for (const name of ["stream", "closed"]) {
         samples.push([ready - start, end - ready]);
         assert.equal(hits.matches.length, i);
         assert.equal(api.sourceRanges(doc, hits.matches.at(-1))[0].start, input.text.lastIndexOf("東京"));
-        assert.equal(doc.root.children[0] === title, method === "current" || (method === "before" && name === "closed"));
+        assert.equal(doc.root.children[0] === title, method === "current" || (method === "before" && (name === "closed" ||
+          (long && input.text.length - prefix.length + 6 <= 8192))));
       }
       assert.deepEqual(doc, current.parseDocument(doc.input));
       if (round >= 0) console.log(JSON.stringify({ node: process.version, baseline, name, round,

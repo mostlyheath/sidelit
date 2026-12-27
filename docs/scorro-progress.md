@@ -14,6 +14,7 @@ The starting point on 27 December 2026 was `ad7c76c` on GitHub main. The running
 - `c093a66` measured the standalone and embedded workers against markdown-it.
 - `5bbb1e9` added the streaming playground and integration example.
 - `0084b6d` recorded memory through file switches and rejected two text projection experiments.
+- `0cd4894` recorded the decoder tradeoff and added position tests.
 
 ## Opening and rendering
 
@@ -29,6 +30,7 @@ The [bb measurements](../bench/wasm-parser/README.md#isolating-the-three-css-cha
 
 ## Reusing an open document
 
+- [Long streamed code](../bench/corpus/update/stream-code.md) can now cross the ordinary structural limit on a verified append. At 24,000 units the confirmation median dropped from 14.74 to 1.05 ms per edit, with p95 falling from 34.07 to 1.57 ms. This still rescans the bounded fence. It leaves the general fragment parser and non-append edits at the original limits.
 - [Four paired memory runs](../bench/wasm-parser/README.md#retained-memory-when-switching-files) across eight file switches showed stable DOM counts and no remaining workers after Find. Used JS heap after closing the pane settled at 13.65 MiB in both builds, with the host and plugin still loaded.
 - Rejected two [cold Find experiments](../bench/corpus/find-typing.md#cold-text-projection). Projecting short groups directly saved 8–16% on the isolated manual. The mounted LF reader showed no indexed benefit and slower native calls. No change to production text projection.
 - The [streaming example](../site/scorro/docs/examples.md#stream-a-code-sample) uses the source build. It shows an incomplete word becoming searchable inside an unfinished code fence. The [integration guide](../site/scorro/docs/updates.md#stream-markdown) covers serialization, cancellation and UTF-8 decoding. The documentation site passed at 1,280, 390 and 320 pixels. The four existing examples passed in isolated local installations. The public 0.1.0 archives predate incremental updates.
@@ -39,8 +41,8 @@ The [bb measurements](../bench/wasm-parser/README.md#isolating-the-three-css-cha
 
 1. Reduce the time spent loading the reader and waiting for its worker. Measure asset bytes, first paragraph, model completion, complete DOM, exact native match and indexed query separately. Check ordinary prose as a control. Monitor long tasks and retained memory through repeated switches.
 2. Measure search across opening and refresh in a live pane. Include typed, corrected, distinct and dense queries.
-3. Measure the 8,192-unit cutoff for long streamed code. Explore retaining the code leaf, its selection and the incremental highlighter across appends.
-4. Reassess the cost of constructing, packing and decoding rich trees. Compare the current Wasm worker with the JavaScript fallback and markdown-it on mixed manuals and repository guides. Recheck CommonMark, GFM, invalid inputs and exact source ranges before extending native coverage.
+3. Measure mounted appends around 32,768 units and repeated updates on longer answers. Explore retaining the code leaf, its selection and the incremental highlighter across appends.
+4. Investigate avoiding a second tree construction during worker transfer. Add irregular repository guides to the worker comparison. Recheck CommonMark, GFM, invalid inputs and exact source ranges before extending native coverage.
 5. Confirm on WebKit, the packaged embed, Sidelit and bb/Tern. Linux browser tests cannot establish behavior on a physical Mac. Keep the public API and examples aligned with shipped behavior.
 
 No product decision is pending. Stable release, publishing and infrastructure changes remain separate decisions.
