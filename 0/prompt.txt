@@ -1,0 +1,85 @@
+i agree. i want to beat markdown it without giving back the search performance we work so hard to achieve. i completely agree with that. so, what do we need to do?
+
+---
+
+i completely agree. i like your thought process. feel free to tackle this with sub-agents as needed. you can do whatever you need to do, but let's get this done. i like the ambition here.
+
+---
+
+yep. remaining gap with no loss to Find
+
+---
+
+are there any third-party or external dependencies that we have in scorro that we can just rewrite in a faster language or rewrite it so that it's faster?
+
+---
+
+i mean, you know what i'm after here. i am after scoro being the best markdown renderer and parser out there so that folks can build fast and reliable applications with scoro. so i think whatever we have to do to get that done, let's do it.
+
+---
+
+ok let's push what we have and update docs as needed. then let's go into the rust/wasm parser
+
+---
+
+ok yeah let's keep digging
+
+---
+
+brother you have to remember to clean up your fucking rex windows. holy shit. write that into you top level AGENTS.md please holy shit
+
+---
+
+> The global cleanup rule is active. Rex shows 51 running `h4-*` shells on `slarti` with no attached client. I can’t verify that this thread created them. Should I close those 51 sessions? I’ll preserve `sidelit-hooks-release` and anything that changes or gets attached.
+
+Close the 51 sessions
+
+---
+
+continue working on the rust/wasm prototype
+
+---
+
+okay keep pushing
+
+---
+
+okay keep pushing
+
+---
+
+okay, hell yeah, nice work. so what can we do? are we going to keep digging into this? what's next?
+
+---
+
+i also want skoro to win decisively. so, yeah, keep digging, keep pushing.
+
+---
+
+push what we have and then let's keep digging on this. i think we're really close.
+
+---
+
+how the hell does markdown it work? like, how is it this good? like, surely we can beat this. it's kind of crazy to me how good it is and how we can't beat it.
+
+---
+
+well, to be clear, i don't want to just like copy what markdown it does. like, i think we should do our own thing because it is our own thing and it is different in a way. but yeah, i do want it to be better and faster and just better software. i don't know if that's possible technically, but it is what i'm after. like, scoro, the engine, itself supports different types of applications than markdown it does, right? so i want it to be uniquely ours, but i also want it to be as fast and reliable as possible.
+
+---
+
+> **The goal should be for someone building a serious application around Markdown to choose Scorro because it gives them the best combination of speed, reliability, document intelligence and developer experience available.**
+
+yes, this is exactly what i want. it is okay. i agree with you. it's okay that we don't beat markdown it on every workload, but the workloads that scoro is designed for, it, should absolutely fucking smash it. you know what i mean?
+
+---
+
+i love all of it. let's start building. let's get to work. i want this out. i love it.
+
+---
+
+Okay, push what we have and then work on incremental structural editing. We're making good progress. I like this.
+
+---
+
+alright hell yeah let's keep going. push what we have, update docs as needed and get them live and then let's keep pushing
