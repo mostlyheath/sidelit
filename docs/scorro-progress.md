@@ -15,6 +15,7 @@ The starting point on 27 December 2026 was `ad7c76c` on GitHub main. The running
 - `5bbb1e9` added the streaming playground and integration example.
 - `0084b6d` recorded memory through file switches and rejected two text projection experiments.
 - `0cd4894` recorded the decoder tradeoff and added position tests.
+- `829ade1` kept longer fenced code appends local within explicit size limits.
 
 ## Opening and rendering
 
@@ -36,6 +37,14 @@ The [bb measurements](../bench/wasm-parser/README.md#isolating-the-three-css-cha
 - The [streaming example](../site/scorro/docs/examples.md#stream-a-code-sample) uses the source build. It shows an incomplete word becoming searchable inside an unfinished code fence. The [integration guide](../site/scorro/docs/updates.md#stream-markdown) covers serialization, cancellation and UTF-8 decoding. The documentation site passed at 1,280, 390 and 320 pixels. The four existing examples passed in isolated local installations. The public 0.1.0 archives predate incremental updates.
 - The [eight-character typing sequence](../bench/corpus/find-typing.md) ran 2.5–3.9× faster across two 60-pair core runs. Correcting a typo ran over 150× faster. Six unrelated queries immediately following correction in the manual slowed from 5.69 to 7.38 ms in the confirmation. The isolated control improved. Investigate that ordering effect in a mounted reader.
 - [Streamed code](../bench/corpus/update/stream-code.mjs) now stays local for bounded, top-level fences at EOF. Fixed a lookup past the end of a previously shifted revision. [First run](../bench/corpus/update/stream-code.jsonl) and [confirmation](../bench/corpus/update/stream-code-check.jsonl) used 12 balanced rotations of 12 edits on a 103,077-unit Meridian snapshot. Per-update median fell from 5.54 to 0.24 ms and from 5.48 to 0.24 ms. Confirmation p95 fell from 14.96 to 0.64 ms. Median time for 12 updates with active Find was 83.88 → 3.52 ms, versus 81.33 ms for full rebuilds. Closed samples also improved, from 0.60 to 0.26 ms per update. This measures model and search time only. Reproduce with `taskset -c 7 pnpm exec node bench/corpus/update/stream-code.mjs 12 ad7c76c`. Only the incremental module varies between update paths. The baseline shares the bounds fix and search implementation. The [browser test](../browser/scorro-stream-code.spec.ts) checks worker count, selection, inert code and navigation.
+
+## Verification and remaining gaps
+
+On headless Linux, the full unit run passed 1,549 tests with five skips. Type checking, 29 Rust parser tests with the session feature, the generated region and session comparisons, six sets of 694 browser conformance cases, packed delivery and position tests passed. The final bb and Tern artifacts passed the Chromium and WebKit verifiers. The locally packed engine passed development and production consumer checks.
+
+The broader Sidelit and playground Chromium suite passed 216 of 217 cases before the final fixes. The failed paragraph test exposed a button disappearing during late layout changes. Reproduced it with a resize, then traced a queued scroll event arriving at the same position. The control now rechecks the hovered paragraph on resize and hides when the reading pane actually moves. The [paragraph suite](../browser/scorro-paragraph.spec.ts) passed three repetitions including real scroll, keyboard, touch and Find dismissal. A separate 60-test confirmation covered paragraphs, embedded readers, streams, questions and technical content.
+
+The timings use a shared Linux host. The file API in bb tests serves in-memory text. Native host I/O, long sessions, a physical Mac and installed app performance remain unverified. These changes are on main. No hosted archive, website or installed plugin was explicitly updated.
 
 ## Priorities
 

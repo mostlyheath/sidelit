@@ -91,3 +91,30 @@ test.describe("phone paragraph actions", () => {
     await expect(page.locator(".sc-excerpt")).toContainText("Imagine a model");
   });
 });
+
+test("a late resize keeps the paragraph action beside the paragraph under the pointer", async ({ page }) => {
+  const start = page.locator("article p").filter({ hasText: "Imagine a model" });
+  const action = button(page, "Select paragraph");
+  await start.hover();
+  await expect(action).toBeVisible();
+  // A figure or font further down can resize the article after pointerover.
+  await start.evaluate(async p => {
+    const article = p.closest("article")!;
+    article.style.minHeight = article.offsetHeight + 80 + "px";
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(action).toBeVisible();
+  await action.click();
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe(await start.textContent());
+});
+
+test("a queued scroll notification keeps the action until the reading pane moves", async ({ page }) => {
+  const start = page.locator("article p").filter({ hasText: "Imagine a model" });
+  const action = page.locator(".sc-paragraph-action");
+  await start.hover();
+  await expect(action).toBeVisible();
+  await pane(page).evaluate(view => view.dispatchEvent(new Event("scroll")));
+  await expect(action).toBeVisible();
+  await pane(page).evaluate(view => { view.scrollTop += 12; });
+  await expect(action).toBeHidden();
+});

@@ -23,6 +23,7 @@ export function ParagraphAction({ article, disabled = false }: { article: HTMLEl
     const pane = article.parentElement!;
     const main = pane.parentElement!;
     let hovered: HTMLElement | undefined;
+    let scrollTop = 0, scrollLeft = 0;
 
     function paragraph(node: Node | null) {
       const p = (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>("p[data-block]");
@@ -40,8 +41,14 @@ export function ParagraphAction({ article, disabled = false }: { article: HTMLEl
         if (event.target !== pane && event.target !== article) hide();
         return;
       }
-      if ((p === hovered && !control.hidden) || !document.getSelection()?.isCollapsed) return;
+      if (p === hovered && !control.hidden) return;
+      scrollTop = pane.scrollTop;
+      scrollLeft = pane.scrollLeft;
+      position(p);
+    }
+    function position(p: HTMLElement) {
       hide();
+      if (!document.getSelection()?.isCollapsed) return;
       const box = p.getBoundingClientRect();
       const view = pane.getBoundingClientRect();
       const outer = main.getBoundingClientRect();
@@ -102,14 +109,24 @@ export function ParagraphAction({ article, disabled = false }: { article: HTMLEl
       select(target, true);
     }
 
-    const observer = new ResizeObserver(hide);
+    function scrolled() {
+      // A queued scroll event can arrive after pointerover at the same offset.
+      if (hovered && (pane.scrollTop !== scrollTop || pane.scrollLeft !== scrollLeft)) hide();
+    }
+    const observer = new ResizeObserver(() => {
+      // A font or figure can finish after pointerover without another
+      // pointer event. Recheck the original block before moving the button.
+      if (hovered && !control.hidden && !control.disabled && hovered.matches(":hover") && paragraph(hovered) === hovered)
+        position(hovered);
+      else hide();
+    });
     observer.observe(pane);
     observer.observe(article);
     main.addEventListener("pointerover", hover);
     main.addEventListener("pointerleave", hide);
     main.addEventListener("keydown", key);
     document.addEventListener("selectionchange", hide);
-    pane.addEventListener("scroll", hide);
+    pane.addEventListener("scroll", scrolled);
     pane.addEventListener("click", tap);
     control.addEventListener("click", press);
     return () => {
@@ -118,7 +135,7 @@ export function ParagraphAction({ article, disabled = false }: { article: HTMLEl
       main.removeEventListener("pointerleave", hide);
       main.removeEventListener("keydown", key);
       document.removeEventListener("selectionchange", hide);
-      pane.removeEventListener("scroll", hide);
+      pane.removeEventListener("scroll", scrolled);
       pane.removeEventListener("click", tap);
       control.removeEventListener("click", press);
     };
