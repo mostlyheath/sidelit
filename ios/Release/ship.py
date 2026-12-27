@@ -21,8 +21,8 @@ if args.upload and subprocess.check_output(
     ["git", "ls-remote", "--exit-code", "origin", "refs/heads/main"]
 ).decode().split()[0] != commit:
     raise SystemExit("Publish the verified commit on main first.")
-subprocess.run(["pnpm", "exec", "tsc", "-p", "ios/Reader"], check=True)
-subprocess.run(["pnpm", "exec", "node", "ios/Reader/build.mjs"], check=True)
+subprocess.run(["sh", "-c", "pnpm exec tsc -p ios/Reader"], check=True)
+subprocess.run(["sh", "-c", "pnpm exec node ios/Reader/build.mjs"], check=True)
 source = subprocess.check_output(["git", "archive", commit + ":ios", "Sidelit.xcodeproj",
                                   "App", "Tests", "Info.plist", "Release"])
 buffer = io.BytesIO()
