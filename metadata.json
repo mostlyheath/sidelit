@@ -1,0 +1,44 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAWMRTRVHDYS56BAFS341MW8",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "VERIFICATION.md",
+    "docs/ios-progress.md",
+    "docs/safety-invariants.md",
+    "ios/Release/connect.swift",
+    "ios/Tests/WindowTests.swift"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 29071,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 10902418,
+    "output_tokens": 9940,
+    "api_call_count": 57
+  },
+  "redaction": {
+    "replacements": 36,
+    "layers": {
+      "betterleaks": 4,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 31,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
