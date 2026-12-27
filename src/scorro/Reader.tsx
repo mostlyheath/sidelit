@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
 import { resolveAnchors, SCORRO_LIMIT, type ScorroInput } from "@sidelit/scorro";
 import { updatePage } from "@sidelit/scorro/reader";
-import { loadDocument } from "@sidelit/scorro/loader";
+import { loadDocument, proseDocument } from "@sidelit/scorro/loader";
 import { Appearance, useReadingPreferences, readingStyle, type ReadingPreferences } from "./Appearance";
 import { Questions } from "./Questions";
 import type { ReadingMemory, QuestionLibrary, ReadingTarget } from "./memory";
@@ -261,7 +261,9 @@ function ReadingSession({ input, refreshable, title, detail, onClose, onLink, lo
       // A real movement, even one followed by Home, wins over restoration.
       const interrupt = () => { if (pane.scrollTop !== 0) interrupted = true; };
       pane.addEventListener("scroll", interrupt);
-      const unmount = mountPage(article, pane, { id, revision, text }, state => {
+      const source = { id, revision, text };
+      const prose = import.meta.env.SIDELIT_PLATFORM === "embedded" ? proseDocument(source) : undefined;
+      const unmount = mountPage(article, pane, prose ?? source, state => {
         // Only desktop panes that already defer wrapping can afford some
         // real line layout. Keep large individual blocks and dense files lazy.
         if (import.meta.env.SIDELIT_PLATFORM === "darwin" && state.stage === "drawing" &&

@@ -1,7 +1,7 @@
 import type { Nodes, Root } from "mdast";
 import { assemble, blockAt, blockCount, blockOffset, freezeTree, replaceBlocks, replaceParagraph, type BlockEdit, type ScorroDocument, type ScorroInput } from "./document";
 import { rowFragment } from "./row-fragment";
-import { proseLine, expandLine } from "./prose";
+import { proseLine, expandLine, expandBlock, isolatedProse } from "./prose";
 
 // Check the actual snapshots once for both the paragraph and block paths.
 export function planEdit(previous: ScorroDocument, input: ScorroInput) {
@@ -181,24 +181,10 @@ export function simpleFragment(previous: ScorroDocument, { first, remove, source
     const fragment = rowFragment(previous, first, source);
     if (fragment) return fragment;
   }
-  const { text } = source;
-  const children: Root["children"] = [];
-  const row = /([^\r\n]+)(\r?\n\r?\n|\r?\n?$)/y;
-  const links = new Set<string>();
-  let line = 1, column = 1;
-  while (row.lastIndex < text.length) {
-    const offset = row.lastIndex;
-    const match = row.exec(text);
-    if (!match || children.length === 16) return;
-    const parsed = proseLine(match[1], offset, line, links);
-    if (!parsed) return;
-    children.push(expandLine(match[1], parsed));
-    line += match[2].split("\n").length - 1;
-    column = match[2] ? 1 : match[1].length + 1;
-  }
-  const root: Root = { type: "root", children, position: {
-    start: { line: 1, column: 1, offset: 0 }, end: { line, column, offset: text.length },
-  } };
+  const run = isolatedProse(source.text, 16);
+  if (!run) return;
+  const root: Root = { type: "root", position: run.position,
+    children: run.children.map(line => expandBlock(source.text, line)) };
   freezeTree(root);
   return assemble(source, root);
 }

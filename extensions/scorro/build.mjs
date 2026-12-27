@@ -52,6 +52,35 @@ async function bundle(entry) {
   return { code: main.code, css: assets.map(file => file.source).join("\n") };
 }
 
+// bb already has the bundle in memory. Keep megabytes of static assets
+// out of the iframe attribute and HTML tokenizer. Only the parent sends
+// assets, and the CSP pins both this bootstrap and the exact module text.
+async function startReader(event) {
+  if (parent === window || event.source !== parent || event.data?.type !== "scorro.reader.v1") return;
+  removeEventListener("message", startReader);
+  const snapshot = document.getElementById("snapshot");
+  snapshot.refreshPort = event.ports[0];
+  function fail() {
+    document.title = "Scorro · Failed";
+    document.getElementById("reader").textContent = "Scorro couldn’t load this reader.";
+  }
+  const assets = await Promise.all([event.data.css.text(), event.data.script.text()]).catch(fail);
+  if (!assets) return;
+  const [css, source] = assets;
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
+  const script = document.createElement("script");
+  script.type = "module";
+  script.onerror = fail;
+  script.textContent = source;
+  document.body.append(script);
+}
+
+function hash(script) {
+  return "'sha256-" + createHash("sha256").update(script).digest("base64") + "'";
+}
+
 async function page(entry) {
   const { code, css: styles } = await bundle(entry);
   // Both embedded browsers support WOFF2. Vite otherwise inlines three
@@ -60,16 +89,27 @@ async function page(entry) {
     /@font-face\s*\{[^}]+\}/g, face => face.includes('format("woff2")')
       ? face.replace(/,url\(data:[^)]+\)format\("(?:woff|truetype)"\)/g, "") : face);
   const script = code.replace(/<\/script/gi, "<\\/script").replaceAll("\r\n", "\n");
-  const hash = createHash("sha256").update(script).digest("base64");
-  return `<!doctype html><html lang="en"><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'${entry === "ui.tsx" ? " 'wasm-unsafe-eval'" : ""}; style-src 'unsafe-inline'; worker-src blob:; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
+  const bootstrap = `addEventListener("message", ${startReader});`;
+  function html(embedded) {
+    const policy = [hash(script)];
+    if (entry === "ui.tsx") policy.push("'wasm-unsafe-eval'");
+    if (embedded) policy.push(hash(bootstrap));
+    return `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${policy.join(" ")}; style-src 'unsafe-inline'; worker-src blob:; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scorro</title><style>html,body,#reader{margin:0;height:100%;overflow:hidden}${css}</style>
+<title>Scorro</title><style>html,body,#reader{margin:0;height:100%;overflow:hidden}${embedded ? "" : css}</style>
 <body>${entry === "ui.tsx" ? "<!--" + notices + "-->" : ""}<main id="reader">Opening Scorro…</main>
 <script type="application/json" id="snapshot">__SCORRO_SNAPSHOT__</script>
 ${entry === "pdf.tsx" ? "__SCORRO_PDF__" : ""}
-<script type="module">${script}</script></body></html>`;
+<script type="module">${embedded ? bootstrap : script}</script></body></html>`;
+  }
+  const standalone = html(false);
+  const bb = entry === "ui.tsx"
+    ? "export const assets = " + JSON.stringify({ type: "scorro.reader.v1", css, script }) +
+      ";\nexport default " + JSON.stringify(html(true)) + ";\n"
+    : "export default " + JSON.stringify(standalone) + ";\n";
+  return { standalone, bb };
 }
 async function emit(folder, file, contents) {
   const path = resolve("extensions", folder, "generated");
@@ -77,9 +117,9 @@ async function emit(folder, file, contents) {
   await writeFile(resolve(path, file), contents);
 }
 for (const [name, entry] of [["reader", "ui.tsx"], ["pdf", "pdf.tsx"]]) {
-  const html = await page(entry);
-  await emit("bb-plugin-scorro", name + ".ts", "export default " + JSON.stringify(html) + ";\n");
-  await emit("tern-scorro", name + ".html", html);
+  const { standalone, bb } = await page(entry);
+  await emit("bb-plugin-scorro", name + ".ts", bb);
+  await emit("tern-scorro", name + ".html", standalone);
 }
 await emit("rex-scorro", "engine.js", (await bundle("terminal.ts")).code);
 for (const target of ["rex-scorro", "tern-scorro"]) {

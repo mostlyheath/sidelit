@@ -15,7 +15,11 @@ The build uses Cargo, the bb CLI and its matching plugin SDK. For Tern or Rex al
 
 ## Markdown parsing and refresh
 
-The bb and Tern Markdown readers include [Scorro’s Rust parser](../../packages/engine/wasm/src/lib.rs) as WebAssembly inside their offline worker. The opening preview and compact prose paths stay in JavaScript. The worker compiles its local bytes on demand for structured regions of 256 to 65,536 UTF-16 units. It retries unsupported syntax, failed compilation or a trap through the standard parser. Only the Markdown frame permits Wasm compilation. The script hash, sandbox, network restrictions and inert handling of authored HTML remain in place.
+bb keeps the document and random refresh key in a sandboxed snapshot. Its parent sends the fixed reader module and stylesheet as reusable blobs after the frame loads. The content security policy pins the bootstrap and module by hash. No document data goes into either blob. Tern continues to receive a self-contained page.
+
+Both readers try Scorro’s bounded prose parser first. A complete run of independent paragraphs and headings can open without a worker. Unsupported syntax or a size limit sends the original snapshot to the worker, including any prose already checked.
+
+The bb and Tern Markdown readers include [Scorro’s Rust parser](../../packages/engine/wasm/src/lib.rs) as WebAssembly inside their offline worker. The opening preview and compact prose paths stay in JavaScript. The worker compiles its local bytes on demand for structured regions of 256 to 65,536 UTF-16 units. It retries unsupported syntax, failed compilation or a trap through the standard parser. Only the Markdown frame permits Wasm compilation. The frame keeps authored HTML inert.
 
 For a refresh of the same file, the reader compares complete snapshots and uses Scorro’s incremental edits and search index. An edit can replace a text leaf, a row or a bounded run of blocks. Uncertain boundaries, figures and global definitions can trigger a full parse. The query survives, and navigation targets from the previous revision are discarded. The separate Rust session index remains experimental.
 

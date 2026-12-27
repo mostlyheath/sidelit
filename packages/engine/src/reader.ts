@@ -6,7 +6,7 @@ import { hasFigures } from "./render";
 import { selectionAnchor, transferBlocks } from "./render-anchor";
 import { blocksOf, matchRange, mountPage, observePosition, patchPage, place, prepareDestination, prepareReflow, reveal, scrollToMatch, type Place, type Stage } from "./surface";
 
-export { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, prepareReflow, prepareReader, reveal, scrollToMatch } from "./surface";
+export { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, prepareReflow, prepareFonts, prepareReader, reveal, scrollToMatch } from "./surface";
 export type { Place, ReadingState, Stage } from "./surface";
 
 type Identity = Pick<ScorroInput, "id" | "revision">;

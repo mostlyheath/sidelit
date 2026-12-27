@@ -115,6 +115,29 @@ export function expandLine(source: string, block: ProseLine): Root["children"][n
   return { type: "paragraph" as const, children, position: range };
 }
 
+// Only publish the run if every line is an isolated top-level block.
+// With no definitions, even a possible reference must trigger fallback.
+export function isolatedProse(text: string, limit: number) {
+  const children: ProseLine[] = [];
+  const row = /([^\r\n]+)(?:(\r?\n)(\r?\n|$)|$)/y;
+  const links = new Set<string>();
+  let line = 1, column = 1;
+  while (row.lastIndex < text.length) {
+    const offset = row.lastIndex;
+    const match = row.exec(text);
+    if (!match || children.length === limit) return;
+    const parsed = proseLine(match[1], offset, line, links);
+    if (!parsed) return;
+    children.push(parsed);
+    if (match[2]) line += match[3] ? 2 : 1;
+    column = match[2] ? 1 : match[1].length + 1;
+  }
+  const position = {
+    start: { line: 1, column: 1, offset: 0 }, end: { line, column, offset: text.length },
+  };
+  return { children, position };
+}
+
 // At the start of a file a self-contained paragraph followed by a blank
 // line cannot affect the remaining Markdown. Accept no references here.
 // Leave EOF to the regular parser, which supplies the root end position.

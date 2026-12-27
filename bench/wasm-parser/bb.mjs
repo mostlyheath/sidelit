@@ -16,17 +16,24 @@ async function measure(code, text) {
   try {
     await page.addInitScript(() => {
       new MutationObserver((_, observer) => {
-        if (document.querySelector('.scorro-reader[data-state="ready"]')) {
+        const reader = document.querySelector(".scorro-reader");
+        if (!reader) return;
+        if (!window.first && reader.querySelector(".scorro-page p")) window.first = performance.timeOrigin + performance.now();
+        if (reader.dataset.state === "ready") {
           window.ready = performance.timeOrigin + performance.now();
           observer.disconnect();
         }
       }).observe(document, { attributes: true, attributeFilter: ["data-state"], childList: true, subtree: true });
     });
+    // Use the frame directly so Playwright doesn't have to inspect a
+    // potentially multi-megabyte srcdoc attribute during the timed open.
+    const attached = page.waitForEvent("frameattached");
     await openPlugin(page, code, "manual.md", text);
     const started = await page.evaluate(() => performance.timeOrigin + window.started);
-    const frame = page.frameLocator("iframe");
+    const frame = await attached;
     const reader = frame.locator('.scorro-reader[data-state="ready"]');
-    const open = (await reader.evaluate(() => window.ready)) - started;
+    const [first, open] = await reader.evaluate(() => [window.first, window.ready]);
+    assert.ok(first >= started && open >= first);
     const native = await reader.evaluate(() => {
       const start = performance.now();
       if (!window.find("Final target")) throw Error("Native Find missed the end");
@@ -64,7 +71,7 @@ async function measure(code, text) {
       document.querySelector('[aria-label="Refresh document"]').click();
       setTimeout(() => reject(Error("Refresh timed out")), 15000);
     }));
-    return { open, native, find, ...result };
+    return { first: first - started, open: open - started, native, find, ...result };
   } finally { await page.close(); }
 }
 

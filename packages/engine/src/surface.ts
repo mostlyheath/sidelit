@@ -9,6 +9,10 @@ import { createPatchRenderer, createRenderer, installMathSelection, type ScorroR
 /** Optional. Overlap parser and font startup with opening a reading surface. */
 export function prepareReader() {
   prepareParser();
+  prepareFonts();
+}
+
+export function prepareFonts() {
   for (const weight of [400, 500, 600]) {
     void document.fonts?.load(`${weight} 20px "IBM Plex Serif"`).catch(() => {});
   }

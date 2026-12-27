@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { SCORRO_LIMIT, SCORRO_QUERY_LIMIT, parseDocument, blockText, findMatches } from "@sidelit/scorro";
-import { loadDocument, prepareParser, type ParseReply, type ParseRequest } from "@sidelit/scorro/loader";
+import { SCORRO_LIMIT, SCORRO_QUERY_LIMIT, parseDocument, blockText, findMatches, sourceRanges, updateDocument } from "@sidelit/scorro";
+import { loadDocument, prepareParser, proseDocument, type ParseReply, type ParseRequest } from "@sidelit/scorro/loader";
 import { assemble, freezeTree, snapshot } from "../packages/engine/src/document";
 import { parseTree } from "../packages/engine/src/parse";
 import { unpackBlocks } from "../packages/engine/src/prose";
@@ -98,6 +98,38 @@ describe("Scorro document model", () => {
     expect(findMatches(doc, full).matches).toEqual([{ block: 0, start: 0, end: full.length }]);
     expect(findMatches(doc, full + ".")).toEqual({ matches: [], truncated: true, tooLong: true });
     expect(findMatches(doc, full.repeat(100))).toEqual({ matches: [], truncated: true, tooLong: true });
+  });
+});
+
+describe("Complete prose snapshots", () => {
+  it.each(["\n", "\r\n"])("matches the full tree, Find and source ranges with %j separators", eol => {
+    const body = ["# Résumé", "A 😀 **bright** star.", "## 東京", "Read *this* slowly.", "## 東京"].join(eol + eol);
+    for (const suffix of ["", eol, eol + eol]) {
+      const source = input(body + suffix);
+      const doc = proseDocument(source)!;
+      const expected = whole(source);
+      expect(doc.partial).toBe(false);
+      const [hit] = findMatches(doc, "bright star").matches;
+      expect(hit).toEqual(findMatches(expected, "bright star").matches[0]);
+      expect(sourceRanges(doc, hit)).toEqual(sourceRanges(expected, hit));
+      expect(doc.root).toEqual(expected.root);
+      expect(doc.headings).toEqual(expected.headings);
+      const edit = { ...source, revision: "disk:5", text: source.text.replace("bright", "faint") };
+      expect(updateDocument(doc, edit).root).toEqual(whole(edit).root);
+      expect(findMatches(doc, "bright star").matches).toEqual([hit]);
+    }
+  });
+
+  it("declines ambiguous syntax anywhere, including after a verified opening", () => {
+    const prefix = "# Opening\n\n" + "Some ordinary text.\n\n".repeat(2000);
+    expect(proseDocument(input(prefix))?.root.children).toHaveLength(2001);
+    for (const tail of ["A\ncontinuation", "A\r", "Text  \n", "A [label]\n\n[label]: /url", "A &amp; B", "## Heading ##",
+      "An **unfinished", "A link www.example.com", "A $x$ formula", "A | B\n- | -", "- item", "~~~js\nx\n~~~"]) {
+      expect(proseDocument(input(prefix + tail)), tail).toBeUndefined();
+    }
+    for (const text of ["", "a".repeat(131073), "a\n\n".repeat(3073), "# A\n\n".repeat(129), "A *word*\n\n".repeat(2049)]) {
+      expect(proseDocument(input(text))).toBeUndefined();
+    }
   });
 });
 

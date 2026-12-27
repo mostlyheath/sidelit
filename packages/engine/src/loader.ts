@@ -1,7 +1,25 @@
 import { expandRow, type ParsedRow } from "./table";
-import { prosePreview, unpackBlocks, type ParsedBlock } from "./prose";
+import { isolatedProse, prosePreview, unpackBlocks, type ParsedBlock } from "./prose";
 import type { Root, TableRow } from "mdast";
 import { assemble, collectBlocks, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
+
+/** Try a complete, bounded prose snapshot without starting a worker.
+ * A single uncertain block sends the whole input to the ordinary loader. */
+export function proseDocument(source: ScorroInput): ScorroDocument | undefined {
+  if (!source.text.length || source.text.length > 128 * 1024) return;
+  const input = snapshot(source);
+  const run = isolatedProse(input.text, 3072);
+  if (!run) return;
+  // Heading outlines and inline marks cost more than compact text.
+  let headings = 0, marks = 0;
+  for (const line of run.children) {
+    marks += line.marks.length;
+    if (marks > 2048 || (line.depth && ++headings > 128)) return;
+  }
+  const blocks = collectBlocks(input);
+  blocks.append(run.children);
+  return blocks.finish({ type: "root", position: run.position, children: [] });
+}
 
 /** A bounded, provisional first screen. Never use it for navigation or selection. */
 export function previewDocument(source: ScorroInput): ScorroDocument | undefined {

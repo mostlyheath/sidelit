@@ -142,6 +142,10 @@ The DOM-free root entry point exports `readAnchor` for validating stored JSON va
 
 Scorro is [MIT licensed](LICENSE). The archive includes notices for [IBM Plex Serif](licenses/IBM-Plex-Serif-OFL.txt), [IBM Plex Sans](licenses/IBM-Plex-Sans-OFL.txt), [Inconsolata](licenses/Inconsolata-OFL.txt), [KaTeX](licenses/KaTeX-LICENSE.txt) and [Pele](licenses/pele-LICENSE.txt). The stylesheet resolves fonts through the installed dependencies. Syntax highlighting uses CodeMirror and Lezer packages. Preserve the applicable notices when distributing the resulting assets.
 
+### Opening short prose
+
+`proseDocument(input)` from `@sidelit/scorro/loader` synchronously returns a complete, immutable document for supported paragraphs and headings. It returns `undefined` for uncertain syntax or when the file exceeds 131,072 UTF-16 units, 3,072 blocks, 128 headings or 2,048 inline marks. Keep the ordinary loading path available. A mounted reader can use `await reader.open(proseDocument(input) ?? input)`. Call `prepareFonts()` from `@sidelit/scorro/reader` to warm the fonts alone.
+
 ### Alternative text renderers in this checkout
 
 `previewDocument(input)` from `@sidelit/scorro/loader` optionally supplies a synchronous, provisional opening for long prose. Always load the full document and replace that screen. Do not use the preview for selection, anchors or navigation. `visitParagraph` from the core entry lets a renderer consume compact runs without expanding the tree. Fall back to walking children when it returns false. See [Sidelit’s projection](../../src/scorro/mac-text.ts).

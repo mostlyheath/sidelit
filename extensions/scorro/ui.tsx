@@ -32,25 +32,16 @@ function checked(text: unknown) {
 
 function bb(key: string): Refresh {
   // The parent owns the target. This opaque frame can ask only for a reread.
-  const connected = new Promise<MessagePort>(resolve => {
-    function connect(event: MessageEvent) {
-      if (event.source !== parent || event.data !== "scorro.refresh.v1" || event.ports.length !== 1) return;
-      removeEventListener("message", connect);
-      resolve(event.ports[0]);
-    }
-    addEventListener("message", connect);
+  const port = (data as HTMLElement & { refreshPort?: MessagePort }).refreshPort;
+  if (!port) throw Error();
+  return () => new Promise((resolve, reject) => {
+    port.onmessage = ({ data }) => {
+      port.onmessage = null;
+      if (data?.version !== 1 || typeof data.text !== "string") reject(Error());
+      else resolve({ text: data.text });
+    };
+    port.postMessage({ version: 1, key });
   });
-  return async () => {
-    const port = await connected;
-    return new Promise((resolve, reject) => {
-      port.onmessage = ({ data }) => {
-        port.onmessage = null;
-        if (data?.version !== 1 || typeof data.text !== "string") reject(Error());
-        else resolve({ text: data.text });
-      };
-      port.postMessage({ version: 1, key });
-    });
-  };
 }
 
 function tern(key: string, proof: string): Refresh {

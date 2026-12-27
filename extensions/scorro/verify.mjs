@@ -81,6 +81,28 @@ async function check(engine) {
     await page.evaluate(() => window.mount(window.openerComponent, { ...window.props, path: "../escape.md" }));
     await expect(page.getByText("Original preview")).toBeVisible();
     await expect(page.locator("iframe")).toHaveCount(0);
+    // A one-shot file has no refresh port. Plain prose needs neither a
+    // worker nor a multi-megabyte reader bundle in the srcdoc attribute.
+    await page.addInitScript(() => {
+      window.workerStarts = 0;
+      window.Worker = class extends Worker {
+        constructor(...args) { window.workerStarts++; super(...args); }
+      };
+    });
+    await page.evaluate(() => {
+      const content = "# Report\n\n" + "This paragraph contains some ordinary words.\n\n".repeat(2000) + "## Last needle";
+      window.sdk.files.read = async () => ({ content, contentEncoding: "utf8", sizeBytes: content.length });
+      window.mount(window.openerComponent, { ...window.props, path: "/dev/shm/one-shot.md",
+        source: { kind: "host", experimental_hostId: "arthur" } });
+    });
+    await expect(frame.locator(".scorro-page h2")).toHaveText("Last needle");
+    await expect(frame.locator(".scorro-page p")).toHaveCount(2000);
+    expect(await frame.locator(".scorro-page").evaluate(() => window.workerStarts)).toBe(0);
+    expect(await page.locator("iframe").evaluate(el => el.srcdoc.length)).toBeLessThan(110000);
+    await expect(refresh).toHaveCount(0);
+    await frame.getByRole("button", { name: "Find in document" }).click();
+    await frame.getByRole("textbox").fill("needle");
+    await expect(frame.locator(".sc-find [role=status]")).toHaveText("1 / 1");
     await page.evaluate(() => {
       window.sdk.projects = { get: async () => ({ sources: [
         { hostId: "arthur", path: "/home/arthur", isDefault: true },

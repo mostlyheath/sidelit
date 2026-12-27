@@ -4,6 +4,21 @@ The [bb and Tern integration](../../extensions/scorro/README.md#markdown-parsing
 
 To compare the built bb opener, save the previous `extensions/bb-plugin-scorro/dist/app.js` outside the checkout, run `pnpm scorro:plugins`, then run `pnpm exec node bench/wasm-parser/bb.mjs 5 /path/to/previous/app.js`. Omit the baseline path for a single build. Each pair alternates order in fresh Chromium pages. The host stub serves saved text from memory. Opening measures from mounting the file opener to the complete page, excluding the plugin import. Native Find searches for the final heading. Scorro Find measures the first two-hit query. Refresh changes one paragraph with Find active and measures through the ready DOM update. Times are milliseconds and exclude real host I/O.
 
+### Opening saved files in bb
+
+The [opening comparison](results/bb-open.jsonl) used five alternating pairs against `3a3cae1` in headless Chromium 159. Each pair used fresh pages. The first paragraph time is when its DOM node appears. The complete time is when the reader reports ready. Both exclude the host's real disk and network costs. This version of the harness observes the attached frame directly to avoid inspecting the large iframe attribute while timing startup. Compare within this table, since the earlier refresh run used the previous harness.
+
+| Document | First paragraph, ms | Complete DOM, ms | Scorro Find, ms | Browser Find, ms |
+| --- | ---: | ---: | ---: | ---: |
+| 2,000 paragraphs | 631.8 → 441.9 | 921.3 → 552.7 | 5.5 → 5.6 | 9.9 → 8.0 |
+| 600-section technical manual | 746.6 → 491.9 | 1312.1 → 880.5 | 7.7 → 9.0 | 23.3 → 25.6 |
+
+The new build reached the complete DOM sooner in all ten pairs. Both documents benefit from moving static assets out of the iframe HTML. Only the prose document qualifies for synchronous parsing.
+
+In a [follow-up on the manual](results/bb-open-find.jsonl), each build kept its plugin loaded and remounted a fresh frame for each of 12 alternating pairs. Median browser Find took 31.25 ms before and 30.45 ms after. Scorro Find took 6.15 ms in both builds. The small Find differences in the first run did not repeat.
+
+### Incremental refresh in bb
+
 [Five alternating pairs](results/bb-refresh.jsonl) in headless Chromium 159 compared the offline integration with the plugin built from `69ab121`. The figures below are medians in milliseconds. Each refresh replaced one sentence with Find active. The baseline closed Find. The new reader kept the query, updated the count and retained the first heading in all ten refreshes.
 
 | Document | Open before → after | Refresh before → after | Scorro Find before → after | Browser Find before → after |

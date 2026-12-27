@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { definePluginApp, useSdk } from "@get-bb/plugin-sdk/app";
 import type { PluginFileOpenerProps } from "@get-bb/plugin-sdk";
 import { response, ticket } from "./contract";
-import markdown from "./generated/reader";
+import markdown, { assets as bundle } from "./generated/reader";
 import pdf from "./generated/pdf";
 
 const sessionPath = /^\/dev\/shm\/scorro-session-[a-z0-9_]{8}\/[^/]+\.(md|markdown)$/i;
@@ -128,13 +128,20 @@ function encodeBytes(content: string) {
   return parts.join("");
 }
 
+let assets: { type: string; script: Blob; css: Blob } | undefined;
+
 function Frame({ path, source, Original }: PluginFileOpenerProps) {
   const sdk = useSdk();
   const reader = useRef<Reader | undefined>(undefined);
   const port = useRef<MessagePort | undefined>(undefined);
   function connect(frame: HTMLIFrameElement) {
     const current = reader.current;
-    if (!current || !frame.contentWindow) return;
+    if (!frame.contentWindow || /\.pdf$/i.test(path)) return;
+    assets ??= { type: bundle.type, script: new Blob([bundle.script]), css: new Blob([bundle.css]) };
+    if (!current) {
+      frame.contentWindow.postMessage(assets, "*");
+      return;
+    }
     port.current?.close();
     const { port1, port2 } = new MessageChannel();
     port.current = port1;
@@ -152,7 +159,7 @@ function Frame({ path, source, Original }: PluginFileOpenerProps) {
       }
     };
     // srcdoc has an opaque origin. The port alone cannot authorize a refresh.
-    frame.contentWindow.postMessage("scorro.refresh.v1", "*", [port2]);
+    frame.contentWindow.postMessage(assets, "*", [port2]);
   }
   const [html, setHtml] = useState<string | null>();
   const { kind, threadId, projectId, environmentId, experimental_hostId } = source;
