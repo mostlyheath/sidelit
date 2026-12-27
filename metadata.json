@@ -1,0 +1,77 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MATCWPK3WQHN972NQ8E9FK1P",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "bench/corpus/update.mjs",
+    "bench/corpus/update/find.jsonl",
+    "bench/corpus/update/index.html",
+    "bench/corpus/update/reopen.jsonl",
+    "bench/corpus/update/summary.mjs",
+    "bench/wasm-parser/README.md",
+    "bench/wasm-parser/build.mjs",
+    "bench/wasm-parser/client.mjs",
+    "bench/wasm-parser/plugin.mjs",
+    "bench/wasm-parser/results/cell-find.jsonl",
+    "bench/wasm-parser/results/overlap-ahead-native.jsonl",
+    "bench/wasm-parser/results/overlap-ahead.jsonl",
+    "bench/wasm-parser/results/overlap-corpus.jsonl",
+    "bench/wasm-parser/results/overlap-stage-check.jsonl",
+    "bench/wasm-parser/results/overlap-stage-native.jsonl",
+    "bench/wasm-parser/results/overlap-stage.jsonl",
+    "bench/wasm-parser/run.mjs",
+    "bench/wasm-parser/stage.ts",
+    "browser/scorro-embed.spec.ts",
+    "docs/architecture.md",
+    "docs/safety-invariants.md",
+    "docs/scorro-corpus.md",
+    "docs/scorro-distribution.md",
+    "package.json",
+    "packages/engine/README.md",
+    "packages/engine/scripts/consumer.ts",
+    "packages/engine/scripts/smoke.mjs",
+    "packages/engine/src/core.ts",
+    "packages/engine/src/document.ts",
+    "packages/engine/src/incremental.ts",
+    "packages/engine/src/parse.ts",
+    "packages/engine/src/prose.ts",
+    "packages/engine/src/reader.ts",
+    "packages/engine/src/render-anchor.ts",
+    "packages/engine/src/render.ts",
+    "tests/scorro-render.test.ts",
+    "tests/scorro-update.test.ts",
+    "tests/scorro-wasm-stage.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 241897,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 24356820,
+    "output_tokens": 62482,
+    "api_call_count": 172
+  },
+  "redaction": {
+    "replacements": 13,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 1,
+      "credentialed_uri": 0,
+      "entropy": 12,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
