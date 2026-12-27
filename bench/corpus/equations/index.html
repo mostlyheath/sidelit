@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { margin: 0 } main { height: 100vh }</style>
+<main></main>
+<script type="module">
+  import "@sidelit/scorro/page.css";
+  import { parseDocument } from "@sidelit/scorro";
+  import { createRenderer } from "@sidelit/scorro/render";
+  import { createReader } from "@sidelit/scorro/reader";
+
+  const now = () => performance.now();
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  window.measure = async ({ text, id, target, count }) => {
+    const input = { id, text, revision: "1" };
+    const reader = createReader(document.querySelector("main"));
+    let running = true, maxGap = 0, first;
+    await frame();
+    let start = now(), previous = start;
+    function tick() {
+      const t = now();
+      if (!first && document.querySelector("article .katex")) first = t - start;
+      maxGap = Math.max(maxGap, t - previous);
+      previous = t;
+      if (running) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+    await reader.open(input);
+    const ready = now() - start;
+    await document.fonts.ready;
+    running = false;
+    await frame();
+    const formulas = [...document.querySelectorAll("article .scorro-math")];
+    if (formulas.length !== count || !formulas.every(x => x.dataset.tex === x.getAttribute("aria-label")))
+      throw Error("Wrong equations: " + formulas.length);
+    const data = new TextEncoder().encode(formulas.map(x => x.outerHTML).join(""));
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    const markup = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+    const selection = getSelection();
+    const formula = formulas.at(-2);
+    selection.selectAllChildren(formula.querySelector(".katex"));
+    if (reader.selection()?.quote !== formula.dataset.tex) throw Error("Wrong anchor");
+    selection.removeAllRanges();
+    const findStart = now();
+    if (!window.find(target, true, false, true) || selection.toString() !== target) throw Error("Native Find failed");
+    const native = now() - findStart;
+    if (reader.selection()?.ranges[0].start !== text.indexOf(target) || reader.find(target).matches.length !== 1)
+      throw Error("Wrong target");
+    reader.dispose();
+
+    // Keep the worker, incremental paint deadlines and layout out of these two timings.
+    await frame();
+    const parseStart = now();
+    const doc = parseDocument(input);
+    const renderStart = now();
+    const renderer = createRenderer(doc);
+    const root = document.createDocumentFragment();
+    for (const i of doc.root.children.keys()) root.append(renderer.renderBlock(i));
+    const render = now() - renderStart;
+    if (root.querySelectorAll(".katex").length !== count) throw Error("Detached render failed");
+    return { first, ready, maxGap, native, parse: renderStart - parseStart, render, markup, bytes: data.length };
+  };
+</script>

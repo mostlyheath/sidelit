@@ -56,34 +56,36 @@ interface MathCache {
 }
 
 // KaTeX computes every layout, including styles and dimensions. When the
-// only differences are whole ASCII digit text nodes, clone the previously
-// sanitized layout and replace those digits as text, never as markup.
+// only differences are whole ASCII alphanumeric text nodes, clone the
+// sanitized layout and replace those nodes as text, never as markup.
 function glyphLayout(html: string, display: boolean, cache?: MathCache) {
   const selector = display ? ".katex-display" : ".katex";
   const sanitize = () => drawing(html, "scorro-math-")?.querySelector(selector);
   if (!cache || html.length > 16_384) return sanitize();
-  const digits: string[] = [];
-  const key = html.replace(/>([0-9]+)<\/span>/g, (_, value: string) => {
-    digits.push(value);
+  const values: string[] = [];
+  const key = html.replace(/>([0-9A-Za-z]+)<\/span>/g, (_, value: string) => {
+    values.push(value);
     return ">0</span>";
   });
-  if (!digits.length) return sanitize();
+  if (!values.length) return sanitize();
   const known = cache.layouts.get(key);
   if (!known && html.length + key.length > cache.remaining) return sanitize();
   const glyphs = known ? known.cloneNode(true) as Element : sanitize();
   if (!glyphs) return;
-  // Refuse reuse if sanitization changed the numeric text boundaries.
+  // Refuse reuse if sanitization changed the text boundaries.
   const walker = document.createTreeWalker(glyphs, NodeFilter.SHOW_TEXT);
   let i = 0;
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
-    if (!/^[0-9]+$/.test(node.data)) continue;
-    if (i >= digits.length) return known ? sanitize() : glyphs;
-    if (known) node.data = digits[i];
-    else if (digits[i] !== node.data) return glyphs;
+    if (!/^[0-9A-Za-z]+$/.test(node.data)) continue;
+    if (i >= values.length || node.parentElement?.localName !== "span") return known ? sanitize() : glyphs;
+    if (values[i] !== node.data) {
+      if (!known) return glyphs;
+      node.data = values[i];
+    }
     i++;
   }
-  if (i !== digits.length) return known ? sanitize() : glyphs;
+  if (i !== values.length) return known ? sanitize() : glyphs;
   if (!known) {
     cache.remaining -= html.length + key.length;
     cache.layouts.set(key, glyphs.cloneNode(true) as Element);
@@ -112,22 +114,24 @@ function drawMath(tex: string, display: boolean, cache?: MathCache) {
   }
 }
 
-/** Exact expressions and numeric variants share a private template budget.
+/** Exact expressions and glyph variants share a private template budget.
  * A live selection must never change a future copy. */
 export function mathRenderer() {
   const cache: MathCache = { remaining: 256 * 1024, layouts: new Map() };
   const families = new Map<string, number>();
   const expressions = new Map<string, { repeated: boolean; draw: () => Node | undefined }>();
   return (tex: string, display: boolean) => {
-    const key = (display ? "d" : "i") + tex;
+    const mode = display ? "d" : "i";
+    const key = mode + tex;
     const known = expressions.get(key);
     if (known) {
       known.repeated = true;
       return known.draw;
     }
-    // Only reserve a layout for short numeric variants seen in the index.
-    // The source pattern predicts reuse. Only generated markup can prove it.
-    const family = tex.length <= 512 && /[0-9]/.test(tex) ? key.replace(/[0-9]+/g, "0") : "";
+    // Group short variants by source, keeping command names intact.
+    // This predicts reuse. Only generated markup can prove it.
+    const family = tex.length <= 512 ? mode +
+      tex.replace(/\\[A-Za-z]+|[0-9A-Za-z]+/g, token => token[0] === "\\" ? token : "0") : "";
     if (family) families.set(family, (families.get(family) ?? 0) + 1);
     let template: HTMLElement | null | undefined;
     const entry = {
