@@ -1,0 +1,23 @@
+> The docs are on GitHub, with Cloudflare deployment still awaiting authentication.
+
+what do you need me to do here?
+
+---
+
+ok in the docs i'd like a really good looking diagram of the different parts of scorro. 
+
+come up with a few optoin for that diagram here and then we'll work together to pick the one that goes into the docs.
+
+---
+
+yeah i like all three in different places actually. make sure they can change color based on the theme picked by the user, too btw. and make sure that the docs website respects system theme
+
+---
+
+ok nice work on that! 
+
+what's next for us to do or dig down into
+
+---
+
+yep i agree. push docs and then attack opening latency.
