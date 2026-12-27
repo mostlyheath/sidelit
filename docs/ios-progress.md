@@ -40,7 +40,7 @@ Xcode 27.2, iPhone 17 Pro simulator, iOS 27.2, Debug, one trial per mode in alte
 
 All 72 indexed jumps showed the exact range. Subsequent search through two frames took 29–150 ms. Each restore returned to the original block. Among 720 scripted scroll intervals the longest was 30 ms. Continuous reading stays the default for its early preview. Sections complete sooner inside Scorro. A coarse external sampler saw a peak summed RSS of 1,087,536 KiB including app and simulator WebKit processes. This includes shared pages, simulator overhead and the test harness. It cannot establish physical memory cost or retention. Provisional simulator regression thresholds are 200 ms for continuous preview, 1.5 s for readiness, 3.5 s for a visible hit including startup, 200 ms per subsequent lookup and no scroll interval over 50 ms on this workload. Repeat on physical hardware before setting device targets.
 
-Outstanding checks include real VPN routing, locked and offline relaunch, VoiceOver, memory warnings and web process recovery, repeated switches under Instruments, battery and thermal traces, and notification delivery. No real-device results are implied.
+Outstanding checks include locked and offline relaunch, VoiceOver, memory warnings and web process recovery, repeated switches under Instruments, battery and thermal traces, and notification delivery. The timings above are simulator measurements.
 
 ### Reproduce
 
@@ -51,7 +51,7 @@ Outstanding checks include real VPN routing, locked and offline relaunch, VoiceO
 
 ### Deployment record
 
-Build 1.0 (814.20.51) came from `7c92463`. Slarti verified `VALID` processing, `IN_BETA_TESTING`, test instructions and assignment to Sidelit Internal with the account holder as its only tester. The tester confirmed accepting the TestFlight invitation and installing Sidelit on an iPhone on 2026-12-27. Both hosts were listening with no devices paired at the installation check. Next, verify receipt, opening and offline restoration on the phone.
+Build 1.0 (814.20.51) came from `7c92463`. Slarti verified `VALID` processing, `IN_BETA_TESTING`, test instructions and assignment to Sidelit Internal with the account holder as its only tester. The tester confirmed accepting the TestFlight invitation and installing Sidelit on an iPhone on 2026-12-27. The phone paired to the first host over Tailscale. A single explicitly targeted send of the 2,741,718-byte export returned queued with the source SHA-256. The same delivery and revision then reached offline, confirming verified transfer and protected local persistence. Reopening without connectivity and restoring a passage still require a device check.
 
 For initial enrollment, Apple refused assignment using a tester ID from another app. On iPhone, open the app’s TestFlight page in Safari, tap **iOS Builds ›** to open navigation, then **Sidelit Internal → Invite Testers**. Choose only the account holder and tap **Add**. Follow the [invitation](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) on the phone. The same email can appear on multiple tester records, so verification checks the members of this app’s group directly. Subsequent releases reuse the group with explicit build assignment.
 
