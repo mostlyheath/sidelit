@@ -1,0 +1,26 @@
+{
+  "tool_use_id": "01a2b87a-282f-7031-ba51-05ee5c8f52b5",
+  "agent_id": "01a2b87a-282f-7031-ba51-05ee5c8f52b5",
+  "files": [
+    "packages/engine/src/search-index.ts",
+    "packages/engine/src/document.ts",
+    "bench/corpus/find-typing.mjs",
+    "packages/pdf/src/index.ts",
+    "bench/pdf/research/reader.js",
+    "bench/pdf/research/run.mjs",
+    "examples/scorro/pdf/main.js",
+    "packages/pdf/README.md",
+    "site/scorro/docs/pdf-api.md",
+    "site/scorro/docs/pdf.md",
+    "bench/pdf/research/README.md",
+    "tests/pdf-prepare.test.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 279270,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 17327167,
+    "output_tokens": 37408,
+    "api_call_count": 108
+  },
+  "completed_at": "2026-12-27T12:50:02.353200442-06:00"
+}
