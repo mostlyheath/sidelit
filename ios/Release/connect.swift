@@ -85,17 +85,16 @@ if setup && groups.isEmpty {
 guard groups.count == 1, let group = groups.first?["id"] as? String,
       attrs(groups[0])["isInternalGroup"] as? Bool == true else { print("No dedicated internal group"); exit(2) }
 let holders = try await api("users").filter { (attrs($0)["roles"] as? [String])?.contains("ACCOUNT_HOLDER") == true }
-guard holders.count == 1, let login = attrs(holders[0])["username"] as? String else { exit(3) }
-let testers = try await api("betaTesters?limit=200").filter { attrs($0)["email"] as? String == login }
-guard testers.count == 1, let tester = testers.first?["id"] as? String else { exit(3) }
+guard holders.count == 1, let login = attrs(holders[0])["username"] as? String, !login.isEmpty else { exit(3) }
 print("Internal group automatic distribution",attrs(groups[0])["hasAccessToAllBuilds"] ?? "unspecified")
-let memberPath = "betaGroups/\(group)/betaTesters"
-if setup, try await api(memberPath).isEmpty {
-    _ = try await api("betaGroups/\(group)/relationships/betaTesters",body:["data":[["type":"betaTesters","id":tester]]])
+// The same account can have different tester IDs for different apps.
+let members = try await api("betaGroups/\(group)/betaTesters?limit=2")
+guard members.count <= 1, members.allSatisfy({ attrs($0)["email"] as? String == login }) else {
+    print("Unexpected membership. Check Sidelit Internal before distribution.")
+    exit(4)
 }
-let members = try await api(memberPath)
-guard members.allSatisfy({ $0["id"] as? String == tester }) else { print("Unexpected member"); exit(4) }
-print("Account holder in internal group",members.count == 1)
+if members.isEmpty { print("Invite the account holder in App Store Connect → TestFlight → Sidelit Internal.") }
+else { print("Account holder is the only internal group member") }
 if let build = builds.first, let bid = build["id"] as? String {
     let info = attrs(build)
     let state = try await api("builds/\(bid)/buildBetaDetail")
