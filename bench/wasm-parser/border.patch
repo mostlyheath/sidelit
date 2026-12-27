@@ -1,0 +1,24 @@
+diff --git a/packages/engine/src/page.css b/packages/engine/src/page.css
+index 702767e..c95faa4 100644
+--- a/packages/engine/src/page.css
++++ b/packages/engine/src/page.css
+@@ -140,14 +140,11 @@
+ .scorro-page pre code::highlight(scorro-code-comment) { color: var(--sc-comment); }
+ .scorro-page :not(pre) > code { padding: .05em .22em; border-radius: .18em; background: var(--sc-soft); font-size: .93em; }
+ .scorro-table { overflow: auto; margin: 1.45em auto; }
+-.scorro-page table { width: 100%; font: .88em/1.45 var(--sc-sans); font-variant-numeric: tabular-nums; border-collapse: collapse; overflow-wrap: normal; }
+-.scorro-page :is(th,td) { padding: .64em .7em .64em 0; border-block: 1px solid var(--sc-line); min-width: 4em; }
+-/* Collapsed borders force the browser to reconsider the entire grid on
+-   every append. Draw each shared edge once as a large table grows. */
+-.scorro-page table.scorro-large { border-collapse: separate; border-spacing: 0; }
+-.scorro-page .scorro-large :is(th,td) { border-top: 0; }
+-.scorro-page .scorro-large th { border-top: 1px solid var(--sc-line); }
+-.scorro-page th { font-size: .91em; font-weight: 600; color: var(--sc-mute); }
++/* Each shared edge belongs to one row. Native column sizing doesn't
++   need to resolve competing borders across the grid. */
++.scorro-page table { width: 100%; font: .88em/1.45 var(--sc-sans); font-variant-numeric: tabular-nums; border-collapse: separate; border-spacing: 0; overflow-wrap: normal; }
++.scorro-page :is(th,td) { padding: .64em .7em .64em 0; border-bottom: 1px solid var(--sc-line); min-width: 4em; }
++.scorro-page th { border-top: 1px solid var(--sc-line); font-size: .91em; font-weight: 600; color: var(--sc-mute); }
+ .scorro-page th:not([align]) { text-align: start; }
+ .scorro-page .scorro-reference { font: 600 .68em/0 var(--sc-sans); vertical-align: super; padding-inline: .16em; }
+ .scorro-reference a { text-decoration: none; }

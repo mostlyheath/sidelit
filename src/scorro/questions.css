@@ -6,11 +6,13 @@
 }
 /* Only a block with a registered range needs a custom highlight style.
    Applying all three styles to every descendant costs memory on long pages. */
-.scorro-reader:not([data-focus]) .scorro-page :is(.question-mark, .question-mark *)::highlight(scorro-notes) {
+.scorro-reader:not([data-focus]) .scorro-page .question-mark::highlight(scorro-notes),
+.scorro-reader:not([data-focus]) .scorro-page .question-mark ::highlight(scorro-notes) {
   text-decoration: underline solid var(--sc-ochre);
   background: color-mix(in srgb, var(--sc-mark) 36%, transparent);
 }
-.scorro-page :is(.sc-highlight-range, .sc-highlight-range *)::highlight(scorro-highlights) { color: var(--sc-ink); background: var(--sc-mark); }
+.scorro-page .sc-highlight-range::highlight(scorro-highlights),
+.scorro-page .sc-highlight-range ::highlight(scorro-highlights) { color: var(--sc-ink); background: var(--sc-mark); }
 .scorro-page .sc-marked-formula:not(.scorro-selected) {
   background: var(--sc-mark);
   border-radius: .15em;

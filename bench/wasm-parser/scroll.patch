@@ -1,0 +1,14 @@
+diff --git a/src/scorro/reader.css b/src/scorro/reader.css
+--- a/src/scorro/reader.css
++++ b/src/scorro/reader.css
+@@ -9,8 +9,9 @@
+   container: scorro / inline-size;
+   isolation: isolate;
+   text-align: start;
++  scrollbar-color: var(--sc-line) transparent;
+ }
+-.scorro-reader * { box-sizing: border-box; scrollbar-color: var(--sc-line) transparent; }
++.scorro-reader * { box-sizing: border-box; }
+ .scorro-reader button {
+   display: inline-flex;
+   align-items: center;

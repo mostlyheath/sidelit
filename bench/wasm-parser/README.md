@@ -12,6 +12,105 @@ The `gap` field records the interval between the first paragraph entering the DO
 
 The TypeScript case waits for the first keyword highlight before running Find. The figures case records when the first typeset equation and diagram SVG enter the DOM. These events can occur before or after the reader signals ready. They measure DOM insertion, excluding any remaining font loading or paint.
 
+Use `--first-frame` to run browser Find in the reader’s next animation frame after ready and any required highlighting or figures. The default runs Find when Playwright observes those conditions. Polling can leave hundreds of milliseconds for background work. The `delay` field measures time from ready to starting Find, including any wait for graphics or syntax. The `native` field times only the browser call. Compare like modes and check both values.
+
+Use `--stages` separately to observe frame initialization, receipt of assets, worker construction, its first reply, the completion message and the first observed drawing state. All use the same start as opening. Prose may skip the worker. The completion message precedes model assembly, and a small page can reach ready without an intermediate drawing state.
+
+For a separate diagnostic, add `--trace-layout`. Chromium tracing adds overhead. Between the first paragraph and ready, `layout` sums the durations of main-thread style updates and layouts that started in that interval. The `forced` subset ran inside animation frame callbacks. The trace also counts callbacks, reports the longest duration (`maxCallback`) and counts those over 16 ms (`slowCallbacks`). A shorter callback can still be followed by expensive layout and paint.
+
+Run `pnpm exec node bench/wasm-parser/bb-summary.mjs bench/wasm-parser/results/bb-find-last-append.jsonl` to compare pairs from the updated benchmark. It reports medians, nearest-rank p90, p95 from 20 pairs, p99 from 100 pairs and the number of pairs with a lower value in the current build. The `readyToMatch` and `openToMatch` metrics use each individual open’s timestamps through the return of the exact native search. They exclude subsequent scrolling and paint. The command also accepts JSONL on standard input.
+
+### Isolating the three CSS changes
+
+Only the highlight selectors went into the reader. The table and scrollbar variants remain experiments. Each row below compares its own `ad7c76c` control against one change. Times are medians in ms for Chromium on shared Linux. All replays passed geometry checks. Columns headed “style” use the Chromium thread counters. Mount includes the synchronous height read.
+
+| Variant | Table mount | List mount | Manual mount | Manual style | Lower manual style |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Borders](results/bb-css-border.jsonl) | 56 → 57.95 | 38.55 → 38.45 | 99.35 → 103.3 | 43.05 → 46.16 | 9/30 |
+| [Scrollbar](results/bb-css-scroll.jsonl) | 60.6 → 57.75 | 42.1 → 38.25 | 108.7 → 113.6 | 47.32 → 44.71 | 17/30 |
+| [Highlights](results/bb-css-highlight.jsonl) | 58.25 → 51.5 | 39.35 → 38.25 | 111.3 → 107.25 | 47.64 → 40.2 | 24/30 |
+| [Highlights confirmation](results/bb-css-highlight-replay-check.jsonl) | 64.5 → 61.2 | 48.3 → 47.2 | 135.7 → 126 | 56.09 → 44.5 | 19/30 |
+
+The full opener results below are fresh / repeat medians against each control. The first three comparisons use eight alternating pairs per mode. A separate diagnostic overlapped part of the first highlights run. The confirmation used 12 pairs per mode and CPU affinity to logical CPUs 4 and 5, as did the second replay. Other work continued on the shared host. These are small samples. The CSS results support a style saving only. The fresh native call took longer in the confirmation even though the median time from open to its exact result fell from 795 to 744 ms. The repeat interval fell from 713 to 641 ms.
+
+| Variant | Ready fresh | Ready repeat | Native fresh | Native repeat | Indexed fresh | Indexed repeat |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Borders](results/bb-css-border-open.jsonl) | 765 → 706 | 635 → 677 | 26.2 → 31.9 | 26.35 → 23.45 | 6.05 → 7.7 | 2.9 → 3.45 |
+| [Scrollbar](results/bb-css-scroll-open.jsonl) | 708 → 800 | 645 → 648 | 26.9 → 34.4 | 25.3 → 27.75 | 6.95 → 7 | 3.2 → 3.35 |
+| [Highlights](results/bb-css-highlight-open.jsonl) | 734 → 804 | 673 → 696 | 28.55 → 28.15 | 27.15 → 28.15 | 6.45 → 8.6 | 3.3 → 3.25 |
+| [Highlights confirmation](results/bb-css-highlight-check.jsonl) | 756 → 718 | 680 → 603 | 31.05 → 33.65 | 29.4 → 24.3 | 5.55 → 5.7 | 3.7 → 3.5 |
+
+To reproduce, save the three patches from this directory. Build `ad7c76c` with `pnpm scorro:plugins`, then build it with only [border.patch](border.patch), [scroll.patch](scroll.patch) or [highlight.patch](highlight.patch) applied. Save each app.js separately. The recorded trials isolated the corresponding compiled rules from the combined build and verified that recombining them reproduced that bundle byte for byte. Run the current harness with each saved candidate.
+
+```sh
+export SCORRO_CANDIDATE=/path/to/candidate/app.js
+pnpm exec node bench/wasm-parser/bb-structure.mjs 30 /path/to/control/app.js > replay.jsonl
+pnpm exec node bench/wasm-parser/bb.mjs 8 /path/to/control/app.js --first-frame --repeat --cases=manual > opens.jsonl
+pnpm exec node bench/wasm-parser/bb-summary.mjs replay.jsonl
+pnpm exec node bench/wasm-parser/bb-summary.mjs opens.jsonl
+```
+
+### Table and list layout in bb
+
+Run `pnpm exec node bench/wasm-parser/bb-structure.mjs 36 /path/to/previous/app.js` to isolate the cost of displaying existing blocks. Run `bb-summary.mjs` on the paired output. It checks the block count, page height and first column width for each pair.
+
+Each build opens a 600-section manual in Chromium. After the fonts load, the benchmark clones the reader shell, keeping its selectors, theme and pane width. It replays 600 tables, 600 lists, or the entire manual, with a final heading in each case. A warm-up round is discarded. The builds alternate order. `mount` measures the append through the first height read, excluding cloning, parsing and painting. Browser Find then selects the exact final target. The Chromium `style` and `layout` counters span the whole replay, including reset, so they need not add up to `mount`.
+
+The [36-pair replay](results/bb-structure.jsonl) used one logical CPU on Linux. The baseline is `ad7c76c`. The trial draws one edge per row, inherits scrollbar color from the reader, and separates highlight selectors for marked blocks and their descendants. All three page heights matched and both table inputs kept a 310.328125 px first column. The table shows median milliseconds and how often the trial reached the height read sooner.
+
+| Input | Style | Layout | Mount | Browser Find | Faster mounts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tables | 24.3 → 18.95 | 28.8 → 24.9 | 61.6 → 48.55 | 13.95 → 12.6 | 28/36 |
+| Lists | 15.3 → 12.68 | 19.73 → 21.02 | 37.25 → 35.9 | 7.1 → 7.8 | 20/36 |
+| Manual | 41.97 → 34.84 | 56.61 → 56.22 | 106.35 → 95.2 | 24.1 → 22.75 | 28/36 |
+
+A [second replay without CPU affinity](results/bb-structure-check.jsonl) repeated all 36 pairs. The median time to insert and lay out the complete manual fell by 13.3%. The first column and page height checks passed for every pair in both runs. Most of the repeatable saving on lists was in style computation. The median time spent in list layout itself increased slightly in both runs.
+
+| Input | Style | Layout | Mount | Mount p90 | Browser Find | Faster mounts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tables | 26.66 → 22.06 | 29.63 → 28.16 | 58.15 → 52.45 | 79 → 72.4 | 13 → 13.15 | 22/36 |
+| Lists | 15.88 → 13.45 | 20.23 → 20.48 | 36.95 → 36.15 | 56.5 → 44 | 7.4 → 7.25 | 23/36 |
+| Manual | 45.95 → 37.98 | 62.76 → 55.83 | 112.15 → 97.25 | 140 → 123.8 | 24.7 → 23.8 | 25/36 |
+
+The [full-open trace](results/bb-structure-trace.jsonl) used five pairs of fresh and repeat opens of both manuals. Style and layout together in the drawing interval went from 173.25 to 182.65 ms in the regular manual and 188.5 to 157.35 ms with TypeScript. An [untraced comparison](results/bb-structure-open.jsonl) used eight pairs with `--first-frame --repeat --cases=manual,code,prose` on two logical CPUs. Regular manual ready times went from 590.6 to 601.95 ms fresh and 468.25 to 544.65 ms on repeat. With TypeScript they went from 700.35 to 674.1 ms fresh and 562.35 to 568.05 ms on repeat. Isolated layout savings do not establish faster opening.
+
+The [full-open follow-up without CPU affinity](results/bb-structure-open-check.jsonl) used 12 alternating pairs with `--first-frame --repeat --cases=manual,code`. The table shows medians in milliseconds, plus the nearest-rank p90 of ready time. Each open selected the exact browser target, found both Scorro matches and kept the heading and one remaining match after refresh.
+
+| Open | Input | Ready | Ready p90 | Browser Find | Open to native match | Scorro Find |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Fresh | Manual | 606.25 → 632.35 | 799.2 → 766.6 | 25.8 → 26.7 | 635.05 → 656 | 5.85 → 4.85 |
+| Repeat | Manual | 520.8 → 527.25 | 666.8 → 662.3 | 20.85 → 23.85 | 545.6 → 555.3 | 2.9 → 3.25 |
+| Fresh | TypeScript manual | 718.45 → 670.4 | 906.7 → 837.2 | 25.8 → 28.2 | 777.3 → 724 | 5.85 → 4.7 |
+| Repeat | TypeScript manual | 570.2 → 527.05 | 666.6 → 713.3 | 22.75 → 27.15 | 631.15 → 567.95 | 3.15 → 3.05 |
+
+The trial reached ready sooner in 26 of 48 pairs. The isolated style savings repeated, but the full reader had slower browser Find medians on both manuals. This run does not demonstrate unchanged search latency.
+
+### Browser Find and animation frames in bb
+
+**Outcome.** The production reader remains at `ad7c76c`. None of the scheduling changes below consistently reduced the time to the first browser match while protecting both opening latency and Scorro Find. The samples are small and host load varied. Compare each experiment with its own alternating control.
+
+On a growing page, the progress indicator can request a scroll height immediately after an append. Chromium then has to lay out the newly inserted blocks inside the animation callback. The first experiments tried skipping that read while the reader stayed at the top and the first block was unchanged.
+
+The following experiments compare against `ad7c76c` in headless Chromium. Untraced runs use `--first-frame --repeat --cases=manual,prose,code,varied`. The manual includes inline code, and the TypeScript input adds a highlighted fence.
+
+- [Starting several fonts in the frame bootstrap](results/bb-open-fonts.jsonl) took 501.9 → 549.1 ms for repeat manual opens and 228.65 → 249.65 ms for fresh field notes in eight alternating pairs.
+- [Starting only the code font early and checking for a larger child count](results/bb-first-frame.jsonl) missed resizes when the progress callback had already recorded the new count in that frame. In ten alternating pairs, browser Find p90 across all inputs went from 30.2 to 28.2 ms, while Scorro Find p90 went from 6 to 7.3 ms.
+
+A [trace of the corrected progress observer with the early code font](results/bb-layout-callbacks.jsonl) used five alternating pairs with `--trace-layout --first-frame --repeat --cases=manual`. Layout inside callbacks took less time in all ten paired opens. Its median fell from 121.05 to 55.65 ms per open. The count of callbacks over 16 ms fell from 45 to 26. Median total style and layout time went from 172 to 179.45 ms and traced ready time went from 611.8 to 667.7 ms. The trace shows where the work ran. It does not establish that the page took less time to lay out.
+
+In the [untraced follow-up](results/bb-progress-top.jsonl), ten pairs put fresh manual ready time at 681.1 → 602.95 ms and fresh TypeScript ready time at 671.3 → 698.2 ms. Scorro Find p90 on the plain manual increased from 5.8 to 8 ms.
+
+The next build restored the original font timing and allowed the last layout pass to prepare remaining nested search text. Its [four-pair manual trace](results/bb-layout-final.jsonl) again showed fewer long callbacks (39 → 20 across eight opens per build). But in [eight untraced pairs](results/bb-layout-find.jsonl), the interval from ready to the exact native match grew on every input. This includes the wait for the next frame. For the manual, the median browser call fell from 25.7 to 22.85 ms while the median interval including that wait rose from 26.2 to 32 ms. The reader therefore keeps the original progress tracking.
+
+The [last comparison](results/bb-find-last-append.jsonl) isolated one extra two-millisecond preparation pass after the last append. Browser Find finished faster in 25 of 48 pairs and Scorro Find in 19. The table shows baseline → trial p90 milliseconds across six fresh and six repeat opens per build and input. On the manual, median open to match improved from 625.85 to 579.85 ms, but the slower opens got worse.
+
+| Input | Ready | Browser Find | Ready to native match | Open to native match | Scorro Find |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Prose | 257.7 → 292.2 | 12.4 → 14.5 | 13.5 → 15.0 | 267.0 → 307.2 | 4.7 → 5.4 |
+| Field notes | 273.5 → 247.9 | 10.3 → 10.4 | 15.5 → 16.1 | 281.9 → 265.8 | 5.3 → 5.4 |
+| Manual | 668.2 → 771.6 | 24 → 30.6 | 27.6 → 34.3 | 692.6 → 809.1 | 6.4 → 6.5 |
+| TypeScript manual | 762.2 → 832.0 | 31.6 → 29.4 | 64.3 → 65.3 | 810.6 → 893.7 | 7.1 → 7.8 |
+
 ### Prose latency and Find in bb
 
 On the 2,000-paragraph input, a frame trace showed six appends after the first screen. Allowing more compact paragraphs per frame brought that down to three. The renderer still backs off after slow frames. Limiting each verified source range to 128 blocks lets Scorro Find skip middle sections when the search term occurs only at the ends.

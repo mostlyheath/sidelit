@@ -1,0 +1,34 @@
+diff --git a/src/scorro/questions.css b/src/scorro/questions.css
+index e3b1f91..25cf0bb 100644
+--- a/src/scorro/questions.css
++++ b/src/scorro/questions.css
+@@ -6,11 +6,13 @@
+ }
+ /* Only a block with a registered range needs a custom highlight style.
+    Applying all three styles to every descendant costs memory on long pages. */
+-.scorro-reader:not([data-focus]) .scorro-page :is(.question-mark, .question-mark *)::highlight(scorro-notes) {
++.scorro-reader:not([data-focus]) .scorro-page .question-mark::highlight(scorro-notes),
++.scorro-reader:not([data-focus]) .scorro-page .question-mark ::highlight(scorro-notes) {
+   text-decoration: underline solid var(--sc-ochre);
+   background: color-mix(in srgb, var(--sc-mark) 36%, transparent);
+ }
+-.scorro-page :is(.sc-highlight-range, .sc-highlight-range *)::highlight(scorro-highlights) { color: var(--sc-ink); background: var(--sc-mark); }
++.scorro-page .sc-highlight-range::highlight(scorro-highlights),
++.scorro-page .sc-highlight-range ::highlight(scorro-highlights) { color: var(--sc-ink); background: var(--sc-mark); }
+ .scorro-page .sc-marked-formula:not(.scorro-selected) {
+   background: var(--sc-mark);
+   border-radius: .15em;
+diff --git a/src/scorro/reader.css b/src/scorro/reader.css
+index 41397fb..cfa9b21 100644
+--- a/src/scorro/reader.css
++++ b/src/scorro/reader.css
+@@ -139,7 +139,8 @@
+ .sc-panel.sc-find { display: flex; align-items: center; padding: 4px 5px 4px 14px; width: min(420px, 100% - 24px); }
+ .sc-find input { flex: 1; min-width: 0; background: transparent; border: none; color: inherit; font: 16px var(--sc-sans); padding: 6px 4px; }
+ .sc-find span { font-size: 13px; color: var(--sc-mute); }
+-.scorro-page :is(.sc-find-range, .sc-find-range *)::highlight(scorro-found),
++.scorro-page .sc-find-range::highlight(scorro-found),
++.scorro-page .sc-find-range ::highlight(scorro-found),
+ .scorro-page .sc-found { background: var(--sc-mark); color: var(--sc-ink); }
+ @container scorro (max-width: 600px) {
+   .sc-top { padding: 4px 6px; gap: 0; }
