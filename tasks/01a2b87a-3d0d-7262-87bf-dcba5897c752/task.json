@@ -1,0 +1,27 @@
+{
+  "tool_use_id": "01a2b87a-3d0d-7262-87bf-dcba5897c752",
+  "agent_id": "01a2b87a-3d0d-7262-87bf-dcba5897c752",
+  "files": [
+    "packages/engine/src/incremental.ts",
+    "packages/engine/src/document.ts",
+    "tests/scorro-stream-code.test.ts",
+    "bench/corpus/update/stream-code.mjs",
+    "packages/engine/src/render-code.ts",
+    "packages/engine/src/render.ts",
+    "packages/engine/src/surface.ts",
+    "packages/engine/src/render-anchor.ts",
+    "bench/corpus/update/stream-mounted.mjs",
+    "packages/engine/src/render-graphics.ts",
+    "bench/corpus/equations/run.mjs",
+    "tests/scorro-equation-layout.test.ts",
+    "bench/corpus/equations/README.md"
+  ],
+  "token_usage": {
+    "input_tokens": 423152,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 25845570,
+    "output_tokens": 50927,
+    "api_call_count": 192
+  },
+  "completed_at": "2026-12-27T13:18:31.88900887-06:00"
+}
