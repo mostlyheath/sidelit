@@ -2,6 +2,29 @@
 
 The [bb and Tern integration](../../extensions/scorro/README.md#markdown-parsing-and-refresh) uses the shared Rust crate and decoder with a bounded, offline worker. The experiments here use disposable Vite builds to compare other loading and delivery strategies.
 
+## Reusing nearby line positions
+
+Rejected the [decoder experiment](nearby.patch) against `1d34e6e`. It checks the most recent line and its successor before searching the remaining line starts. Parents can end many lines after the first child, so backward jumps matter. [The point test](points.test.mjs) checks both directions, CRLF, emoji and a trailing blank line. All generated region and session checks and both embedded browser verifiers passed.
+
+[The microbenchmark](points.mjs) builds records once per case with the release Rust region parser. It checks the entire decoded model against the baseline, then times six decodes per batch on a warm JS engine. Each sample is the per-decode average including allocations. Apply the patch in a clean checkout or set `SCORRO_MODEL` to a patched copy of `packages/engine/wasm/model.mjs`.
+
+```sh
+pnpm scorro:plugins
+taskset -c 4,5 pnpm exec node bench/wasm-parser/points.mjs 60 1d34e6e
+taskset -c 4,5 pnpm exec node bench/wasm-parser/points.mjs 60 1d34e6e --reverse
+pnpm exec node --test bench/wasm-parser/points.test.mjs
+```
+
+| Decode, ms | [Median](results/nearby.jsonl) | p95 | [Reverse median](results/nearby-check.jsonl) | Reverse p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Manual | 2.007 → 1.822 | 5.54 → 6.07 | 2.302 → 1.894 | 3.46 → 3.01 |
+| CRLF | 1.928 → 1.749 | 2.78 → 2.52 | 2.037 → 1.805 | 3.41 → 2.88 |
+| Table | 0.857 → 0.744 | 1.44 → 1.17 | 0.902 → 0.687 | 1.40 → 1.12 |
+| Nested | 1.059 → 0.903 | 1.71 → 1.26 | 1.164 → 0.965 | 1.92 → 1.66 |
+| Code | 0.073 → 0.071 | 0.11 → 0.15 | 0.052 → 0.058 | 0.07 → 0.07 |
+
+The [first bb run](results/bb-nearby.jsonl) and [confirmation](results/bb-nearby-check.jsonl) used 10 pairs each with `bb.mjs`, `--first-frame --repeat --cases=manual` and the same CPU affinity. Shared Linux host, other tests on separate CPUs, heavier load on the first run. Fresh ready rose from 782 to 807 ms and 707 to 759 ms. Repeat ready rose from 682 to 730 ms and 607 to 616 ms. Median fresh indexed Find rose from 6.4 to 8.5 ms and 5.3 to 5.65 ms. Fresh native Find fell from 34.55 to 29.7 ms and 26.65 to 26.35 ms. The isolated decode savings did not yield a repeatable reader gain.
+
 ## Retained memory when switching files
 
 [bb-memory.mjs](bb-memory.mjs) opens eight distinct paths in the same plugin, waits for a complete 600-section manual, verifies the new title and runs a two-hit Find on each. It then unmounts the opener, keeping the host, imported plugin and asset cache. Two animation frames and a forced collection precede each CDP sample. Use a separate run for latency. The samples measure the page target and omit peak allocations, worker peaks, GPU memory and browser RSS.

@@ -1,0 +1,37 @@
+diff --git a/packages/engine/wasm/model.mjs b/packages/engine/wasm/model.mjs
+index b1724d6..ca5c2ac 100644
+--- a/packages/engine/wasm/model.mjs
++++ b/packages/engine/wasm/model.mjs
+@@ -49,14 +49,29 @@ export function decode(text, words, parseRow) {
+   const repaired = new Set();
+   const lines = [0];
+   for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) lines.push(i + 1);
+-  function point(offset) {
+-    let lo = 0, hi = lines.length;
++  // Most adjacent points share a line or advance by one. Container ends
++  // and repaired items can jump in either direction.
++  let line = 0;
++  function lineOf(offset) {
++    let lo = line, hi = lines.length;
++    if (offset < lines[lo]) {
++      hi = lo;
++      lo = 0;
++    } else {
++      if (lo + 1 === hi || offset < lines[lo + 1]) return lo;
++      lo++;
++      if (lo + 1 === hi || offset < lines[lo + 1]) return lo;
++    }
+     while (lo + 1 < hi) {
+       const mid = (lo + hi) >>> 1;
+       if (lines[mid] <= offset) lo = mid;
+       else hi = mid;
+     }
+-    return { offset, line: lo + 1, column: offset - lines[lo] + 1 };
++    return lo;
++  }
++  function point(offset) {
++    line = lineOf(offset);
++    return { offset, line: line + 1, column: offset - lines[line] + 1 };
+   }
+   const position = (start, end) => ({ start: point(start), end: point(end) });
+   let i = 0;
