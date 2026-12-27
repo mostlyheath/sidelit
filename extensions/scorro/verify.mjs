@@ -340,7 +340,7 @@ async function exercisePdf(frame, label = "Observation") {
 }
 
 async function checkRefresh(browser, code) {
-  const section = "## Detail\n\n- **item** with `code`\n- second entry\n\n";
+  const section = "## Detail\n\n- **item** with `code`\n- second entry with an escaped ampersand &amp; a star ⭐\n\n";
   const prefix = "# Read me\n\nFirst needle here.\n\n";
   const source = prefix + "Second needle.\n\n" + section.repeat(400) + "## End";
   for (const blocked of [false, true]) {
@@ -352,6 +352,15 @@ async function checkRefresh(browser, code) {
       page.on("console", msg => { if (msg.text() === "region accepted") accepted = true; });
       await page.addInitScript(observeComponents);
       await page.addInitScript(blocked => {
+        window.packed = 0;
+        window.Worker = class extends Worker {
+          constructor(...args) {
+            super(...args);
+            this.addEventListener("message", ({ data }) => {
+              if (data.type === "blocks" && data.rich?.words instanceof Uint32Array) window.packed++;
+            });
+          }
+        };
         const probe = blocked ? "self.WebAssembly = undefined;" : `
           const Native = WebAssembly.Instance;
           WebAssembly.Instance = class {
@@ -376,6 +385,8 @@ async function checkRefresh(browser, code) {
       const frame = page.frameLocator("iframe");
       await expect(frame.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
       await expect(frame.locator(".scorro-page li")).toHaveCount(800);
+      await expect(frame.locator(".scorro-page li").last()).toHaveText("second entry with an escaped ampersand & a star ⭐");
+      expect(await frame.locator("#reader").evaluate(() => window.packed)).toBeGreaterThan(1);
       expect(accepted).toBe(!blocked);
       expect(await frame.locator("#reader").evaluate(() => [
         typeof window.ScorroParser?.create, !!window.ScorroMath, !!window.ScorroDiagrams,
@@ -390,7 +401,8 @@ async function checkRefresh(browser, code) {
       await frame.getByRole("button", { name: "Next match" }).click();
       const refresh = async content => {
         await page.evaluate(content => {
-          window.sdk.files.read = async () => ({ content, contentEncoding: "utf8", sizeBytes: content.length });
+          const sizeBytes = new TextEncoder().encode(content).length;
+          window.sdk.files.read = async () => ({ content, contentEncoding: "utf8", sizeBytes });
         }, content);
         await frame.getByRole("button", { name: "Refresh document" }).click();
       };

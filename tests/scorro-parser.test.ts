@@ -196,6 +196,21 @@ it("keeps exact GFM table positions with mixed newlines, emphasis, narrow cells 
   }
 }, 15000);
 
+it("keeps preview positions and frontmatter identical when the region parser accepts or declines", () => {
+  const body = "# Résumé 😀\n\n- **one** and `two`\n- three\n\nTrailing text";
+  const text = "\uFEFF---\ntitle: File\n---\n" + body;
+  const expected = parseTree(text, true);
+  for (const accept of [true, false]) {
+    const calls: string[] = [];
+    const root = parseTree(text, true, source => {
+      calls.push(source);
+      return accept ? parseTree(source) : undefined;
+    });
+    expect(calls).toEqual([body]);
+    expect(root).toStrictEqual(expected);
+  }
+});
+
 it("matches the worker's short preview, including provisional labels and UTF-16 positions", () => {
   for (const text of [
     scorroReport(5),

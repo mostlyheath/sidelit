@@ -1,3 +1,4 @@
+import { packRich } from "./delivery";
 import { compactRow } from "./table";
 import { packBlocks, type ParsedBlock } from "./prose";
 import type { ParseReply, ParseRequest } from "./loader";
@@ -18,7 +19,9 @@ function preview(text: string) {
   // document. Never reuse provisional nodes in that result.
   for (const length of [1024, 16384]) {
     try {
-      const root = parseTree(text.slice(0, length), true);
+      // The offline worker can reuse the parser instance for later sections.
+      // Only the instance is shared. Preview nodes never enter the final tree.
+      const root = parseTree(text.slice(0, length), true, region);
       root.children.pop();
       // A short prefix can end inside frontmatter or the first paragraph.
       if (length === 1024 && root.children.length < 2) continue;
@@ -33,10 +36,19 @@ function preview(text: string) {
 // Small structured clones can still fill an entire frame if they queue up.
 // Let the reader finish four batches before sending the next group. The
 // handshake also works in hidden windows, where animation frames can stop.
-function* deliver(text: string, packed: boolean) {
+function* deliver(text: string, packed: boolean, richEnabled: boolean) {
   function flush(blocks: ParsedBlock[]) {
     if (!packed) return send({ type: "blocks", children: blocks });
     const { children, prose } = packBlocks(blocks);
+    // Nested lists and tables carry many more source points than blocks.
+    // Keep small batches and unfamiliar node shapes on structured clone.
+    const rich = richEnabled && region && children.length >= 32 && packRich(children);
+    if (rich) {
+      const transfer = [rich.words.buffer];
+      if (prose) transfer.push(prose.buffer);
+      self.postMessage({ type: "blocks", children: [], prose, rich } satisfies ParseReply, { transfer });
+      return;
+    }
     // Each packed batch owns a fresh buffer. Even a retry reparses the text.
     self.postMessage({ type: "blocks", children, prose } satisfies ParseReply, prose && { transfer: [prose.buffer] });
   }
@@ -100,7 +112,7 @@ self.onmessage = ({ data }: MessageEvent<ParseRequest>) => {
       // Tens of kilobytes of tables or nested lists can require hundreds
       // of milliseconds to parse. Give the opening prose a head start.
       if (data.preview && data.text.length > 32 * 1024) preview(data.text);
-      work = deliver(data.text, data.proseVersion === 1);
+      work = deliver(data.text, data.proseVersion === 1, data.richVersion === 1);
     }
     if (work && !work.next().done) send({ type: "pause" });
     else work = undefined;

@@ -222,9 +222,9 @@ test("a host retaining an old paragraph does not pin the closed revision", async
   }
 });
 
-test("eager desktop batches back off after slow frames and recover without skipping layout", async ({ page }) => {
+for (const kind of ["paragraphs", "headings"]) test("eager desktop batches back off and recover for " + kind, async ({ page }) => {
   const harness = await embed(page);
-  const result = await harness.evaluate(async ({ a, host, controlIdle }) => {
+  const result = await harness.evaluate(async ({ a, host, controlIdle }, kind) => {
     controlIdle();
     const article = host.querySelector("article")!;
     const batches: number[] = [];
@@ -244,19 +244,22 @@ test("eager desktop batches back off after slow frames and recover without skipp
     });
     observer.observe(article, { childList: true });
     try {
-      const text = Array.from({ length: 3000 }, (_, i) => "Paragraph number " + i + ".").join("\n\n");
+      // Headings remain direct children while paragraphs enter layout groups.
+      const prefix = kind === "headings" ? "## " : "";
+      const text = Array.from({ length: 3000 }, (_, i) => prefix + "Passage number " + i + ".").join("\n\n");
       const doc = await a.open({ id: "frames", revision: "1", text });
       await Promise.resolve();
       const groups = [...article.querySelectorAll(".sc-batch")];
       return { batches, total: doc.root.children.length,
-        eager: groups.length > 0 && groups.every(group => getComputedStyle(group).contentVisibility === "visible"),
-        found: window.find("Paragraph number 2999.") && getSelection()?.toString() === "Paragraph number 2999." };
+        eager: article.classList.contains("sc-eager") && (kind === "headings" ? groups.length === 0 :
+          groups.length > 0 && groups.every(group => getComputedStyle(group).contentVisibility === "visible")),
+        found: window.find("Passage number 2999.") && getSelection()?.toString() === "Passage number 2999." };
     } finally {
       observer.disconnect();
       performance.now = now;
       a.close();
     }
-  });
+  }, kind);
   expect(result.eager).toBe(true);
   expect(result.found).toBe(true);
   expect(result.batches.reduce((n, count) => n + count, 0)).toBe(result.total);

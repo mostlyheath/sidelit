@@ -115,11 +115,12 @@ function parseMarkdown(body: string, labels?: Labels) {
   return parser.parse(body);
 }
 
-export function parseTree(text: string, optimize = false): Root {
+export function parseTree(text: string, optimize = false, region?: RegionParser): Root {
   const offset = bodyOffset(text);
   const lines = text.slice(0, offset).split("\n").length - 1;
   const labels = optimize ? { links: new Set<string>(), notes: new Set<string>() } : undefined;
-  return normalize(parseBody(text.slice(offset), labels), text, offset, lines);
+  const body = text.slice(offset);
+  return normalize(region?.(body) ?? parseBody(body, labels), text, offset, lines);
 }
 
 const sectionSize = 16 * 1024;

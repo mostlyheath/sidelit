@@ -4,6 +4,7 @@ import { loadDocument, prepareParser, proseDocument, type ParseReply, type Parse
 import { assemble, freezeTree, snapshot } from "../packages/engine/src/document";
 import { parseTree } from "../packages/engine/src/parse";
 import { unpackBlocks } from "../packages/engine/src/prose";
+import { unpackRich } from "../packages/engine/src/delivery";
 
 const input = (text: string) => ({ id: "report", revision: "disk:4", text });
 const parse = (text: string) => parseDocument(input(text));
@@ -220,7 +221,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
   const bursts: number[] = [];
   const replies: ParseReply["type"][] = [];
   const batches: number[] = [];
-  let compactRows = 0, packedBatches = 0;
+  let compactRows = 0, packedBatches = 0, richBatches = 0;
   let outstanding = 0;
   const worker = {
     onmessage: null as null | ((event: { data: unknown }) => void),
@@ -240,7 +241,8 @@ it("replaces a marked preview with the exact whole parse, including definitions 
       if (data.type === "rows") compactRows += data.rows.filter(row => !("type" in row)).length;
       if (data.type === "blocks") {
         if (data.prose) packedBatches++;
-        const children = unpackBlocks(data);
+        if (data.rich) richBatches++;
+        const children = unpackBlocks(data.rich ? { ...data, children: unpackRich(data.rich) } : data);
         outstanding++;
         batches.push(children.length);
         const last = children.at(-1)!;
@@ -252,13 +254,14 @@ it("replaces a marked preview with the exact whole parse, including definitions 
       }
       const copy = structuredClone(data, options);
       if (data.type === "blocks" && data.prose) expect(data.prose.byteLength).toBe(0);
+      if (data.type === "blocks" && data.rich) expect(data.rich.words.byteLength).toBe(0);
       worker.onmessage?.({ data: copy });
     },
   };
   vi.stubGlobal("self", scope);
   vi.stubGlobal("Worker", class { constructor() { return worker; } });
   try {
-    await import("../packages/engine/src/worker");
+    const { useRegionParser } = await import("../packages/engine/src/worker");
     const preview = vi.fn();
     const full = await loadDocument(file, new AbortController().signal, preview);
     expect(bursts).toEqual([4, 4]);
@@ -338,5 +341,25 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     while (replies.at(-1) === "pause") scope.onmessage?.({ data: { type: "resume" } });
     expect(replies.at(-1)).toBe("complete");
     expect(packedBatches).toBe(0);
+
+    // The offline adapter can decline a region. Its fallback still delivers
+    // resolved nodes and must discard them on a late definition mismatch.
+    useRegionParser(() => undefined);
+    const tasks = Array.from({ length: 150 }, (_, i) =>
+      "## Batch " + i + "\n\n- [x] **Résumé** 😀 &amp; `test`\n- Review [map](./guide)\n\n" +
+      "| A | B |\n| :- | -: |\n| " + i + " | |\n\n" + "Plain text ".repeat(14) + "\n\n").join("");
+    const manual = input(tasks + "~~~\n[false]: /hidden\n~~~\n");
+    replies.length = 0;
+    const result = await loadDocument(manual, new AbortController().signal);
+    expect(richBatches).toBeGreaterThan(1);
+    expect(replies).toContain("reset");
+    expect(result).toStrictEqual(whole(manual));
+    expect(findMatches(result, "Résumé").matches).toHaveLength(150);
+    expect(Object.isFrozen(result.root.children[1].position?.end)).toBe(true);
+    richBatches = 0;
+    scope.onmessage?.({ data: { text: tasks, preview: false, proseVersion: 1 } });
+    while (replies.at(-1) === "pause") scope.onmessage?.({ data: { type: "resume" } });
+    expect(replies.at(-1)).toBe("complete");
+    expect(richBatches).toBe(0);
   } finally { vi.unstubAllGlobals(); }
 });

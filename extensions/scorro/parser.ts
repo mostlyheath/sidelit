@@ -3,7 +3,7 @@ import { createParser } from "../../packages/engine/wasm/model.mjs";
 import url from "../../packages/engine/wasm/target/wasm32-unknown-unknown/release/scorro_parser.wasm?inline&url";
 
 // This classic blob worker has no network access. Compile the trusted inline
-// bytes only for structured regions, after the opening preview. Terminating
+// bytes only for structured regions, including eligible previews. Terminating
 // the worker cancels parsing and releases the instance with its revision.
 let parse: ReturnType<typeof createParser> | undefined;
 let disabled = false;
@@ -12,7 +12,9 @@ useRegionParser(body => {
       !/[`|*>]/.test(body) || /[\r\0$<]|\]\[|\[\^|\]:/.test(body)) return;
   try {
     if (!parse) {
-      const bytes = Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), c => c.charCodeAt(0));
+      const binary = atob(url.slice(url.indexOf(",") + 1));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
       const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes));
       parse = createParser(instance, instance.exports.parse_region);
     }

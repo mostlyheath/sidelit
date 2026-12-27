@@ -6,7 +6,32 @@ To compare the built bb opener, save the previous `extensions/bb-plugin-scorro/d
 
 Add `--repeat` to measure a second open with the same plugin loaded. The host switches targets, remounting a fresh sandbox and restoring the initial text. This keeps the parent’s asset cache warm. Compare first opens and repeat opens separately.
 
+The `gap` field records the interval between the first paragraph entering the DOM and the ready signal on that same open. Compute the median from individual gaps. Subtracting the two column medians can give a different result.
+
 The TypeScript case waits for the first keyword highlight before running Find. The figures case records when the first typeset equation and diagram SVG enter the DOM. These events can occur before or after the reader signals ready. They measure DOM insertion, excluding any remaining font loading or paint.
+
+### From first paragraph to ready in bb
+
+The [delivery trial](results/bb-delivery.jsonl) compared `6a0447b` with a worker that transfers dense trees as typed arrays and decodes its Wasm bytes directly into a single buffer. The renderer also lets lists and tables use the same adaptive batch size as paragraphs on eagerly laid out desktop pages. The first batch, time limit, equation budget and deferred layout limits stay unchanged. The fresh manual gap fell from 457.45 to 387.95 ms, but its first paragraph took 235.4 → 270.25 ms.
+
+The [preview trial](results/bb-preview.jsonl) compared the same baseline with those changes plus Wasm for eligible preview prefixes. The worker reuses the instance and discards provisional nodes. Both trials ran eight alternating pairs with `--repeat` in headless Chromium 159. The table shows median milliseconds for the preview trial. Compare each build with its paired control since host load varied.
+
+| Open | Document | First paragraph | Gap | Ready | Scorro Find | Browser Find | Refresh |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fresh | 600-section manual | 250.3 → 228.1 | 414.65 → 359.95 | 665.6 → 590 | 8.1 → 9.05 | 27.25 → 28.05 | 13.75 → 10.1 |
+| Fresh | Manual with TypeScript | 238.25 → 246.05 | 508.35 → 421 | 754.65 → 660.3 | 8.4 → 9.4 | 26.1 → 25.65 | 12.6 → 13.15 |
+| Fresh | Manual with math and a diagram | 307.8 → 347.6 | 451.3 → 382.2 | 759.1 → 736.75 | 8 → 6.7 | 28.5 → 27 | 14.65 → 12.35 |
+| Fresh | 2,000 paragraphs | 163.6 → 173.6 | 79.15 → 86.75 | 242.8 → 261.8 | 6.2 → 5.65 | 9.05 → 8.45 | 7.85 → 9.1 |
+| Repeat | 600-section manual | 159.6 → 151.35 | 454 → 359.95 | 613.55 → 519 | 5.75 → 4.65 | 23.8 → 23.85 | 13.9 → 11.15 |
+| Repeat | Manual with TypeScript | 154.7 → 153.4 | 427 → 362.25 | 584.9 → 513.65 | 5.9 → 4.65 | 22.15 → 22.4 | 9.5 → 11.1 |
+| Repeat | Manual with math and a diagram | 185.75 → 170.65 | 399.2 → 390.35 | 597 → 557.7 | 4.65 → 4.7 | 29.85 → 25.65 | 12.4 → 11.2 |
+| Repeat | 2,000 paragraphs | 74.45 → 84.95 | 93 → 87.4 | 160.85 → 173.2 | 3.6 → 2.9 | 9.8 → 7.15 | 7.45 → 4.8 |
+
+Across the three structured inputs, the gap was shorter in 20 of 24 fresh pairs and 20 of 24 repeats. For the regular manual, total time to ready improved in four of eight fresh pairs and all eight repeats. All 256 refreshes across the two trials kept the original heading and updated the active match count.
+
+On fresh opens, the ready page with TypeScript highlighting took 767.5 → 674.65 ms. In the figures case the first equation arrived with the first paragraph, and the diagram took 452 → 463.95 ms. Prose stayed on the synchronous path but took longer in this run. Fresh manual and TypeScript opens also showed about 1 ms higher Scorro Find medians.
+
+A [fresh-open follow-up](results/bb-preview-check.jsonl) repeated just the regular manual and prose for 12 alternating pairs without `--repeat`. The manual gap fell from 430.2 to 344.9 ms in the median and improved in 11 pairs. Ready took 667.6 → 599.35 ms, Scorro Find 8.35 → 6.95 ms and browser Find 28.1 → 29.95 ms. For prose, ready took 257.85 → 271.4 ms, Scorro Find 6.35 → 8 ms and browser Find 9.65 → 10.35 ms. Prose reached ready later in both comparisons with the final build. The source of that difference remains open. The runs do not establish unchanged Find latency.
 
 ### Opening bb readers with on-demand components
 
@@ -130,7 +155,7 @@ The [reader comparison](../competitive/compare-readers.mjs) checks the opening p
 
 ### Two independent options
 
-- `VITE_WASM_PACK=1` transfers [resolved nodes](delivery.mjs) after a region succeeds in Rust. Nine unsigned integers per node encode the kind, child count, field mask and both UTF-16 source points. A separate array carries the exact decoded values. Unrecognized shapes and batches outside 64–16,384 nodes or deeper than 64 levels keep ordinary structured cloning. Compact prose and large table rows retain their existing transfers. The loader reconstructs nodes before the normal freeze and indexing steps.
+- `VITE_WASM_PACK=1` transfers [resolved nodes](../../packages/engine/src/delivery.ts) after a region succeeds in Rust. Nine unsigned integers per node encode the kind, child count, field mask and both UTF-16 source points. A separate array carries the exact decoded values. Unrecognized shapes and batches outside 64–16,384 nodes or deeper than 64 levels keep ordinary structured cloning. Compact prose and large table rows retain their existing transfers. The loader reconstructs nodes before the normal freeze and indexing steps.
 - `VITE_WASM_OPENING=1` lets [the preview](opening.ts) use the section parser's reference-free leading prose when the usual 1,024-unit preview encounters technical blocks. It needs two complete blocks including a paragraph. This can show less text initially. The preview stays provisional and the full worker parse replaces it.
 
 The [corpus check](results/packed-corpus.jsonl) compared the full worker result, including positions, for 24 repository documents and 11 generated cases. All matched. The manual used 66 Rust regions and transferred 46,072 nodes in packed mode. Separate checks covered blocked and stalled downloads, cancellation and reopening. A browser smoke run also compared headings, indexed matches and anchors on eleven inputs.

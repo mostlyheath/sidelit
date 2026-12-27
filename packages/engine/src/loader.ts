@@ -1,3 +1,4 @@
+import { unpackRich, type RichBatch } from "./delivery";
 import { expandRow, type ParsedRow } from "./table";
 import { isolatedProse, prosePreview, unpackBlocks, type ParsedBlock } from "./prose";
 import type { Root, TableRow } from "mdast";
@@ -31,13 +32,13 @@ export function previewDocument(source: ScorroInput): ScorroDocument | undefined
   return assemble(input, root, true);
 }
 
-export type ParseRequest = { text: string; preview: boolean; proseVersion?: 1 } | { type: "resume" };
+export type ParseRequest = { text: string; preview: boolean; proseVersion?: 1; richVersion?: 1 } | { type: "resume" };
 export type ParseReply =
   | { type: "pause" }
   | { type: "reset" }
   | { type: "preview"; root: Root }
   | { type: "rows"; rows: ParsedRow[] }
-  | { type: "blocks"; children: ParsedBlock[]; prose?: Uint32Array }
+  | { type: "blocks"; children: ParsedBlock[]; prose?: Uint32Array; rich?: RichBatch }
   | { type: "complete"; root: Root }
   | { type: "error"; reason: string };
 
@@ -117,6 +118,7 @@ export async function loadDocument(
             }
             break;
           case "blocks": {
+            if (data.rich) data.children = unpackRich(data.rich);
             const batch = unpackBlocks(data);
             if (rows.length) {
               const table = batch[0];
@@ -139,7 +141,8 @@ export async function loadDocument(
         reject(error);
       }
     };
-    worker.postMessage({ text: input.text, preview: !!onPreview, proseVersion: 1 } satisfies ParseRequest);
+    worker.postMessage({ text: input.text, preview: !!onPreview, proseVersion: 1,
+      ...(input.text.length >= 32768 && { richVersion: 1 }) } satisfies ParseRequest);
   }).finally(() => {
     signal.removeEventListener("abort", cancel);
     worker.terminate();

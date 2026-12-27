@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseTree } from "../../packages/engine/dist/parse.js";
 import { stationSections } from "../scorro-report.ts";
-import { packRich, unpackRich } from "./delivery.mjs";
+import { packRich, unpackRich } from "../../packages/engine/src/delivery.ts";
 
 const batch = () => parseTree(stationSections(3) +
   '\n\n1. [x] A &amp; B\n2. [ ] [a](./map "title")\n\n| A | B |\n| :- | -: |\n| | 😀 |\n').children;

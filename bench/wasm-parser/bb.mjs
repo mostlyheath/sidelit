@@ -111,7 +111,7 @@ async function* measure(code, text, name) {
       document.querySelector('[aria-label="Refresh document"]').click();
       setTimeout(() => reject(Error("Refresh timed out")), 15000);
     }));
-    return { first: first - started, open: open - started, highlighted, math, diagram, native, find, ...result };
+    return { first: first - started, open: open - started, gap: open - first, highlighted, math, diagram, native, find, ...result };
   }
 }
 

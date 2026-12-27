@@ -65,27 +65,13 @@ export function router(useSplit = split) {
 // Compare two otherwise identical Wasm builds. Keep the existing message
 // order, pause/resume protocol and separate row and compact prose transfers.
 export function delivery() {
-  const codec = JSON.stringify(resolve("bench/wasm-parser/delivery.mjs"));
   return { name: "scorro-rich-delivery", enforce: "pre", transform(code, id) {
-    if (id.endsWith("/packages/engine/src/worker.ts")) {
-      const next = code.replace("const { children, prose } = packBlocks(blocks);", `$&
-      const rich = counts.wasm && packRich(children);
-      if (rich) {
-        counts.packedNodes = (counts.packedNodes ?? 0) + rich.count;
-        const transfer = [rich.words.buffer];
-        if (prose) transfer.push(prose.buffer);
-        self.postMessage({ type: "blocks", children: [], prose, rich }, { transfer });
-        return;
-      }`);
-      assert.notEqual(next, code);
-      return "import { packRich } from " + codec + ";\n" + next;
-    }
-    if (id.endsWith("/packages/engine/src/loader.ts")) {
-      const next = code.replace("const batch = unpackBlocks(data);",
-        "if (data.rich) data.children = unpackRich(data.rich); $&");
-      assert.notEqual(next, code);
-      return "import { unpackRich } from " + codec + ";\n" + next;
-    }
+    if (!id.endsWith("/packages/engine/src/worker.ts")) return;
+    // The original experiment packs every eligible batch after Rust succeeds.
+    const next = code.replace("richEnabled && region && children.length >= 32", "counts.wasm")
+      .replace("if (rich) {", "$& counts.packedNodes = (counts.packedNodes ?? 0) + rich.count;");
+    assert.ok(next.includes("counts.wasm && packRich(children)") && next.includes("counts.packedNodes"));
+    return next;
   } };
 }
 

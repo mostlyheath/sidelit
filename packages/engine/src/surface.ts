@@ -674,6 +674,9 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
           }
           previous = now;
         }
+        // The top-level cap bounds intersection checks on deferred pages.
+        // Eager lists and tables have no such checks. Use the same adaptive
+        // layout budget as eagerly grouped paragraphs.
         const cap = first ? 160 : budget;
         const units = 48 * 1024 * Math.min(2, cap / 160);
         // Reused models have no preview to cover an expensive first append.
@@ -713,7 +716,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, source: ScorroIn
           if (eagerMath && !appendRows && block.childElementCount && equationCount(doc.root.children[index - 1]))
             equations += block.classList.contains("scorro-math") ? 1 : block.getElementsByClassName("scorro-math").length;
           if (appendRows || index >= firstScreen &&
-              (index >= limit || topLevel >= 160 || equations >= 15 ||
+              (index >= limit || (!eagerGroups && topLevel >= 160) || equations >= 15 ||
                 (start !== undefined && doc.root.children[index - 1].position!.end.offset! - start >= units) ||
                 performance.now() >= until)) break;
         }
