@@ -1,0 +1,54 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAVX2QRJD1BNB8FQ4FCZMT82",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "bench/wasm-parser/README.md",
+    "bench/wasm-parser/bb.mjs",
+    "bench/wasm-parser/results/bb-grammar-find.jsonl",
+    "bench/wasm-parser/results/bb-grammar.jsonl",
+    "extensions/bb-plugin-scorro/app.tsx",
+    "extensions/scorro/README.md",
+    "extensions/scorro/bb-syntax.ts",
+    "extensions/scorro/build.mjs",
+    "extensions/scorro/verify.mjs",
+    "scripts/scorro-docs.mjs",
+    "scripts/scorro-site-smoke.mjs",
+    "site/scorro/docs/bb.md",
+    "site/scorro/docs/benchmarks.md",
+    "site/scorro/docs/home.md",
+    "site/scorro/docs/render.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 99739,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 8162208,
+    "output_tokens": 23780,
+    "api_call_count": 109
+  },
+  "redaction": {
+    "replacements": 32,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 1,
+      "credentialed_uri": 0,
+      "entropy": 31,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
