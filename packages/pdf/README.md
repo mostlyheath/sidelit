@@ -40,6 +40,12 @@ async function showFirstPage(file, container) {
 
 Scorro PDF is [MIT licensed](LICENSE). Keep the [Apache 2.0 PDF.js notice](licenses/PDF.js-LICENSE.txt) and worker notices with distributed builds.
 
+## Scanned pages
+
+In the workspace build, `renderPage` asks PDF.js to release the previous page’s decoded resources before drawing a different page in the same document. The visible canvas and selectable text remain intact until you dispose the frame. Same-page zoom can reuse the decoded page. Rendering an older page again can require decoding it again, even if you kept its canvas. PDF.js defers cleanup during an active draw.
+
+Limit simultaneous draws and dispose offscreen frames. The 64 MiB input limit and 10 million pixel raster budget do not cap total process memory. In the [scan study](../../bench/pdf/scans/README.md), a 60 MiB file with two mounted pages reached a median 359 MiB Chromium renderer peak. Browser and GPU processes use additional memory.
+
 ## Preparing a file picker
 
 The workspace build adds `preparePdf()`. The published 0.1.0 archive still uses `openPdf()`. The [file picker example](../../examples/scorro/pdf/main.js) supports both.

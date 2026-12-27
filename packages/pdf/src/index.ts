@@ -289,11 +289,19 @@ export function preparePdf() {
   };
 }
 
+// Finished canvases and text layers don't need the decoded page. Keep one
+// for same-page zoom, even if the host keeps several frames on screen.
+const recent = new WeakMap<PDFDocumentProxy, { page: PDFPageProxy }>();
+
 /** Paint one page at the requested CSS width. Release the returned frame on replacement. */
 export async function renderPage(pdf: PDFDocumentProxy, pageNumber: number, width: number, zoom = 1) {
   const page = await pdf.getPage(pageNumber);
   const size = geometry(page, width, zoom);
+  const previous = recent.get(pdf);
+  if (previous && previous.page !== page) previous.page.cleanup();
   const drawing = paint(page, size);
+  const owner = { page };
+  recent.set(pdf, owner);
   const element = document.createElement("div");
   element.style.cssText = `position:relative;overflow:hidden;width:${size.w}px;height:${size.h}px`;
   let released = false;
@@ -303,7 +311,11 @@ export async function renderPage(pdf: PDFDocumentProxy, pageNumber: number, widt
     element.remove();
     drawing.cancel();
     releaseCanvas(drawing.canvas);
-    page.cleanup();
+    // An older zoom or stale asynchronous result must not evict a newer one.
+    if (recent.get(pdf) === owner) {
+      recent.delete(pdf);
+      page.cleanup();
+    }
   }
   try {
     await drawing.raster;
