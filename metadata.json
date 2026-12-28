@@ -3,7 +3,7 @@
   "checkpoint_id": "01MAYHKWA531F841AXTXN98GT1",
   "strategy": "manual-commit",
   "branch": "main",
-  "checkpoints_count": 7,
+  "checkpoints_count": 9,
   "files_touched": [
     "bench/pdf/README.md",
     "bench/pdf/continuous.mjs",
@@ -41,24 +41,31 @@
       "compact_transcript": "/1/transcript.jsonl",
       "content_hash": "/1/content_hash.txt",
       "prompt": "/1/prompt.txt"
+    },
+    {
+      "metadata": "/2/metadata.json",
+      "transcript": "/2/full.jsonl",
+      "compact_transcript": "/2/transcript.jsonl",
+      "content_hash": "/2/content_hash.txt",
+      "prompt": "/2/prompt.txt"
     }
   ],
   "token_usage": {
-    "input_tokens": 459249,
+    "input_tokens": 475020,
     "cache_creation_tokens": 0,
-    "cache_read_tokens": 28687915,
-    "output_tokens": 45825,
-    "api_call_count": 199
+    "cache_read_tokens": 28929569,
+    "output_tokens": 49854,
+    "api_call_count": 206
   },
   "redaction": {
-    "replacements": 408,
+    "replacements": 428,
     "layers": {
       "betterleaks": 0,
       "connection_string": 0,
       "credential_key": 0,
       "credential_value": 50,
       "credentialed_uri": 0,
-      "entropy": 386,
+      "entropy": 406,
       "key_context": 0,
       "provider_token": 0,
       "shell_stdin": 0
