@@ -69,11 +69,19 @@ For custom surfaces, see [loader and renderer](/render/).
 
 ## Source build on main
 
-The [source build](/updates/#build-from-source) adds early navigation and [incremental updates](/updates/). The 0.1.0 archives above predate these features.
+The [source build](/updates/#build-from-source) adds early navigation, section views and [incremental updates](/updates/). The 0.1.0 archives above predate these features.
 
 The `onState` callback receives an optional `navigable` flag. When true, the reader supports `find`, `reveal`, `goTo`, `revealAnchor`, `location` and `restore`. See [search during opening](/navigation/#search-during-opening). The document and selection APIs still require readiness.
 
 | Method | Contract |
 | --- | --- |
+| `reader.open(doc, signal?)` | [Reuse a complete model](/reader/#reuse-a-document-on-main) from the same Scorro instance. Each reader owns its own page. |
+| `createSectionView(host, doc, options?)` | Import from `@sidelit/scorro/reader`. Mount [one section](/navigation/#read-one-section-at-a-time) of a complete model. Accepts reader options except `onState`, plus an optional starting `block`. |
 | `reader.update(input, signal?)` | Returns a promise for the completed revision. Keeps verified unchanged blocks mounted or falls back to `open`. |
 | `updateDocument(previous, input)` | Synchronously returns an immutable model. Pass a complete Scorro model and the next full snapshot. |
+| `validMatch(doc, match)` | Checks block and text bounds in a complete model. If either ID or revision is present, both must match the document. |
+| `matchTarget(doc, match)` | Returns text and local offsets. A match inside a table cell also includes zero-based `cell.row` and `cell.col`. Invalid matches and ranges spanning cells return `undefined`. |
+
+The section view exposes `range` (start inclusive, end exclusive), `find`, `reveal`, `goTo`, `selection` and `dispose`. Search covers the whole model. Selection and browser Find cover the mounted section only.
+
+Import `updateDocument`, `validMatch` and `matchTarget` from `@sidelit/scorro`. Keep the original model with any unbound core match. A range can fit another revision even when it points to different words.

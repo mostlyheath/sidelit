@@ -18,6 +18,14 @@ Open Find and search for a phrase that appears twice. Edit one occurrence in you
 
 The plugin checks the original host, root and path before and after reading the saved file. The sandbox can only request another copy of that file. Scorro [updates changed blocks](/updates/) where possible and reparses the document when a change could affect distant text. Reopen PDFs and [one-time handoffs](https://github.com/mostlyheath/sidelit/blob/main/docs/scorro-remote.md#refresh-a-saved-report) to see changes.
 
+Ordinary bb opens work without Sidelit. For an explicit Sidelit Host read on Linux, select Scorro as the Markdown opener first. With the [launcher and matching host worker](https://github.com/mostlyheath/sidelit/blob/main/docs/scorro-remote.md#refresh-a-saved-report) installed, this command enables manual refresh for one file for up to ten minutes.
+
+```sh
+scorro --host bb --via sidelit --session "reports/Quarterly review.md"
+```
+
+Keep the temporary ticket private. If access expires or the host restarts, reopen the report.
+
 ## How the reader opens Markdown
 
 Short [prose documents](/render/#open-short-prose) can open directly. For other documents a worker can use the bundled Rust parser through WebAssembly for supported sections. The standard parser handles unsupported syntax and takes over if WebAssembly is unavailable. Authored HTML stays inert.

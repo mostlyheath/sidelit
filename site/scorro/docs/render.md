@@ -29,6 +29,12 @@ await reader.open(proseDocument(input) ?? input);
 
 Use the [quickstart](/quickstart/) to mount `reader`. You can call `prepareFonts()` before the text arrives. The shortcut declines uncertain syntax and documents over 131,072 UTF-16 units, 3,072 blocks, 128 headings or 2,048 inline marks. The 0.1.0 download uses `reader.open(input)` directly.
 
+## Preview long prose from source
+
+For a custom surface, the [source build](/updates/#build-from-source) exports `previewDocument(input)` from `@sidelit/scorro/loader`. It can return a provisional opening synchronously for text longer than 32,768 UTF-16 units. It returns `undefined` when it cannot supply a preview. Always load the full model. Replace the preview before enabling navigation, selection or annotations.
+
+Custom renderers can use `visitParagraph(node, doc.input.text, visit)` from `@sidelit/scorro` to read compact paragraph runs. Fall back to walking `node.children` if the function returns `false`.
+
 ## Render blocks
 
 Continue with the loaded `doc`. Use a sized `<main class="scorro"></main>` as the host.

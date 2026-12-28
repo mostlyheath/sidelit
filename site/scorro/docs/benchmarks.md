@@ -1,4 +1,4 @@
-The chart compares Scorro and markdown-it on three Markdown reports using the December 26 snapshot and the 0.1.0 release. Separate December 27 trials cover [large research papers](#large-research-papers), [opening Windows files in bb](#windows-line-endings-in-bb), [editing a query](#typing-and-correcting-a-query) and [streaming code](#streaming-code).
+The chart compares Scorro and markdown-it on three Markdown reports using the December 26 snapshot and the 0.1.0 release. Separate trials cover [large research papers](#large-research-papers), [PDF zoom and scans](#pdf-zoom-and-scans), [opening Windows files in bb](#windows-line-endings-in-bb), [editing a query](#typing-and-correcting-a-query) and [streaming code](#streaming-code).
 
 ## Browser timings
 
@@ -82,6 +82,21 @@ In a later [Chromium study](https://github.com/mostlyheath/sidelit/tree/main/ben
 The study also tracks frame intervals on a 2.23 MB paper. In the last 16 pairs, median time to complete the page fell from 1,628 to 1,493 ms. Both builds had three opening frame intervals over 50 ms at the median. Browser Find after scrolling took 166 ms through visible selection, close to the earlier 167 ms. It took longer in two previous runs. On a 609 kB supplement with 960 linked definitions, synchronous parsing fell from 418 to 115 ms. A second run with the starting order reversed measured 494 to 127 ms.
 
 A [420-equation calibration paper](https://github.com/mostlyheath/sidelit/tree/main/bench/corpus/equations) reached ready in 1,450 ms, down from 1,643 ms on the Chromium repeat. Native Find took 8 ms longer. For a [60 MiB scanned PDF](https://github.com/mostlyheath/sidelit/tree/main/bench/pdf/scans), median renderer peak during navigation fell from 407 to 359 MiB. Navigation time varied. These source changes are separate from the archived downloads.
+
+## PDF zoom and scans
+
+The December 28 [playground comparison](https://github.com/mostlyheath/sidelit/blob/main/bench/pdf/README.md#continuous-pdf-zoom) measured a full zoom cycle in continuous scroll. Starting at fit width, the test zoomed to 125%, 150%, 200% and back to fit. Each step waited for the visible pages and selectable text. These are medians from six alternating pairs per case in Linux Chromium, with stock PDF.js in both builds.
+
+| Generated PDF | Viewport width | Earlier viewer | Visible pages first |
+| --- | ---: | ---: | ---: |
+| Vector atlas | 1,280 px | 847 ms | 270 ms |
+| Vector atlas | 390 px | 804 ms | 376 ms |
+| Grayscale scans | 1,280 px | 1,355 ms | 499.5 ms |
+| Grayscale scans | 390 px | 1,321.5 ms | 728.5 ms |
+
+Prefetch starts later. On the wider scan test the median wait **after** the last visible update until all five pages were ready rose from 21 to 511 ms. You may see the next page still drawing if you scroll immediately. [See the samples](https://github.com/mostlyheath/sidelit/blob/main/bench/pdf/results/continuous.jsonl).
+
+A [separate worker test](https://github.com/mostlyheath/sidelit/blob/main/docs/performance.md#devicegray-worker-backport) measured a generated grayscale scan with the file already in memory and the worker ready. Median first-page time fell from 195.9 to 169.1 ms across eight pairs. Other image types use different paths. This worker change is in the [source build](/updates/#build-from-source) only. The zoom scheduling belongs to the viewer.
 
 ## Opening reports in bb
 

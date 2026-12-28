@@ -23,3 +23,12 @@ The [PDF viewer](/pdf/) uses PDF.js to draw each page on a canvas. When a page i
 ## What your app owns
 
 Your app controls access to files, chooses how to handle links and stores notes and reading positions. You can also [parse Markdown on a server](/node/) to extract an outline or resolve anchors without mounting a reader.
+
+## Where you can read
+
+The same engine runs in several apps. Each one decides what happens to your document and notes.
+
+- **[Sidelit for Mac](https://github.com/mostlyheath/sidelit#read-a-paper)** opens Markdown and PDFs. Edit local Markdown in the workspace. Local annotations persist separately from the file. Marks on remote documents last until you close the tab.
+- **[Sidelit Reader for iOS](https://github.com/mostlyheath/sidelit/blob/main/docs/ios-progress.md)** is in internal testing. Import Markdown from Files or receive a snapshot from a paired Sidelit Host. Read offline and keep notes with that copy. A revised report arrives as a separate copy. The iOS reader supports Markdown only.
+- **[bb](/bb/) and [Tern](https://github.com/mostlyheath/sidelit/blob/main/docs/scorro-remote.md#tern-walkthrough)** open saved Markdown and PDFs beside a conversation. The [Rex terminal reader](https://github.com/mostlyheath/sidelit/tree/main/extensions/scorro) supports Markdown only.
+- **[The browser playground](/playground/)** lets you try both formats without installing an app. Copy out anything you want to keep before you leave.

@@ -64,3 +64,9 @@ Call `close()` when clearing the current document. Call `dispose()` on unmount. 
 ## Content and links
 
 Scorro displays raw HTML as text. It can render Markdown tables, math, footnotes and supported diagrams. Images show descriptions by default. A low-level host can authorize [local figures](/render/#local-figures). Without a link handler, links appear as text. See [navigation](/navigation/) to opt in.
+
+## Code highlighting from source
+
+The [source build](/updates/#build-from-source) can color fenced code as it approaches the viewport. Put a language such as `rust`, `ts` or `python` after the opening backticks. Ship the generated grammar chunks with your app for offline use. The reader keeps the original text available for search and copying.
+
+Unknown languages, blocks over 32,768 UTF-16 units and browsers without the required highlighting APIs fall back to plain text. Mermaid fences still render as diagrams.

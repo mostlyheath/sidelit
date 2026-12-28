@@ -28,6 +28,10 @@ The workspace build can start its parser while the picker is open. The example a
 
 Use one-based page numbers through `pdf.numPages`. For a zoom control, pass a multiplier as the fourth argument to `renderPage`. A zoom of 1 fits the width. Keep a small window of pages alive and release each outgoing frame. For concurrent renders within a single session, track a request number as well as the active session.
 
+The [playground](/playground/) prioritizes visible pages during continuous zoom. Your app controls this scheduling when you use the package. The [source build](/updates/#build-from-source) also bundles a newer worker optimization for opaque grayscale scans. See the [zoom and scan measurements](/benchmarks/#pdf-zoom-and-scans).
+
 ## File limits
 
 Authorize each input before opening it. The limit is 64 MiB. The package accepts a Blob, including File, or an ArrayBuffer. Copy a buffer with `slice(0)` if you still need it after transfer. Scans may display without selectable text. The package does not perform OCR or handle password prompts. See the [PDF API](/pdf-api/) for worker and error handling.
+
+Decoded images, text and canvases can use much more memory than the file itself. For large remote files, the source build can [request byte ranges](/pdf-api/#range-input-from-source) from your own adapter.

@@ -75,7 +75,7 @@ pnpm exec node scripts/scorro-examples-smoke.mjs
 (cd site && cf deploy ../test-results/scorro-site --dry-run)
 ```
 
-Review the staged files in `test-results/scorro-site`. The following deployment publishes that directory to the domain in `site/cloudflare.config.ts`. Run both live checks afterward.
+Review the staged files in `test-results/scorro-site`. The following deployment publishes that directory to the domain in `site/cloudflare.config.ts`. Run both live checks afterward from the same checkout without rebuilding. The site check compares the served pages, search index, checksum manifest and downloads with the staged bytes. It also checks section links across pages. The examples check installs the packages from their public URLs.
 
 ```sh
 (cd site && cf deploy ../test-results/scorro-site)

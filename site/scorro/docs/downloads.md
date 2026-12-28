@@ -1,5 +1,15 @@
 Install Scorro 0.1.0 from versioned archives. Both packages include TypeScript declarations and have experimental APIs.
 
+## Which build do I need?
+
+| Task | 0.1.0 downloads | Source build on `main` |
+| --- | --- | --- |
+| Read Markdown, find text and save passage anchors | [Open a reader](/quickstart/) and wait for `open()` | Also [search during drawing](/navigation/#search-during-opening) or [mount one section](/navigation/#read-one-section-at-a-time) |
+| Show a new revision | Call `open()` again | Also [update changed blocks](/updates/) or reuse a [completed model](/reader/#reuse-a-document-on-main) |
+| Display a PDF | [Open a whole file](/pdf/) | Also [prepare a worker](/pdf-api/#worker-setup) or [read byte ranges](/pdf-api/#range-input-from-source) |
+
+Both builds currently report the same package version. Keep [locally built archives](/updates/#build-from-source) separate and record the Git commit you built. The checksums below identify the public downloads.
+
 ## Markdown
 
 [Download @sidelit/scorro 0.1.0](/downloads/sidelit-scorro-0.1.0.tgz) for browser reading, search, passage anchors and server-side parsing.

@@ -2,6 +2,17 @@ import { chromium } from "@playwright/test";
 import { createAnchor, findMatches, parseDocument, resolveAnchor, sourceRanges } from "../packages/engine/dist/core.js";
 import { preview } from "vite";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+// Compare raw assets separately from browser navigation, where Cloudflare
+// can inject an analytics script into an otherwise identical HTML response.
+async function checkPublished(request, path) {
+  const file = path.endsWith("/") ? path + "index.html" : path;
+  const staged = await readFile("test-results/scorro-site" + file);
+  const served = await request.get(new URL(path, url).href);
+  assert(served.ok(), path);
+  assert(staged.equals(await served.body()), "Published file differs from release build: " + path);
+}
 
 // Reconstruct the Markdown shown in the diagram. Its lines, blocks and
 // anchor outcomes must match Scorro even if the parser changes.
@@ -87,6 +98,8 @@ try {
     assert(links.some(link => link.endsWith("/bb/")));
     assert(links.some(link => link.endsWith("/architecture/")));
     const reader = page.frameLocator("#playground");
+    const targets = new Set();
+    const references = new Set();
     for (const link of links) {
       await page.goto(link);
       assert.equal(await page.locator('#sidebar [aria-current="page"]').evaluate(a => a.href), link);
@@ -95,6 +108,7 @@ try {
       await scheme("dark");
       assert.equal(await theme.inputValue(), "dark");
       const path = new URL(link).pathname;
+      if (width === 1280 && !server) await checkPublished(page.request, path);
       if (path === "/anchors/" || path === "/updates/") await checkRevisions(page);
       if (["/", "/architecture/", "/anchors/", "/updates/"].includes(path)) {
         const diagram = page.locator(".diagram");
@@ -146,10 +160,22 @@ try {
         await reader.locator("article h1").filter({ hasText: "Why tokens travel" }).waitFor();
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, link);
-      const missing = await page.evaluate(() => [...document.links].filter(a =>
-        a.pathname === location.pathname && a.hash && !document.getElementById(a.hash.slice(1))
-      ).map(a => a.href));
-      assert.deepEqual(missing, []);
+      const { ids, fragments } = await page.evaluate(() => ({
+        ids: [...document.querySelectorAll("[id]")].map(el => location.pathname + "#" + el.id),
+        fragments: [...document.links].filter(a => a.origin === location.origin && a.hash)
+          .map(a => a.pathname + a.hash),
+      }));
+      ids.forEach(id => targets.add(id));
+      fragments.forEach(fragment => references.add(fragment));
+    }
+    assert.deepEqual([...references].filter(fragment => !targets.has(fragment)), []);
+    if (width === 1280 && !server) {
+      await checkPublished(page.request, "/search.json");
+      await checkPublished(page.request, "/downloads/SHA256SUMS.txt");
+      const sums = await readFile("test-results/scorro-site/downloads/SHA256SUMS.txt", "utf8");
+      for (const line of sums.trim().split("\n")) {
+        await checkPublished(page.request, "/downloads/" + line.split("  ")[1]);
+      }
     }
     await page.goto(new URL("/examples/", url).href);
     const mark = page.locator("#paper mark");

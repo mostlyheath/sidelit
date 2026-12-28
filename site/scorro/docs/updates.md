@@ -8,8 +8,11 @@ From a checkout of [Sidelit](https://github.com/mostlyheath/sidelit), run these 
 
 ```sh
 pnpm install --frozen-lockfile
+mkdir -p test-results/local
 pnpm --dir packages/engine pack --pack-destination "$PWD/test-results/local"
 ```
+
+For the [PDF source features](/pdf-api/#range-input-from-source), run `pnpm --dir packages/pdf pack --pack-destination "$PWD/test-results/local"` from the same checkout. Each package works independently.
 
 ## Update a browser reader
 

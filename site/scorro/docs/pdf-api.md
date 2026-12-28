@@ -36,7 +36,7 @@ In a source build from main, rendering a different page requests cleanup of deco
 
 ## Worker setup
 
-The workspace build adds `preparePdf()` for browser file pickers. The published 0.1.0 archive uses `openPdf()` directly. The [file picker example](/pdf/) checks whether preparation is available.
+The [source build](/updates/#build-from-source) adds `preparePdf()` for browser file pickers. The published 0.1.0 archive uses `openPdf()` directly. The [file picker example](/pdf/) checks whether preparation is available.
 
 On picker activation, `const pending = preparePdf()` starts one parser worker without reading a document. After selection, `const session = pending.open(file)` gives the session ownership of that worker. The same authorization and size requirements apply.
 
@@ -45,6 +45,16 @@ Call `pending.dispose()` on cancellation, before the next picker and on teardown
 The `@sidelit/scorro-pdf/workers` entry provides `startWorker()` for a dedicated parser and `prepareRenderer()` for optional speculative rendering. The latter can return undefined. Release an unused prepared renderer with `dispose()`. `rendererUrl()` resolves the renderer asset. `pdfLimit` and `rendererLimit` are byte thresholds for the input and worker rendering respectively.
 
 Use `loadPdf({ port, bytes, renderer }, options)` when managing startup yourself. Supply a dedicated parser port, a promise of the complete ArrayBuffer and an optional prepared renderer. Options include file `size`, `onBytes(data, useRenderer)` and `onFailure()`. The result has the same session contract. The 0.1.0 download uses whole files.
+
+## Range input from source
+
+With a [source build](/updates/#build-from-source), a viewer can display a page before the entire PDF arrives. Use `loadPdf({ port, ranges }, { size, onFailure })` with a dedicated worker and one authorized, immutable revision. Supply exactly one of `bytes`, `ranges` or `source`. Use `source` for a promise that resolves to either whole bytes or a range source.
+
+- A `PdfRangeSource` supplies `size`, the first full block as `initial` and an async `read(begin, end, signal)`. The default block is 64 KiB. Native adapters can choose 1 MiB. Send the whole file if it fits in one block. The 64 MiB file limit still applies.
+- Check authorization and revision on each read. Return a fresh transferable `Uint8Array` covering exactly the requested bytes, excluding `end`. A request may span several blocks. Honor cancellation.
+- Keep the provider available for later page requests. A visible page can precede a transfer failure. Handle rejection of `session.document` and clear any displayed pages on `onFailure`. Dispose the session on close.
+
+See the [range input guide](https://github.com/mostlyheath/sidelit/tree/main/packages/pdf#range-input) for background downloads, completion and adaptive batching.
 
 ## Continuous reading
 
