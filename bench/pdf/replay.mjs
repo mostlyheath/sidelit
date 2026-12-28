@@ -17,16 +17,24 @@ assert.equal(inserted.length, 2);
 const schedule = "    if (this._useRequestAnimationFrame) {";
 const execute = "  async executeOperatorList(operatorList, operatorListIdx, operationsFilter) {";
 for (const token of [schedule, execute]) assert.equal(source.split(token).length, 2);
+// Path experiments target specific symbols in Mozilla's minified parser.
+// Both control and replay builds must keep that byte-identical worker.
+const stock = process.argv.includes("--stock");
 let used = false;
 await build({
-  build: { outDir: "test-results/pdf/replay-site", emptyOutDir: true },
+  build: { outDir: stock ? "test-results/pdf/stock-site" : "test-results/pdf/replay-site", emptyOutDir: true },
   plugins: [{
     name: "benchmark-pdf-replay",
     enforce: "pre",
+    transform(code, id) {
+      if (!id.endsWith("/packages/pdf/src/workers.ts")) return;
+      return code.replace('return new Worker(new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url),',
+        'const url = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url);\n  return new Worker(url,');
+    },
     load(id) {
       if (!id.endsWith("/" + path)) return;
       used = true;
-      return source.replace(schedule, inserted[0]).replace(execute, inserted[1] + "\n" + execute);
+      return stock ? source : source.replace(schedule, inserted[0]).replace(execute, inserted[1] + "\n" + execute);
     },
   }],
 });

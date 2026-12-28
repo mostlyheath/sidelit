@@ -145,7 +145,7 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
 // the single-page lookahead cache. Bound raster memory even on a Retina zoom.
 function Sheet({ doc, number, width, zoom, measure, ready }: {
   doc: PDFDocumentProxy; number: number; width: number; zoom: number;
-  measure: (page: number, ratio: number) => void; ready: () => void;
+  measure: (page: number, ratio: number) => void; ready: (page: number) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
@@ -165,12 +165,12 @@ function Sheet({ doc, number, width, zoom, measure, ready }: {
       if (!active) return;
       paper.replaceChildren(drawing.canvas, drawing.layer);
       setSource(page);
-      ready();
+      ready(number);
       if (!await drawing.selection) drawing.layer.remove();
       if (active) page.cleanup();
     }
     void render().catch(() => {
-      if (active) { setFailed(true); ready(); }
+      if (active) { setFailed(true); ready(number); }
     });
     return () => {
       active = false;
@@ -198,23 +198,19 @@ function Continuous({ doc, number, zoom, jump, turn, position, defer }: {
 }) {
   const pane = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  // Don't make the opening page compete with up to four other rasters.
-  // Give it a paint opportunity before starting the neighboring sheets.
-  const [neighbors, setNeighbors] = useState(false);
-  const [painted, setPainted] = useState(false);
-  const ready = useCallback(() => setPainted(true), []);
-  useLayoutEffect(() => {
-    if (!painted || neighbors) return;
-    const view = pane.current!;
-    const page = view.querySelector('[aria-current="page"]');
-    // Only postpone sheets outside the viewport. Scroll input ends the pause.
-    if (defer && page && page.getBoundingClientRect().bottom >= view.getBoundingClientRect().bottom) {
-      const timer = window.setTimeout(() => setNeighbors(true), openingWindow);
-      return () => clearTimeout(timer);
-    }
-    const id = requestAnimationFrame(() => setNeighbors(true));
-    return () => cancelAnimationFrame(id);
-  }, [painted, neighbors, defer]);
+  // A return to fit after a zoom needs fresh canvases, even at the same width.
+  const layout = useMemo(() => ({ width, zoom }), [width, zoom]);
+  const [progress, setProgress] = useState<{
+    layout: typeof layout; pages: number[] | "warm"; opening: boolean;
+  }>();
+  const pages = progress?.layout === layout ? progress.pages : undefined;
+  const neighbors = pages === "warm";
+  const warm = useCallback(() => setProgress({ layout, pages: "warm", opening: false }), [layout]);
+  const ready = useCallback((page: number) => setProgress(old => {
+    if (old?.layout !== layout) return { layout, pages: [page], opening: !old };
+    if (old.pages === "warm") return old;
+    return { ...old, pages: [...old.pages, page] };
+  }), [layout]);
   const [ratios, setRatios] = useState(() => new Map<number, number>());
   const measure = useCallback((page: number, ratio: number) => {
     setRatios(old => old.get(page) === ratio ? old : new Map(old).set(page, ratio));
@@ -249,10 +245,36 @@ function Continuous({ doc, number, zoom, jump, turn, position, defer }: {
     if (position) position.fraction = fraction;
     pane.current!.scrollTop = scrollCoordinate(top + fraction * span);
   }, [top, span, width, jump, position]);
+  // Start visible sheets first. During repeated zooms or resizes, avoid
+  // decoding offscreen images for scales the reader has already left.
+  const [ahead, setAhead] = useState(0);
+  useLayoutEffect(() => {
+    if (!pages || neighbors) {
+      setAhead(0);
+      return;
+    }
+    const view = pane.current!;
+    const bottom = view.scrollTop + view.clientHeight;
+    let end = number;
+    while (end < Math.min(doc.numPages, number + 3) && offsets[end] < bottom) end++;
+    if (!progress?.opening || (defer && end === number)) {
+      setAhead(end - number);
+      // A second visible scan can take longer than the prefetch delay.
+      for (let i = number; i <= end; i++) if (!pages.includes(i)) return;
+      const timer = window.setTimeout(warm, openingWindow);
+      return () => clearTimeout(timer);
+    }
+    const id = requestAnimationFrame(warm);
+    return () => cancelAnimationFrame(id);
+  }, [pages, neighbors, number, offsets, doc, warm, progress, defer]);
   function scroll() {
     const view = pane.current!;
     if (!width) return;
-    if (painted && !neighbors) setNeighbors(true);
+    // Anchor adjustments also fire scroll events. Only a real change of
+    // reading position should end the pause before prefetch.
+    const previous = anchor.current;
+    const expected = previous.top + previous.fraction * previous.span;
+    if (progress && !neighbors && Math.abs(view.scrollTop - expected) > 1) warm();
     let page = number;
     const y = view.scrollTop + 1;
     while (page < doc.numPages && offsets[page] <= y) page++;
@@ -266,7 +288,7 @@ function Continuous({ doc, number, zoom, jump, turn, position, defer }: {
   }
   const sheets = [];
   const first = neighbors ? Math.max(1, number - 1) : number;
-  const last = neighbors ? Math.min(doc.numPages, number + 3) : number;
+  const last = Math.min(doc.numPages, number + (neighbors ? 3 : pages ? ahead : 0));
   for (let i = first; width && i <= last; i++) {
     sheets.push(<div key={i} role="region" aria-current={number === i ? "page" : undefined} aria-label={"Page " + i} style={{
       position: "absolute", top: offsets[i - 1], width: width * zoom, height: offsets[i] - offsets[i - 1] - 14,
@@ -278,7 +300,7 @@ function Continuous({ doc, number, zoom, jump, turn, position, defer }: {
     <div style={{ position: "relative", margin: "0 auto", width: width * zoom,
       height: offsets[doc.numPages], minHeight: 'calc(100% + ' + offsets[doc.numPages - 1] + 'px)' }}>
       {sheets}
-      {!painted && <p role="status" style={{ top: offsets[number - 1], bottom: "auto" }}>Loading page {number}…</p>}
+      {!progress && <p role="status" style={{ top: offsets[number - 1], bottom: "auto" }}>Loading page {number}…</p>}
     </div>
   </div>;
 }

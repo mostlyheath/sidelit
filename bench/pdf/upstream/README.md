@@ -4,7 +4,7 @@
 
 The [pull request](https://github.com/mozilla/pdf.js/pull/22804) and [upstream enhancement request](https://github.com/mozilla/pdf.js/issues/22803) cover the [two-file prototype](https://github.com/mostlyheath/pdf.js/commit/a19f2a2804b51cf1027ba10eecadf7bbce173f80). The issue and commit disclose Codex’s role. Follow the [human self-review guidance](https://firefox-source-docs.mozilla.org/contributing/ai-coding.html) before requesting peer review.
 
-For the grayscale reproduction apply only [devicegray.patch](devicegray.patch). The [direct path experiment](paths.md) uses an independent clean build. It changes src/core/image.js and test/unit/image_spec.js. [PR.md](PR.md) is the proposed submission text. The Sidelit dependency stays unchanged.
+For the grayscale reproduction apply only [devicegray.patch](devicegray.patch). The [direct path experiment](paths.md) uses an independent clean build. It changes src/core/image.js and test/unit/image_spec.js. [PR.md](PR.md) is the proposed submission text. These instructions reproduce the original proposal. The Sidelit worker now includes [a backport](../README.md#devicegray-backport) of Mozilla’s [merged implementation](https://github.com/mozilla/pdf.js/pull/22865).
 
 ## Reproduction
 

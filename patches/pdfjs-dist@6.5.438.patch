@@ -1,0 +1,31 @@
+diff --git a/legacy/build/pdf.worker.mjs b/legacy/build/pdf.worker.mjs
+--- a/legacy/build/pdf.worker.mjs
++++ b/legacy/build/pdf.worker.mjs
+@@ -1,4 +1,5 @@
+-/**
++/*! @license
++ * Modified by Sidelit to backport mozilla/pdf.js#22865 (DeviceGray conversion).
+  * @licstart The following is the entire license notice for the
+  * JavaScript code in this page
+  *
+@@ -39697,6 +39698,20 @@ class PDFImage {
+     const actualHeight = 0 | imgArray.length / rowBytes * drawHeight / originalHeight;
+     const comps = this.getComponents(imgArray);
++    // Write whole pixels and fill incomplete rows with opaque black.
++    if (isOffscreenCanvasSupported && !mustBeResized && !forceRGBA &&
++        !this.smask && !this.mask && bpc === 8 && this.colorSpace.name === "DeviceGray" &&
++        originalWidth === drawWidth && originalHeight === drawHeight) {
++      if (this.needsDecode) {
++        this.decodeBuffer(comps);
++      }
++      const rgba = new Uint8ClampedArray(drawWidth * drawHeight * 4);
++      const pixels = new Uint32Array(rgba.buffer);
++      const count = drawWidth * actualHeight;
++      grayToRGBA(comps.subarray(0, count), pixels);
++      pixels.fill(FeatureTest.isLittleEndian ? 0xff000000 : 0x000000ff, count);
++      return this.createBitmap(ImageKind.RGBA_32BPP, drawWidth, drawHeight, rgba);
++    }
+     let alpha01, maybeUndoPreblend;
+     let canvas, ctx, canvasImgData, data;
+     if (isOffscreenCanvasSupported && !mustBeResized) {
+       canvas = new OffscreenCanvas(drawWidth, drawHeight);

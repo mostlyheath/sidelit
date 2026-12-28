@@ -41,10 +41,9 @@ async function bundle(entry, { embedded = false, global } = {}) {
           const code = source
             .replace('new URL("pdfjs-dist/legacy/build/pdf.renderer.min.mjs", import.meta.url).href', '""')
             .replace('new Worker(rendererUrl(), { type: "module" })', 'new Renderer()')
-            .replace('const url = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url);', '')
-            .replace('new Worker(url, { type: "module" })', 'new Parser()');
+            .replace('new Worker(new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url), { type: "module" })', 'new Parser()');
           if (code.includes("new Worker(") || code.includes("import.meta.url")) throw Error("Check PDF worker packaging");
-          return `import Parser from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker&inline";
+          return `import Parser from "pdfjs-dist/legacy/build/pdf.worker.mjs?worker&inline";
                   import Renderer from "pdfjs-dist/legacy/build/pdf.renderer.min.mjs?worker&inline";
                   ${code}`;
         }

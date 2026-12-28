@@ -118,13 +118,14 @@ With PDF_PAPER set, run `PDF_FONT_WARMUP=1 pnpm exec node bench/pdf/fonts.mjs`. 
 
 ## Image decoding and rasterization
 
-Keep PDF_PAPER set. Use Linux with GNU patch. The experimental build uses Vite to bundle the readable parser and applies [the grayscale change](gray.patch) in memory. The optional control uses the same bundler with the original readable parser. Neither build modifies the app or installed PDF.js. Save results before each new run.
+Keep PDF_PAPER set. Use Linux with GNU patch. The experimental build reverses the shipping backport in a temporary copy, verifies the original worker hash, then applies [the prototype](gray.patch) in memory. The optional control uses the same bundler with the original readable parser. Neither build modifies the app or installed PDF.js. Save results before each new run.
 
 ```sh
-pnpm build
+pnpm preview:bundle
+pnpm exec node bench/pdf/replay.mjs --stock
 pnpm exec node bench/pdf/gray.mjs
 pnpm exec node bench/pdf/gray.mjs --control
-export PDF_BASELINE=dist
+export PDF_BASELINE=test-results/pdf/stock-site
 export PDF_PICKER_MS=350 PDF_CASES=scans PDF_WIDTHS=1280
 PDF_ROUNDS=4 pnpm exec node bench/pdf/run.mjs test-results/pdf/gray
 PDF_ROUNDS=8 PDF_CASES=paper pnpm exec node bench/pdf/run.mjs test-results/pdf/gray
@@ -161,7 +162,27 @@ The opaque fixture leaves three bytes after the last whole word on page one. The
 
 ## Upstream contribution
 
-The [Mozilla source patch, tests and reproduction guide](upstream/README.md) target a pinned PDF.js revision. The [comparisons](upstream/results.md) separate upstream image replay, browser bitmap creation and page rendering. These builds run independently of Sidelit.
+The [Mozilla source patch, tests and reproduction guide](upstream/README.md) target a pinned PDF.js revision. The [comparisons](upstream/results.md) separate upstream image replay, browser bitmap creation and page rendering. These builds run independently of Sidelit. Mozilla merged its own [DeviceGray optimization](https://github.com/mozilla/pdf.js/pull/22865) after the pinned 6.5.438 release. The original experiment stays separate from the [production backport](../../patches/pdfjs-dist@6.5.438.patch).
+
+## DeviceGray backport
+
+Compare Mozilla’s original minified 6.5.438 parser to the worker built for Sidelit. Use the [PDF.js fixture checkout](upstream/README.md#reproduction) in `PDFJS` and set `PDF_PAPER` to the local, hash-checked paper described above. The driver loads the same published API for both workers. Vite also changes the minification of the candidate, so changes on pages outside the grayscale path cannot be attributed to the conversion.
+
+```sh
+pnpm build
+pnpm --dir packages/pdf build
+OUT=test-results/pdf/devicegray
+mkdir -p "$OUT/control" "$OUT/backport"
+cp node_modules/pdfjs-dist/legacy/build/pdf.mjs "$OUT/control/"
+cp node_modules/pdfjs-dist/legacy/build/pdf.mjs "$OUT/backport/"
+cp node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs "$OUT/control/pdf.worker.mjs"
+cp dist/assets/pdf.worker-*.js "$OUT/backport/pdf.worker.mjs"
+cmp "$OUT/backport/pdf.worker.mjs" packages/pdf/dist/pdf.worker.min.mjs
+PROFILE=1 ROUNDS=6 pnpm exec node bench/pdf/upstream/run.mjs "$OUT/control" "$OUT/backport" "$PDFJS" > "$OUT/profile.jsonl"
+CASES=scan,masked,paper,rgb ROUNDS=8 pnpm exec node bench/pdf/upstream/run.mjs "$OUT/control" "$OUT/backport" "$PDFJS" > "$OUT/repeat.jsonl"
+```
+
+For the [reader fidelity comparison](results/devicegray-worker-fidelity.jsonl), set `PDF_BASELINE` to a saved production playground with the previous stock parser. Build the candidate with `pnpm scorro:build`, then run `PDF_WIDTHS=1280 PDF_FIDELITY=1 PDF_CASES=scans,plates,opaque,transparent,atlas,paper PDF_ROUNDS=1 pnpm exec node bench/pdf/run.mjs dist-playground`. The [results](../../docs/performance.md#devicegray-worker-backport) cover both the worker and the reader.
 
 ## Sustained reading
 
@@ -188,11 +209,12 @@ The [batching experiment](path-batch.mjs) runs after PDF.js optimizes a renderin
 The [builder](path-worker.mjs) requires the pinned minified worker and checks its SHA-256 and replacement sites. It edits only a disposable copy of the build. The two builds use identical asset names, so run them through the driver in separate browser processes. Never deploy the copy or use it to package Sidelit.
 
 ```sh
-pnpm build
+pnpm preview:bundle
+pnpm exec node bench/pdf/replay.mjs --stock
 pnpm exec node --test bench/pdf/path-batch.test.mjs
-pnpm exec node bench/pdf/path-worker.mjs dist
-pnpm exec node bench/pdf/path-check.mjs dist
-export PDF_PICKER_MS=350 PDF_ROUNDS=1 PDF_BASELINE=dist
+pnpm exec node bench/pdf/path-worker.mjs test-results/pdf/stock-site
+pnpm exec node bench/pdf/path-check.mjs test-results/pdf/stock-site
+export PDF_PICKER_MS=350 PDF_ROUNDS=1 PDF_BASELINE=test-results/pdf/stock-site
 PDF_SUSTAINED=1 PDF_CYCLES=3 PDF_PAUSE_MS=350 PDF_CASES=atlas PDF_WIDTHS=1280 \
   pnpm exec node bench/pdf/run.mjs test-results/pdf/path-worker
 pnpm exec node bench/pdf/sustained-summary.mjs
@@ -213,20 +235,42 @@ The [archived comparison](results/path.md) used separate invocations with the sa
 Build both experiments from the same frontend. The second builder extracts the allocator from the [unminified upstream patch](upstream/direct-paths.patch) and adapts the symbols for the pinned 6.x parser. See the [independent upstream measurements](upstream/paths.md) for the source build. Both patched copies stay under test-results.
 
 ```sh
-pnpm build
-pnpm exec node bench/pdf/path-worker.mjs dist
-pnpm exec node bench/pdf/path-worker.mjs dist --direct
-pnpm exec node bench/pdf/path-check.mjs dist --direct
+pnpm preview:bundle
+pnpm exec node bench/pdf/replay.mjs --stock
+pnpm exec node bench/pdf/path-worker.mjs test-results/pdf/stock-site
+pnpm exec node bench/pdf/path-worker.mjs test-results/pdf/stock-site --direct
+pnpm exec node bench/pdf/path-check.mjs test-results/pdf/stock-site --direct
 export PDF_PICKER_MS=350 PDF_ROUNDS=1
 PDF_BASELINE=test-results/pdf/path-worker PDF_SUSTAINED=1 PDF_CYCLES=3 PDF_PAUSE_MS=350 PDF_CASES=atlas PDF_WIDTHS=1280 \
   pnpm exec node bench/pdf/run.mjs test-results/pdf/path-direct
 pnpm exec node bench/pdf/sustained-summary.mjs
-PDF_BASELINE=dist PDF_FIDELITY=1 PDF_CASES=brief,brotli,atlas,scans,opaque,transparent \
+PDF_BASELINE=test-results/pdf/stock-site PDF_FIDELITY=1 PDF_CASES=brief,brotli,atlas,scans,opaque,transparent \
   pnpm exec node bench/pdf/run.mjs test-results/pdf/path-direct
 unset PDF_PICKER_MS PDF_ROUNDS
 ```
 
 Include PDF_PAPER in the last comparison for the full seven inputs. Omit PDF_BASELINE from the sustained command to reproduce the standalone direct run.
+
+## Continuous PDF zoom
+
+Build the production playground on the baseline and candidate with the same dependencies. Save the first build before changing the reader. The [recorded comparison](results/continuous.jsonl) uses `c4e8a7b` as the baseline.
+
+```sh
+# Baseline
+pnpm exec vite build --config vite.scorro.config.ts --outDir ../test-results/pdf/continuous/before
+# Candidate
+pnpm exec vite build --config vite.scorro.config.ts --outDir ../test-results/pdf/continuous/after
+pnpm exec node bench/pdf/continuous.mjs test-results/pdf/continuous/before test-results/pdf/continuous/after
+```
+
+[The driver](continuous.mjs) opens the vector atlas and grayscale scans in Chromium at 1280 × 860 (1×) and 390 × 860 (2×). Both builds start with pages 3–7 rendered around page 4. After a warmup, six paired cycles alternate order (override with `PDF_ROUNDS`). Each cycle zooms to 125%, 150%, 200% and back to fit. Times are in milliseconds.
+
+- `steps` measures each click until the first animation frame with the current canvas, a fresh text layer and its end marker.
+- `visible` covers all four steps and waits for the next sheet whenever it intersects the viewport before clicking again.
+- `warm` extends the same interval until all five sheets have canvases and selectable text again.
+- `offscreen` sums the number of additional sheets mounted at the four visible-page checkpoints. This counts mounted regions. Some may still be rendering.
+
+A final untimed cycle compares backing dimensions, full RGBA digests and text for each visible page at each scale. The timings exclude opening the file and physical display latency.
 
 ## PDF zoom
 

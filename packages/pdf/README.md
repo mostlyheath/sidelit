@@ -42,6 +42,8 @@ Scorro PDF is [MIT licensed](LICENSE). Keep the [Apache 2.0 PDF.js notice](licen
 
 ## Scanned pages
 
+The packaged parser includes a backport of [Mozilla's DeviceGray conversion](https://github.com/mozilla/pdf.js/pull/22865) to PDF.js 6.5.438. It expands opaque 8-bit grayscale samples directly to RGBA when the worker can produce a bitmap. The package includes the worker. Consumers need no custom pnpm configuration.
+
 In the workspace build, `renderPage` asks PDF.js to release the previous page’s decoded resources before drawing a different page in the same document. The visible canvas and selectable text remain intact until you dispose the frame. Same-page zoom can reuse the decoded page. Rendering an older page again can require decoding it again, even if you kept its canvas. PDF.js defers cleanup during an active draw.
 
 Limit simultaneous draws and dispose offscreen frames. The 64 MiB input limit and 10 million pixel raster budget do not cap total process memory. In the [scan study](../../bench/pdf/scans/README.md), a 60 MiB file with two mounted pages reached a median 359 MiB Chromium renderer peak. Browser and GPU processes use additional memory.

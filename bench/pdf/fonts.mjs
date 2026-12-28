@@ -16,7 +16,7 @@ const rounds = Number(process.env.PDF_ROUNDS ?? 10);
 assert(Number.isInteger(rounds) && rounds > 0);
 const build = "node_modules/pdfjs-dist/legacy/build/";
 const source = readFileSync(build + "pdf.worker.min.mjs", "utf8");
-// In-memory trial against the pinned worker only. The bundled app uses stock PDF.js.
+// In-memory trial against the pinned worker only. Use the stock minified parser in both arms.
 const warmup = process.env.PDF_FONT_WARMUP === "1";
 const candidate = warmup ? source : source.replace("52845*(e[a]+s)", "Math.imul(52845,e[a]+s)")
   .replace("52845*(t+s)", "Math.imul(52845,t+s)");

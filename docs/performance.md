@@ -1053,7 +1053,7 @@ The [isolated benchmark](../bench/pdf/results/fonts.json) requests only page 1 t
 | [Integer multiplication](../bench/pdf/results/font-arithmetic.jsonl) | 10 | 263 → 253.5 | 646 → 649.5 | 32 → 40.5 |
 | [Start text before layout](../bench/pdf/results/early-text.jsonl) | 6 | 262 → 259 | 677 → 661 | 41.5 → 52 |
 
-The experiments ran in Linux Chromium using the desktop frontend with the mocked bridge and a 350 ms chooser wait. Both used the preceding first-page build. Neither produced a consistent improvement in first-page readiness and responsiveness, so the reader retains stock PDF.js and the existing text scheduling.
+The experiments ran in Linux Chromium using the desktop frontend with the mocked bridge and a 350 ms chooser wait. Both used the preceding first-page build. Neither produced a consistent improvement in first-page readiness and responsiveness, so the reader kept the existing font code and text scheduling.
 
 ### Font warmup and grayscale rasterization
 
@@ -1088,13 +1088,28 @@ The shortcut ran on all six profiled first-page renders of the paper and all six
 
 The [source patch and reproduction steps](../bench/pdf/upstream/README.md) target Mozilla revision 89c957d. In the upstream issue7891_bc0.pdf benchmark the median of four process means went from 1.220 to 0.485 ms. This 60.2% reduction measures decoded image replay with a stub canvas. In Linux Chromium with real generic builds, a generated 2048 × 3072 scan took 111.0 → 79.9 ms to create as a bitmap and 175.2 → 152.9 ms to load and render from memory with a ready worker. These intervals come from separate runs.
 
-The [full comparison](../bench/pdf/upstream/results.md) gives mixed results for smaller pages. The masked RGB control bypasses the shortcut and had higher median render times in all three comparisons. Its isolated run split evenly across 32 pairs, with 132.0 → 136.8 ms medians. Check that result independently before adoption. The [draft PR](../bench/pdf/upstream/PR.md) is scoped to opaque 8-bit grayscale bitmaps. Sidelit still ships the unmodified dependency.
+The [full comparison](../bench/pdf/upstream/results.md) gives mixed results for smaller pages. The masked RGB control bypasses the shortcut and had higher median render times in all three comparisons. Its isolated run split evenly across 32 pairs, with 132.0 → 136.8 ms medians. The [original proposal](../bench/pdf/upstream/PR.md) covered opaque 8-bit grayscale bitmaps. Mozilla subsequently merged [a separate implementation](https://github.com/mozilla/pdf.js/pull/22865).
 
 ### Firefox and the masked RGB control
 
 In [Firefox 159 on Linux](../bench/pdf/upstream/results.md), the median time to create the scan bitmap fell from 154.5 to 136 ms in eight pairs. The candidate was faster in seven. The uninstrumented page render split evenly across 12 pairs (211.5 → 205.5 ms). The masked RGB control had 17 ms median bitmap creation on both builds and 131 → 129.5 ms for the page. The scan bitmap result reproduced across browsers. The effect on full-page rendering remains uncertain.
 
 Using the same stock build twice in Chromium, the masked page medians were 129.1 and 125.5 ms. Yet the second label took longer in 11 of 16 pairs, with a median paired difference of +13.1 ms. The earlier isolated stock versus patch comparison had a +1.2 ms median paired difference. Independent medians and paired differences can disagree on these short runs. The identical-build comparison demonstrates timing variability and cannot rule out a regression.
+
+### DeviceGray worker backport
+
+Sidelit and Scorro PDF use PDF.js 6.5.438 with a [backport](../patches/pdfjs-dist@6.5.438.patch) of the grayscale conversion from Mozilla’s [merged change](https://github.com/mozilla/pdf.js/commit/22b4b860efe47c0f40ee24639da6ad91ed96668c). The worker decodes samples first, then uses the existing endian-aware `grayToRGBA` helper and fills incomplete rows with opaque black. Masks, forced RGBA, resampling and environments without bitmap support keep the release’s original paths.
+
+In [six profiled pairs](../bench/pdf/results/devicegray-profile.jsonl), median bitmap creation for the generated 2048 × 3072 scan fell from 98.5 to 85.5 ms. On Mozilla’s smaller grayscale fixture it fell from 12.4 to 8.4 ms. The masked and research-paper controls were slower in that run. The [independent run without probes](../bench/pdf/results/devicegray-repeat.jsonl) measured the first page from in-memory bytes with an initialized worker. Both runs used Linux Chromium 159.0.8154.6. Each pair alternated order. These measurements exclude file transfer and worker startup.
+
+| First page | Stock median (ms) | Backport median (ms) | Faster pairs |
+|---|---:|---:|---:|
+| Generated scan | 195.9 | 169.1 | 6/8 |
+| Masked RGB | 210.5 | 189.4 | 4/8 |
+| Research paper | 271.7 | 252.7 | 7/8 |
+| RGB | 62.9 | 49.9 | 7/8 |
+
+The control pages bypass the new conversion. Their timings varied between runs and the bundled worker also uses a different minifier. Avoid generalizing the scan improvement to all PDFs. The [reader comparison](../bench/pdf/results/devicegray-worker-fidelity.jsonl) matched all 43 backing dimensions, RGBA digests and text digests across six documents. See [reproduction steps](../bench/pdf/README.md#devicegray-backport).
 
 ### Sustained PDF reading
 
@@ -1155,6 +1170,23 @@ Clearing a bitmap and setting its canvas width to zero still left memory tied to
 [Two 100-turn pairs](../bench/pdf/results/reclaim.md) reversed build order between rounds. Chromium peak renderer RSS fell from 785 → 724 and 761 → 711 MiB. At fit after collection, live memory fell from 648 → 485 and 629 → 504 MiB. Zoom medians were 55 → 54.5 and 59 → 58.5 ms. Page turn medians moved in opposite directions and p95 rose in both pairs (92 → 94 and 94 → 111 ms). Neither comparison demonstrates faster page turns.
 
 With weak references, [zoom against the original 2D control](../bench/pdf/results/reclaim-zoom.md) took 84.9 → 66 ms in Chromium, 108.5 → 83.5 ms in Firefox and 174 → 139 ms in WebKit at 1280 px. At 390 px, Chromium and Firefox improved, but WebKit moved from 149 → 152 ms with 17 of 30 zooms faster. The narrow WebKit result remains mixed across runs.
+
+### Zooming in continuous scroll
+
+The shared PDF reader used to draw up to five sheets at every zoom level once the window was warm. Zoom and width changes now draw the anchored sheet first, then any other visible sheets. Prefetch starts 120 ms after the last visible raster settles. Scrolling ends the pause. The five-sheet limit and the 2.5-million-pixel budget per sheet stay the same.
+
+[Six paired cycles per case](../bench/pdf/results/continuous.jsonl) compared production playground builds on Linux with Chromium 159.0.8154.6 and stock PDF.js 6.5.438. Each cycle zoomed from fit through 125%, 150%, 200% and back to fit on page 4. The medians below cover the whole sequence in milliseconds. The [benchmark](../bench/pdf/README.md#continuous-pdf-zoom) waits for the visible pages and selectable text at every step, then separately checks the full five-sheet window after returning to fit.
+
+| Generated PDF | Width (CSS px) | Visible pages (ms) | Time saved | All five ready (ms) |
+|---|---:|---:|---:|---:|
+| Vector atlas | 1280 | 847 → 270 | 68% | 923.5 → 613.5 |
+| Vector atlas | 390 | 804 → 376 | 53% | 842 → 617.5 |
+| Grayscale scans | 1280 | 1355 → 499.5 | 63% | 1381.5 → 1010.5 |
+| Grayscale scans | 390 | 1321.5 → 728.5 | 45% | 1371.5 → 1144 |
+
+Both intervals improved in all 24 pairs. Across the four checkpoints in each cycle, the old reader had 16 offscreen sheets mounted in total at desktop width and 13 at phone width. The revised reader had zero in both cases. In a separate pass, visible page dimensions, RGBA digests and text matched at every scale. These are browser viewport measurements on synthetic documents.
+
+Prefetch finishes later relative to the visible page. On desktop scans the median wait from the last visible update to the full window rose from 21 to 511 ms. The next page may still be drawing if the reader scrolls immediately after zooming.
 
 ### Consecutive PDF turns
 

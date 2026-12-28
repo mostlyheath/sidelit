@@ -8,6 +8,11 @@ overrides:
   dompurify: 3.4.17
   katex: 0.18.2
 
+patchedDependencies:
+  pdfjs-dist@6.5.438:
+    hash: 9ad5d7a5825fd747437260fdebc9d0ac85b90229807162a0e69b6b5f0a286365
+    path: patches/pdfjs-dist@6.5.438.patch
+
 importers:
 
   .:
@@ -56,7 +61,7 @@ importers:
         version: 0.57.0
       pdfjs-dist:
         specifier: 6.5.438
-        version: 6.5.438
+        version: 6.5.438(patch_hash=9ad5d7a5825fd747437260fdebc9d0ac85b90229807162a0e69b6b5f0a286365)
       pele:
         specifier: 1.9.0
         version: 1.9.0
@@ -189,7 +194,7 @@ importers:
     dependencies:
       pdfjs-dist:
         specifier: 6.5.438
-        version: 6.5.438
+        version: 6.5.438(patch_hash=9ad5d7a5825fd747437260fdebc9d0ac85b90229807162a0e69b6b5f0a286365)
 
 packages:
 
@@ -3688,7 +3693,7 @@ snapshots:
 
   pathe@2.0.3: {}
 
-  pdfjs-dist@6.5.438:
+  pdfjs-dist@6.5.438(patch_hash=9ad5d7a5825fd747437260fdebc9d0ac85b90229807162a0e69b6b5f0a286365):
     optionalDependencies:
       '@napi-rs/canvas': 1.2.1
 

@@ -1178,6 +1178,84 @@ test("PDF outline limits navigation to pages and scrolling keeps a bounded windo
   await expect(pdf.locator(".pdf-text")).toContainText("Observation 28");
 });
 
+test("the shipped PDF worker renders opaque, inverted, masked and short DeviceGray images", async ({ page }) => {
+  const image = (bytes: number[], options = "") =>
+    `<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray ${options} /Length ${bytes.length} >>\n` +
+    "stream\n" + String.fromCharCode(...bytes) + "\nendstream";
+  const draw = [0, 1, 2, 3].map(i => `q 100 0 0 100 ${100 * i} 0 cm /Im${i} Do Q`).join("\n");
+  const samples = [42, 99, 173, 209];
+  const file = pdfFile([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 100] /Resources << /XObject << /Im0 5 0 R /Im1 6 0 R /Im2 7 0 R /Im3 8 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`,
+    image(samples), image(samples, "/Decode [1 0]"), image(samples, "/Mask [42 42]"), image([42, 99, 173]),
+  ]);
+  await page.goto("/playground/");
+  const parser = page.waitForResponse(response => response.url().includes("pdf.worker"));
+  await page.locator("input[type=file]").setInputFiles(file);
+  // Guard against accidentally loading pdfjs-dist's untouched pre-minified worker.
+  expect(await (await parser).text()).toContain("mozilla/pdf.js#22865");
+  const pixels = await page.locator(".pdf-page canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    return Array.from({ length: 4 }, (_, i) => [0, 1, 2, 3].map(j => {
+      const x = (i * 2 + j % 2 + 0.5) * canvas.width / 8;
+      const y = (Math.floor(j / 2) + 0.5) * canvas.height / 2;
+      ctx.drawImage(canvas, Math.floor(x), Math.floor(y), 1, 1, 0, 0, 1, 1);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+    }));
+  });
+  const expected = [samples, samples.map(v => 255 - v), [255, 99, 173, 209], [42, 99, 0, 0]];
+  expect(pixels).toEqual(expected.map(row => row.map(v => [v, v, v, 255])));
+});
+
+test("continuous zoom paints the anchored page before warming offscreen sheets", async ({ page }) => {
+  await page.goto("/playground/");
+  await page.locator("input[type=file]").setInputFiles(paper());
+  const pdf = page.locator(".pdf-reader");
+  const current = pdf.getByRole("textbox", { name: "Page number" });
+  await current.fill("3");
+  await current.press("Enter");
+  await pdf.getByRole("button", { name: "Scroll", exact: true }).click();
+  const scroll = pdf.locator(".pdf-continuous");
+  await expect(scroll.locator("canvas")).toHaveCount(5);
+  const start = await scroll.evaluate(view => {
+    view.scrollTop += 180;
+    return view.scrollTop;
+  });
+  // Issue the next zoom as soon as the new layer arrives. Bitmap canvases
+  // may be reused, so canvas identity doesn't distinguish these frames.
+  const frames = await scroll.evaluateHandle(view => {
+    const seen: string[][] = [];
+    const layer = () => view.querySelector('[data-page="3"] .pdf-text');
+    let last = layer();
+    const observer = new MutationObserver(() => {
+      const next = layer();
+      if (!next || next === last) return;
+      last = next;
+      seen.push(Array.from(view.querySelectorAll<HTMLElement>("[data-page]"), el => el.dataset.page!));
+      if (seen.length === 3) return observer.disconnect();
+      const label = seen.length === 1 ? "Zoom in" : "Fit to width";
+      document.querySelector<HTMLButtonElement>('[aria-label="' + label + '"]')!.click();
+    });
+    observer.observe(view, { subtree: true, childList: true });
+    return seen;
+  });
+  await pdf.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await expect.poll(() => frames.jsonValue()).toEqual([["3"], ["3"], ["3"]]);
+  await expect(scroll.locator("canvas")).toHaveCount(5);
+  await expect(current).toHaveValue("3");
+  expect(Math.abs(await scroll.evaluate(view => view.scrollTop) - start)).toBeLessThanOrEqual(2);
+  await expect(scroll.locator('[data-page="3"] .pdf-text')).toContainText("Observation 3");
+  await page.setViewportSize({ width: 390, height: 860 });
+  const next = scroll.locator('[data-page="4"]');
+  await expect(next.locator("canvas")).toBeInViewport();
+  await next.evaluate(el => el.scrollIntoView({ block: "start" }));
+  await expect(current).toHaveValue("4");
+  await expect(next.locator(".pdf-text")).toContainText("Observation 4");
+  await expect(scroll.locator("canvas")).toHaveCount(5);
+});
+
 for (const continuous of [false, true]) {
   test("Internal PDF citations preserve the exact return position " + (continuous ? "while scrolling" : "in paged mode"), async ({ page }) => {
     await page.goto("/playground/");
