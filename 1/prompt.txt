@@ -1,0 +1,21 @@
+i'd like a review of this project. sidelit apps, and scorro. and i want to make sure that the docs that we have at scorro.mostlyheath.com are accurate and up-to-date
+
+---
+
+> The live Scorro site is behind the checkout on 10 of 20 pages. May I publish the verified site refresh to scorro.mostlyheath.com through Cloudflare? This would update the docs, examples and browser playground while preserving both 0.1.0 packages. It would leave app releases and Git untouched.
+
+Publish after checks pass
+
+---
+
+ok i'm logged back into cloudflare. let's get that done. 
+
+then let's create a hit list of the things that need solved.
+
+---
+
+spin up as many sub agents as makes sense and then get those fixed.
+
+---
+
+yep commit and push

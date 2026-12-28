@@ -1,0 +1,19 @@
+{
+  "tool_use_id": "01a2be69-8859-7d72-b5db-f87b15011bc5",
+  "agent_id": "01a2be69-8859-7d72-b5db-f87b15011bc5",
+  "subagent_type": "default",
+  "files": [
+    "tests/pdf-find.test.ts",
+    "src/scorro/PdfNavigation.tsx",
+    "browser/scorro-pdf.spec.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 58673,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 1528430,
+    "output_tokens": 4379,
+    "api_call_count": 19
+  },
+  "started_at": "2026-12-28T14:48:37.678428306-06:00",
+  "completed_at": "2026-12-28T15:04:46.312605154-06:00"
+}

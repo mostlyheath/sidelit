@@ -1,0 +1,77 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAZ7J9MTBF9NKC9NFJ3SMRJM",
+  "session_id": "01a2be4a-e175-7500-97c4-715eff88ac65",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-28T21:05:48.314403445Z",
+  "branch": "main",
+  "checkpoints_count": 3,
+  "save_step_count": 3,
+  "files_touched": [
+    "docs/scorro-distribution.md",
+    "scripts/scorro-site-smoke.mjs",
+    "site/scorro/docs/api.md",
+    "site/scorro/docs/architecture.md",
+    "site/scorro/docs/bb.md",
+    "site/scorro/docs/benchmarks.md",
+    "site/scorro/docs/downloads.md",
+    "site/scorro/docs/home.md",
+    "site/scorro/docs/pdf-api.md",
+    "site/scorro/docs/pdf.md",
+    "site/scorro/docs/playground.md",
+    "site/scorro/docs/reader.md",
+    "site/scorro/docs/render.md",
+    "site/scorro/docs/updates.md"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "2e602187eebc",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 377101,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 27497508,
+    "output_tokens": 51333,
+    "api_call_count": 213,
+    "subagent_tokens": {
+      "input_tokens": 148674,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 5051925,
+      "output_tokens": 16189,
+      "api_call_count": 65
+    },
+    "subagent_tokens_complete": true
+  },
+  "session_token_usage": {
+    "input_tokens": 377101,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 27497508,
+    "output_tokens": 51333,
+    "api_call_count": 213,
+    "subagent_tokens": {
+      "input_tokens": 148674,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 5051925,
+      "output_tokens": 16189,
+      "api_call_count": 65
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 24,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 22,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 3
+  }
+}
