@@ -6,6 +6,92 @@ import XCTest
 /// Exercise the native view and its production bridge together. No launch
 /// arguments, test commands or fixtures are compiled into the application.
 final class WindowTests: XCTestCase {
+    @MainActor private func webView(in view: UIView) -> WKWebView? {
+        if let web = view as? WKWebView { return web }
+        for child in view.subviews {
+            if let web = webView(in:child) { return web }
+        }
+        return nil
+    }
+
+    @MainActor func testReadyBeforeActivationOpensOnlyCurrentDestinationOnce() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let library = Library(at:folder)
+        let text = (1...80).map { "## Observation \($0)\n\nAt dusk we lowered the instruments into the water." }.joined(separator:"\n\n")
+        for id in ["one","two"] {
+            try library.receive(Delivery(id:id,hostID:"sample",machine:"Demo",documentID:id,
+                                         revision:digest(Data(text.utf8)),title:id,text:text,
+                                         note:nil,find:"Observation 75",sentAt:Date()))
+        }
+        func report(_ id: String) -> Report? { library.reports.first { $0.delivery == id } }
+        let first = try XCTUnwrap(report("one"))
+        let second = try XCTUnwrap(report("two"))
+        let position = """
+        {"v":1,"id":"\(second.id.uuidString)","revision":"\(second.revision)","block":90,"fraction":0}
+        """
+        let mark = Mark(position:position,title:"Saved")
+        library.update(second.id) { $0.marks.append(mark) }
+
+        let suite = UUID().uuidString
+        let preferences = try XCTUnwrap(UserDefaults(suiteName:suite))
+        defer { preferences.removePersistentDomain(forName:suite) }
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow)
+        let original = window.rootViewController
+        defer { window.rootViewController = original }
+        func reader(_ item: Report, _ phase: ScenePhase) -> some View {
+            NavigationStack {
+                ReadingView(library:library, item:item, mark:item.marks.first?.id).id(item.id)
+            }.defaultAppStorage(preferences).environment(\.scenePhase,phase)
+        }
+        func waitFor(_ condition: () -> Bool) async throws {
+            for _ in 0..<300 {
+                if condition() { return }
+                try await Task.sleep(for:.milliseconds(50))
+            }
+            XCTFail("Timed out waiting for reader state")
+        }
+        func current() -> Page? { webView(in:window)?.navigationDelegate as? Page }
+        let controller = UIHostingController(rootView:reader(first,.inactive))
+        window.rootViewController = controller
+        try await waitFor { current()?.ready == true }
+        let previous = try XCTUnwrap(current())
+        XCTAssertTrue(library.reports.allSatisfy { $0.opened == nil && !$0.pendingOpen && $0.position.isEmpty })
+
+        let target = try XCTUnwrap(report("two"))
+        controller.rootView = reader(target,.inactive)
+        try await waitFor { current() !== previous && current()?.ready == true }
+        let page = try XCTUnwrap(current())
+        XCTAssertLessThan(page.progress,0.1)
+        XCTAssertTrue(library.reports.allSatisfy { $0.unread && $0.opened == nil && !$0.pendingOpen })
+
+        controller.rootView = reader(target,.active)
+        try await waitFor { report("two")?.pendingOpen == true && page.progress > 0.3 }
+        let opened = try XCTUnwrap(report("two")?.opened)
+        XCTAssertLessThan(page.progress,0.8)
+        XCTAssertEqual(report("two")?.unread,false)
+        XCTAssertEqual(report("one"),first)
+
+        try library.acknowledged(hostID:"sample",id:"two")
+        page.send("jump",["block":0])
+        try await waitFor { page.progress < 0.1 }
+        controller.rootView = reader(target,.background)
+        try await Task.sleep(for:.milliseconds(250))
+        controller.rootView = reader(target,.active)
+        try await Task.sleep(for:.milliseconds(250))
+        XCTAssertTrue(current() === page)
+        XCTAssertLessThan(page.progress,0.1)
+        let retired = try XCTUnwrap(page.web)
+        preferences.set(true,forKey:"reader.sections")
+        try await waitFor { page.web !== retired && page.ready }
+        page.webViewWebContentProcessDidTerminate(retired)
+        XCTAssertFalse(page.failed)
+        XCTAssertLessThan(page.progress,0.1)
+        XCTAssertEqual(report("two")?.opened,opened)
+        XCTAssertEqual(report("two")?.pendingOpen,false)
+        XCTAssertEqual(report("one"),first)
+    }
+
     @MainActor func testReaderOpensAndRestoresWithoutAHost() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:folder) }
@@ -45,13 +131,6 @@ final class WindowTests: XCTestCase {
                 try await Task.sleep(for:.milliseconds(50))
             }
             XCTFail("Reader did not become ready")
-        }
-        func webView(in view: UIView) -> WKWebView? {
-            if let web = view as? WKWebView { return web }
-            for child in view.subviews {
-                if let web = webView(in:child) { return web }
-            }
-            return nil
         }
         try present(library)
         try await waitForPage(library,after:nil)

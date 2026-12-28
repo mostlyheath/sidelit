@@ -5,6 +5,30 @@ private enum Panel: String, Identifiable {
     var id: Self { self }
 }
 
+struct NoteDraft {
+    private let original: Mark?
+    var entry: Mark
+    private(set) var failure: MarkFailure?
+
+    init(_ entry: Mark, editing: Bool = false) {
+        self.entry = entry
+        original = editing ? entry : nil
+    }
+
+    var needsConfirmation: Bool { failure != nil || entry.note != (original?.note ?? "") }
+
+    @MainActor mutating func save(in library: Library, report: UUID, replacing passage: Mark? = nil) -> Bool {
+        do {
+            try library.saveMark(entry, in: report, replacing: original ?? passage)
+            failure = nil
+            return true
+        } catch {
+            failure = error
+            return false
+        }
+    }
+}
+
 struct ReadingView: View {
     @ObservedObject var library: Library
     var item: Report
@@ -20,10 +44,15 @@ struct ReadingView: View {
     @AppStorage("reader.margin") private var margin = 22.0
     @AppStorage("reader.sections") private var sections = false
     @StateObject private var page = Page()
+    @State private var visible = false
+    @State private var presented = false
     @State private var panel: Panel?
     @State private var search = false
     @State private var query = ""
-    @State private var draft = Mark(position:"", title:"")
+    @State private var appliedQuery = ""
+    @State private var draft = NoteDraft(Mark(position:"", title:""))
+    @State private var discarding = false
+    @State private var replacement: Mark?
     @State private var epoch = UUID()
     @FocusState private var focused: Bool
 
@@ -61,12 +90,13 @@ struct ReadingView: View {
         var input: [String:Any] = ["id":item.id.uuidString, "revision":item.revision, "text":try library.text(item),
                                    "settings":settings, "sections":sections, "marks":marks]
         if !item.position.isEmpty { input["position"] = item.position }
-        else if let find = item.find { input["find"] = find }
+        else if !presented, initialMark == nil, let find = item.find { input["find"] = find }
         return input
     }
 
     private func remember(_ delayed: Bool) {
-        guard page.ready, !page.position.isEmpty else { return }
+        // WebKit can report its initial position before the reader is foregrounded.
+        guard presented, page.ready, !page.position.isEmpty else { return }
         library.update(item.id, delayedWrite: delayed) {
             $0.position = page.position
             $0.progress = page.progress
@@ -74,24 +104,29 @@ struct ReadingView: View {
     }
     private func reopen() {
         remember(false)
-        page.failed = false
-        page.ready = false
-        page.selection = nil
-        page.tappedAnchor = nil
-        page.back = false
+        page.resetForReopen()
+        search = false
+        appliedQuery = ""
         epoch = UUID()
     }
+    private var initialMark: Mark? { entries.first { $0.id == mark } }
     private func reveal(_ entry: Mark) {
-        panel = nil
         if let anchor = entry.anchor { page.send("reveal", ["anchor":anchor]) }
         else { page.send("restore", ["position":entry.position]) }
     }
-    private func save(_ entry: Mark) {
-        library.update(item.id) {
-            if let i = $0.marks.firstIndex(where: { $0.id == entry.id }) { $0.marks[i] = entry }
-            else if $0.marks.count < 500 { $0.marks.append(entry) }
-            else { library.warning = "This copy has reached 500 marks." }
+    @discardableResult private func save(_ entry: Mark) -> Bool {
+        do {
+            try library.saveMark(entry, in:item.id)
+            return true
+        } catch {
+            library.warning = error.rawValue
+            return false
         }
+    }
+    private func saveNote(replacing passage: Mark? = nil) {
+        guard draft.save(in:library, report:item.id, replacing:passage) else { return }
+        clearSelection()
+        panel = nil
     }
     private var surface: some View {
         VStack(spacing:0) {
@@ -128,22 +163,29 @@ struct ReadingView: View {
 
     private var tracked: some View {
         surface
-        .onChange(of: page.ready) {
-            guard page.ready, phase == .active else { return }
+        .onAppear { visible = true }
+        .onChange(of: visible && phase == .active && page.ready && !page.failed) { _, ready in
+            // One opening per destination, even if the scene resumes or the layout reloads.
+            guard ready, !presented else { return }
+            presented = true
             library.update(item.id) {
                 if $0.opened == nil && !$0.host.isEmpty { $0.pendingOpen = true }
                 $0.opened = Date()
                 $0.unread = false
             }
-            if let entry = entries.first(where: { $0.id == mark }) { reveal(entry) }
-            else if item.position.isEmpty, let find = item.find { query = find; search = true }
+            if let entry = initialMark { reveal(entry) }
+            else if item.position.isEmpty, let find = item.find {
+                appliedQuery = find // The opening snapshot already ran this search.
+                query = find
+                search = true
+            }
             remember(true)
         }
         .onChange(of: page.position) { remember(true) }
         .onChange(of: phase) {
             if phase != .active { page.send("flush"); remember(false); library.flush() }
         }
-        .onDisappear { remember(false); library.flush() }
+        .onDisappear { visible = false; remember(false); library.flush() }
         .onChange(of: sections) { reopen() }
         .onChange(of: marks) { page.send("marks", ["marks":marks]) }
         .onChange(of: [paper,font,String(size),String(leading),String(margin),String(Double(scale))]) {
@@ -159,12 +201,27 @@ struct ReadingView: View {
                     .navigationTitle(sheet.rawValue)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
-                        Button(sheet == .edit ? "Save" : "Done") {
-                            if sheet == .edit { save(draft); clearSelection() }
-                            panel = nil
+                        if sheet == .edit {
+                            ToolbarItem(placement:.cancellationAction) {
+                                Button("Cancel") {
+                                    if draft.needsConfirmation { discarding = true }
+                                    else { panel = nil }
+                                }
+                                .alert("Discard changes to this note?", isPresented:$discarding) {
+                                    Button("Discard changes", role:.destructive) { panel = nil }
+                                    Button("Keep editing", role:.cancel) {}
+                                }
+                            }
+                        }
+                        ToolbarItem(placement:.confirmationAction) {
+                            Button(sheet == .edit ? "Save" : "Done") {
+                                if sheet == .edit { saveNote() }
+                                else { panel = nil }
+                            }
                         }
                     }
             }.presentationDetents([.medium,.large])
+            .interactiveDismissDisabled(sheet == .edit && draft.needsConfirmation)
         }
         .confirmationDialog("Highlight", isPresented: Binding(get:{ tapped != nil },set:{ if !$0 { page.tappedAnchor = nil } }),
                             titleVisibility:.visible, presenting:tapped) { entry in
@@ -187,13 +244,16 @@ struct ReadingView: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .onSubmit { focused = false }
                 .task(id: query) {
+                    guard query != appliedQuery else { return }
                     try? await Task.sleep(for:.milliseconds(180))
-                    if !Task.isCancelled { page.send("find",["query":query]) }
+                    if !Task.isCancelled { appliedQuery = query; page.send("find",["query":query]) }
                 }
             Text(page.result).font(.caption).monospacedDigit()
             Button("Previous match", systemImage:"chevron.up") { page.send("previous") }
             Button("Next match", systemImage:"chevron.down") { page.send("next") }
-            Button("Close search", systemImage:"xmark.circle.fill") { search = false; page.send("find",["query":""]) }
+            Button("Close search", systemImage:"xmark.circle.fill") {
+                search = false; appliedQuery = ""; page.send("find",["query":""])
+            }
         }.labelStyle(.iconOnly).padding(12).tint(linkColor)
     }
 
@@ -205,11 +265,11 @@ struct ReadingView: View {
             HStack {
                 if let entry = page.selection {
                     Button("Highlight", systemImage:"highlighter") {
-                        if let anchor = entry.anchor, !marks.contains(anchor) { save(entry) }
+                        if let anchor = entry.anchor, !marks.contains(anchor), !save(entry) { return }
                         clearSelection()
                     }
                     Spacer()
-                    Button("Note", systemImage:"square.and.pencil") { draft = entry; panel = .edit }
+                    Button("Note", systemImage:"square.and.pencil") { draft = NoteDraft(entry); panel = .edit }
                     Spacer()
                     ShareLink(item:entry.title)
                     Spacer()
@@ -272,7 +332,9 @@ struct ReadingView: View {
             List {
                 if let note = item.note { Text(note).foregroundStyle(.secondary) }
                 if let term = item.find {
-                    Button("Find “\(term)”") { query = term; search = true; panel = nil; page.send("find",["query":term]) }
+                    Button("Find “\(term)”") {
+                        query = term; appliedQuery = term; search = true; panel = nil; page.send("find",["query":term])
+                    }
                 }
                 Button("Beginning") { page.send("jump",["block":0]); panel = nil }
                 ForEach(page.headings) { heading in
@@ -284,7 +346,7 @@ struct ReadingView: View {
             }
         case .notes:
             List(entries) { entry in
-                Button { reveal(entry) } label: {
+                Button { panel = nil; reveal(entry) } label: {
                     VStack(alignment:.leading) {
                         Label(entry.title,systemImage:entry.anchor == nil ? "bookmark" : entry.noteOnly == true ? "note.text" : "highlighter").lineLimit(4)
                         if !entry.note.isEmpty { Text(entry.note).foregroundStyle(.secondary) }
@@ -295,7 +357,7 @@ struct ReadingView: View {
                     if let anchor = entry.highlight {
                         Button("Remove Highlight", systemImage:"eraser") { removeHighlight(anchor) }
                     }
-                    Button("Edit note") { draft = entry; panel = .edit }
+                    Button("Edit note") { draft = NoteDraft(entry, editing:true); panel = .edit }
                     if let url = URL(string:"sidelit-reader://\(item.id)/\(entry.id)") { ShareLink("Share local link",item:url) }
                 }
             }.overlay {
@@ -305,9 +367,30 @@ struct ReadingView: View {
             }
         case .edit:
             Form {
-                Text(draft.title).font(.system(.body, design:.serif)).lineLimit(5)
-                TextField("Private note",text:$draft.note,axis:.vertical).lineLimit(4...12)
-                    .onChange(of:draft.note) { draft.note = String(draft.note.prefix(4096)) }
+                if let failure = draft.failure {
+                    Label(failure.rawValue, systemImage:"exclamationmark.triangle").foregroundStyle(.red)
+                }
+                Text(draft.entry.title).font(.system(.body, design:.serif)).lineLimit(5)
+                TextField("Private note",text:$draft.entry.note,axis:.vertical).lineLimit(4...12)
+                    .onChange(of:draft.entry.note) { draft.entry.note = String(draft.entry.note.prefix(4096)) }
+                if draft.failure == .full {
+                    DisclosureGroup("Replace a saved passage…") {
+                        ForEach(entries) { entry in
+                            Button { replacement = entry } label: {
+                                VStack(alignment:.leading) {
+                                    Text(entry.title)
+                                    if !entry.note.isEmpty { Text(entry.note).foregroundStyle(.secondary) }
+                                }.lineLimit(3)
+                            }
+                        }
+                    }
+                    .confirmationDialog("Remove this passage and its note to save your new note?",
+                        isPresented:Binding(get:{ replacement != nil }, set:{ if !$0 { replacement = nil } }),
+                        titleVisibility:.visible, presenting:replacement) { entry in
+                        Button("Replace and save", role:.destructive) { saveNote(replacing:entry) }
+                        Button("Cancel", role:.cancel) {}
+                    } message: { entry in Text(verbatim:entry.title + "\n" + entry.note) }
+                }
             }
         }
     }

@@ -1257,6 +1257,33 @@ test("continuous zoom paints the anchored page before warming offscreen sheets",
 });
 
 for (const continuous of [false, true]) {
+  test("PDF Find highlights Unicode matches " + (continuous ? "while scrolling" : "in paged mode"), async ({ page }) => {
+    // Map ASCII bytes to glyph names so PDF.js extracts ΟΣ İstanbul from the text layer.
+    const draw = "BT /F1 14 Tf 40 140 Td (AB Cstanbul) Tj ET";
+    const file = pdfFile([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 240] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+      "<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [65 /Omicron /Sigma /Idotaccent] >> >>",
+    ]);
+    await page.goto("/playground/");
+    await page.locator("input[type=file]").setInputFiles(file);
+    const pdf = page.locator(".pdf-reader");
+    const button = (name: string) => pdf.getByRole("button", { name, exact: true });
+    if (continuous) await button("Scroll").click();
+    await expect(pdf.locator(".pdf-text")).toHaveText("ΟΣ İstanbul");
+    await button("Find in PDF").click();
+    const input = pdf.getByRole("textbox", { name: "Find in PDF" });
+    for (const query of ["ΟΣ", "i"]) {
+      await input.fill(query);
+      await expect(pdf.getByRole("search").getByRole("status")).toHaveText("1 of 1");
+      await expect(pdf.locator(".pdf-hit").first()).toBeInViewport();
+      await input.clear();
+      await expect(pdf.locator(".pdf-hit")).toHaveCount(0);
+    }
+  });
+
   test("Internal PDF citations preserve the exact return position " + (continuous ? "while scrolling" : "in paged mode"), async ({ page }) => {
     await page.goto("/playground/");
     await page.locator("input[type=file]").setInputFiles(paper());

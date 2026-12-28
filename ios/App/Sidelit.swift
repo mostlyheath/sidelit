@@ -90,8 +90,12 @@ struct Shelf: View {
                     .toolbar { Button("Done") { machines = false } }
             }
         }
-        .fileImporter(isPresented: $adding, allowedContentTypes: [UTType(filenameExtension:"md") ?? .plainText]) {
-            if case let .success(url) = $0 { open(url) }
+        .fileImporter(isPresented: $adding, allowedContentTypes: ["md", "markdown"].compactMap { UTType(filenameExtension:$0) }) {
+            switch $0 {
+            case .success(let url): open(url)
+            case .failure(let error):
+                if (error as? CocoaError)?.code != .userCancelled { library.warning = ImportFailure.read.rawValue }
+            }
         }
         .onOpenURL(perform: open)
         .confirmationDialog("Remove this offline copy and all of its notes? This cannot be undone.",
@@ -107,7 +111,7 @@ struct Shelf: View {
                 let id = try library.importFile(url)
                 collection = 1
                 path = [Destination(id: id)]
-            } catch { library.warning = "Choose a UTF-8 Markdown file up to 16 MB and check available storage." }
+            } catch { library.warning = error.rawValue }
         } else if url.scheme == "sidelit-reader", let key = url.host, let id = UUID(uuidString: key),
                   let item = library.reports.first(where: { $0.id == id }),
                   let mark = UUID(uuidString: url.lastPathComponent), item.marks.contains(where: { $0.id == mark }) {

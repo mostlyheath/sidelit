@@ -58,6 +58,10 @@ async function run(browser, sections) {
   assert.equal(await page.locator("article p").count() < 100, sections);
   const end = await latest("position");
   assert.ok(end.progress > 0.9);
+  const passageTop = () => page.locator(`article [data-block="${visible.block}"]`)
+    .evaluate(element => element.getBoundingClientRect().top);
+  const before = await passageTop();
+  assert.ok(before >= 0 && before < 600);
   const metrics = await page.evaluate(`(async terms => { ${measure} })(["Study result 517", "exact destination"])`);
   assert.equal(metrics.hits, 2);
   assert.equal(metrics.lookupMs.length, 2);
@@ -137,7 +141,12 @@ async function run(browser, sections) {
   await page.evaluate(() => { window.events = []; });
   await post({ ...open, marks: [anchor], position: end.position });
   await wait("ready");
-  assert.equal((await latest("position")).block, end.block);
+  // The reading line can fall in a paragraph gap. A render batch boundary
+  // can assign that gap to either neighbor without moving the passage.
+  const restored = await latest("position");
+  assert.ok(Math.abs(restored.block - end.block) <= 1);
+  const after = await passageTop();
+  assert.ok(Math.abs(after - before) <= 2, `Passage moved from ${before} to ${after} CSS pixels`);
   await post({ type: "reveal", anchor });
   assert.equal(await marked(), 1);
   assert.equal((await latest("position")).block, 0);

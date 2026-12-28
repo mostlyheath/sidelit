@@ -89,6 +89,7 @@ private actor SimulatedHost: InboxSession {
     let denyTransfer: Bool
     let loseOfflineAck: Bool
     private(set) var receipts = [InboxTransport.Receipt]()
+    private(set) var receiptIDs = [String]()
 
     init(machine: String = "host", denyTransfer: Bool = false, loseOfflineAck: Bool = false) {
         self.machine = machine
@@ -98,7 +99,7 @@ private actor SimulatedHost: InboxSession {
 
     func authenticate(token: String) async throws -> String { machine }
     func list() async throws -> [InboxItem] {
-        [InboxItem(delivery: "delivery", document: "document", revision: "revision", title: "Sample",
+        [InboxItem(delivery: "delivery", document: "document", revision: digest(Data("test".utf8)), title: "Sample",
                    note: nil, find: nil, bytes: 4, at: 1)]
     }
     func read(_ item: InboxItem) async throws -> String { "test" }
@@ -106,6 +107,7 @@ private actor SimulatedHost: InboxSession {
         if denyTransfer { throw HostFailure.denied }
         if loseOfflineAck && receipt == .offline { throw HostFailure.unavailable }
         receipts.append(receipt)
+        receiptIDs.append(id)
     }
 }
 
@@ -148,13 +150,17 @@ extension TransportTests {
                               label: "iphone", endpoint: HostAddress(address: "100.64.0.1", port: 24242))
         let store = SimulatedStore()
         store.full = true
+        store.opened = ["prior": "priorRevision"]
         let first = SimulatedHost()
         do {
             try await Hosts.pull(peer, using: first, into: store)
             XCTFail("Expected storage failure")
         } catch HostFailure.storage {}
         let firstStates = await first.receipts
-        XCTAssertEqual(firstStates, [.transferred])
+        let firstIDs = await first.receiptIDs
+        XCTAssertEqual(firstStates, [.opened, .transferred])
+        XCTAssertEqual(firstIDs, ["prior", "delivery"])
+        XCTAssertTrue(store.opened.isEmpty)
         XCTAssertTrue(store.copies.isEmpty)
 
         store.full = false
@@ -165,17 +171,105 @@ extension TransportTests {
         } catch HostFailure.unavailable {}
         XCTAssertEqual(store.copies.count, 1)
 
+        // The user can read the saved copy even if the offline acknowledgment failed.
+        store.opened = ["delivery": digest(Data("test".utf8))]
         let resumed = SimulatedHost()
         try await Hosts.pull(peer, using: resumed, into: store)
         let resumedStates = await resumed.receipts
-        XCTAssertEqual(resumedStates, [.transferred, .offline])
+        XCTAssertEqual(resumedStates, [.transferred, .offline, .opened])
         XCTAssertEqual(store.copies.count, 1)
+        XCTAssertTrue(store.opened.isEmpty)
 
-        store.opened = ["delivery": "revision"]
         let opened = SimulatedHost()
         try await Hosts.pull(peer, using: opened, into: store)
         let finalStates = await opened.receipts
-        XCTAssertEqual(finalStates, [.transferred, .offline, .opened])
+        XCTAssertEqual(finalStates, [.transferred, .offline])
         XCTAssertTrue(store.opened.isEmpty)
+    }
+
+    @MainActor
+    func testFullCatalogStillConfirmsOpenAndRetriesDelivery() async throws {
+        struct Fixture: Encodable { let version = 1; let reports: [Report] }
+        let files = FileManager.default
+        let dir = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: dir) }
+        try files.createDirectory(at: dir, withIntermediateDirectories: true)
+        let peer = PairedHost(version: 1, id: "peer", machine: "host", token: "token",
+                              label: "iphone", endpoint: HostAddress(address: "100.64.0.1", port: 24242))
+        let bytes = Data("old".utf8)
+        var reports = (0..<512).map { i in
+            Report(host: peer.id, delivery: String(i), machine: peer.machine, document: String(i),
+                   revision: digest(bytes), title: "Report", note: nil, find: nil, received: Date(),
+                   bytes: bytes.count, minutes: 1)
+        }
+        reports[0].opened = Date()
+        reports[0].pendingOpen = true
+        for report in reports {
+            try bytes.write(to: dir.appending(path: report.id.uuidString + ".snapshot"))
+        }
+        let catalog = try PropertyListEncoder().encode(Fixture(reports: reports))
+        try catalog.write(to: dir.appending(path: "Library.plist"))
+        let library = Library(at: dir)
+        let file = dir.appending(path: "sample.md")
+        try bytes.write(to: file)
+        XCTAssertThrowsError(try library.importFile(file)) { XCTAssertEqual($0 as? ImportFailure, .full) }
+        let host = SimulatedHost()
+        do {
+            try await Hosts.pull(peer, using: host, into: library)
+            XCTFail("Expected storage failure")
+        } catch HostFailure.storage {}
+        let receipts = await host.receipts
+        XCTAssertEqual(receipts, [.opened, .transferred])
+        XCTAssertTrue(Library(at: dir).openedIDs(hostID: peer.id).isEmpty)
+        XCTAssertEqual(library.reports.count, 512)
+        library.remove(reports[1].id)
+        try await Hosts.pull(peer, using: host, into: library)
+        let retried = await host.receipts
+        XCTAssertEqual(retried, [.opened, .transferred, .transferred, .offline])
+        let saved = Library(at: dir)
+        XCTAssertEqual(saved.reports.count, 512)
+        XCTAssertEqual(saved.reports.filter { $0.delivery == "delivery" }.count, 1)
+        XCTAssertEqual(try saved.text(XCTUnwrap(saved.reports.first)), "test")
+    }
+
+    @MainActor
+    func testBackgroundWakeRetriesLockedLibraryBeforeCountingDownloads() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func delivery(_ id: String) -> Delivery {
+            Delivery(id: id, hostID: "peer", machine: "host", documentID: id,
+                     revision: digest(Data(id.utf8)), title: "Report", text: id,
+                     note: nil, find: nil, sentAt: Date())
+        }
+        let initial = Library(at: directory)
+        try initial.receive(delivery("old"))
+        let oldID = try XCTUnwrap(initial.reports.first?.id)
+        try initial.saveMark(Mark(position: "start", title: "Old", note: "Keep"), in: oldID)
+
+        var unlocked = false
+        let library = Library(at: directory, protectedDataAvailable: { unlocked })
+        let locked = await InboxRefresh.receivedNewReports(in: library) {
+            XCTFail("Sync attempted while locked")
+        }
+        XCTAssertFalse(locked)
+        XCTAssertTrue(library.reports.isEmpty)
+
+        unlocked = true
+        let restored = await InboxRefresh.receivedNewReports(in: library) {
+            XCTAssertEqual(library.reports.first?.id, oldID)
+        }
+        XCTAssertFalse(restored)
+        let added = await InboxRefresh.receivedNewReports(in: library) {
+            do { try library.receive(delivery("new")) }
+            catch { XCTFail("Could not store new report") }
+        }
+        XCTAssertTrue(added)
+        XCTAssertEqual(Library(at: directory).reports.last?.marks.first?.note, "Keep")
+
+        unlocked = false
+        let relocked = await InboxRefresh.receivedNewReports(in: library) {
+            XCTFail("Sync attempted after relock")
+        }
+        XCTAssertFalse(relocked)
     }
 }

@@ -38,10 +38,15 @@ export function findRuns(runs: Iterable<{str: string; hasEOL: boolean}>, query: 
   }
   offsets.push(index);
   if (needle) {
-    let at = 0;
-    while (matches.length < limit && (at = text.indexOf(needle, at)) >= 0) {
-      matches.push({ page, start: offsets[at], end: offsets[at + needle.length] });
-      at += needle.length;
+    // Lowercasing expands İ to i + dot. Unicode case folding also equates σ and ς.
+    const literal = new RegExp(needle.replace(/[.*+?^{}$()|[\]\\]/g, "\\$&"), "giu");
+    while (matches.length < limit) {
+      const match = literal.exec(text);
+      if (!match) break;
+      // A match ending inside an expansion still selects the entire source character.
+      let end = literal.lastIndex;
+      while (end < text.length && offsets[end] === offsets[end - 1]) end++;
+      matches.push({ page, start: offsets[match.index], end: offsets[end] });
     }
   }
   return { matches, hasText, partial };

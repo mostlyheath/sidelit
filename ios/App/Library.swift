@@ -11,6 +11,22 @@ struct Mark: Identifiable, Codable, Equatable {
     var highlight: String? { noteOnly == true ? nil : anchor }
 }
 
+enum MarkFailure: String, Error {
+    case full = "This copy has 500 marks. Make room by removing a saved passage."
+    case changed = "This passage changed or was removed. Copy your text before closing this note."
+    case storage = "Couldn’t save this mark. Check device storage and try again."
+}
+
+enum ImportFailure: String, Error {
+    case format = "Choose a Markdown file ending in .md or .markdown."
+    case read = "Couldn’t read this file. Check that it’s available in Files and try again."
+    case size = "Choose a Markdown file no larger than 16 MiB."
+    case encoding = "Save the Markdown file as UTF-8 and try again."
+    case length = "This report is too long. Split it into parts of up to 4,194,304 UTF-16 code units each."
+    case full = "The offline library is full. Make room within the 512 report and 512 MiB limits."
+    case storage = "Couldn’t save the offline copy. Check device storage and try again."
+}
+
 struct Report: Identifiable, Codable, Equatable {
     var id = UUID()
     let host, delivery, machine, document, revision, title: String
@@ -48,21 +64,28 @@ final class Library: ObservableObject, InboxStore {
     @Published private(set) var reports = [Report]()
     @Published var warning: String?
     private let directory: URL
+    private let protectedDataAvailable: @MainActor () -> Bool
     private var writable = false
     private var delayed: Task<Void, Never>?
     private let files = FileManager.default
     static let maximum = 512 * 1024 * 1024
+    private static let fileLimit = 16 * 1024 * 1024
+    private static let textLimit = 4_194_304
     var usage: Int { reports.reduce(0) { $0 + $1.bytes } }
     private var index: URL { directory.appending(path: "Library.plist") }
     private func copy(_ id: UUID) -> URL { directory.appending(path: id.uuidString + ".snapshot") }
 
-    init(at location: URL = URL.applicationSupportDirectory.appending(path: "Reading", directoryHint: .isDirectory)) {
+    init(at location: URL = URL.applicationSupportDirectory.appending(path: "Reading", directoryHint: .isDirectory),
+         protectedDataAvailable: @escaping @MainActor () -> Bool = { UIApplication.shared.isProtectedDataAvailable }) {
         directory = location
+        self.protectedDataAvailable = protectedDataAvailable
         unlock()
     }
 
-    func unlock() {
-        guard !writable, UIApplication.shared.isProtectedDataAvailable else { return }
+    @discardableResult
+    func unlock() -> Bool {
+        guard protectedDataAvailable() else { return false }
+        if writable { return true }
         do {
             try files.createDirectory(at: directory, withIntermediateDirectories: true,
                                       attributes: [.protectionKey: FileProtectionType.complete])
@@ -76,7 +99,7 @@ final class Library: ObservableObject, InboxStore {
                 let decoder = PropertyListDecoder()
                 guard try decoder.decode(Header.self, from: data).version == 1 else {
                     warning = "Update Sidelit to open this library."
-                    return
+                    return false
                 }
                 reports = try decoder.decode(Catalog.self, from: data).reports
             }
@@ -90,6 +113,7 @@ final class Library: ObservableObject, InboxStore {
             }
             writable = true
         } catch { warning = "Library unavailable. Unlock your device and reopen Sidelit." }
+        return writable
     }
 
     private func commit(_ items: [Report]) throws {
@@ -102,7 +126,7 @@ final class Library: ObservableObject, InboxStore {
 
     func receive(_ delivery: Delivery) throws {
         let bytes = Data(delivery.text.utf8)
-        guard delivery.text.utf16.count <= 4_194_304, bytes.count <= 16 * 1024 * 1024, digest(bytes) == delivery.revision, writable else {
+        guard delivery.text.utf16.count <= Self.textLimit, bytes.count <= Self.fileLimit, digest(bytes) == delivery.revision, writable else {
             throw HostFailure.invalidReply
         }
         if let old = reports.first(where: { $0.host == delivery.hostID && $0.delivery == delivery.id }) {
@@ -114,7 +138,7 @@ final class Library: ObservableObject, InboxStore {
             }
             return
         }
-        guard usage + bytes.count <= Self.maximum, reports.count < 512 else { throw HostFailure.storage }
+        guard usage + bytes.count <= Self.maximum, reports.count < 512 else { throw ImportFailure.full }
         var words = 0, space = true
         for byte in bytes {
             if byte > 32 && space { words += 1 }
@@ -137,25 +161,55 @@ final class Library: ObservableObject, InboxStore {
         return text
     }
 
-    func importFile(_ file: URL) throws -> UUID {
+    func importFile(_ file: URL) throws(ImportFailure) -> UUID {
         guard file.isFileURL, ["md","markdown"].contains(file.pathExtension.lowercased()) else {
-            throw HostFailure.storage
+            throw .format
         }
         let access = file.startAccessingSecurityScopedResource()
         defer { if access { file.stopAccessingSecurityScopedResource() } }
-        let handle = try FileHandle(forReadingFrom: file)
-        defer { try? handle.close() }
-        let limit = 16 * 1024 * 1024
-        let data = try handle.read(upToCount: limit + 1) ?? Data()
-        guard data.count <= limit, let text = String(data: data, encoding: .utf8) else { throw HostFailure.storage }
+        var data = Data()
+        do {
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            while data.count <= Self.fileLimit,
+                  let part = try handle.read(upToCount: Self.fileLimit + 1 - data.count), !part.isEmpty {
+                data.append(part)
+            }
+        } catch { throw .read }
+        guard data.count <= Self.fileLimit else { throw .size }
+        guard let text = String(data: data, encoding: .utf8) else { throw .encoding }
+        guard text.utf16.count <= Self.textLimit else { throw .length }
         let hash = digest(data)
         let title = String(file.deletingPathExtension().lastPathComponent.prefix(240))
         let identity = digest(Data(title.utf8))
         let id = identity + hash
-        try receive(Delivery(id: id, hostID: "", machine: "Files", documentID: identity, revision: hash,
-                             title: title, text: text, note: nil, find: nil, sentAt: Date()))
-        guard let item = reports.first(where: { $0.host.isEmpty && $0.delivery == id }) else { throw HostFailure.storage }
+        do {
+            try receive(Delivery(id: id, hostID: "", machine: "Files", documentID: identity, revision: hash,
+                                 title: title, text: text, note: nil, find: nil, sentAt: Date()))
+        } catch let error as ImportFailure { throw error }
+        catch { throw .storage }
+        guard let item = reports.first(where: { $0.host.isEmpty && $0.delivery == id }) else { throw .storage }
         return item.id
+    }
+
+    // Only a successful catalog write lets the editor release its draft.
+    func saveMark(_ mark: Mark, in id: UUID, replacing original: Mark? = nil) throws(MarkFailure) {
+        var items = reports
+        guard let i = items.firstIndex(where: { $0.id == id }) else { throw .changed }
+        if let original {
+            guard let j = items[i].marks.firstIndex(of: original) else { throw .changed }
+            // The user can explicitly swap a passage for a new note at capacity.
+            if mark.id != original.id {
+                guard !items[i].marks.contains(where: { $0.id == mark.id }) else { throw .changed }
+            }
+            items[i].marks[j] = mark
+        } else {
+            guard !items[i].marks.contains(where: { $0.id == mark.id }) else { throw .changed }
+            guard items[i].marks.count < 500 else { throw .full }
+            items[i].marks.append(mark)
+        }
+        do { try commit(items) }
+        catch { throw .storage }
     }
 
     func openedIDs(hostID: String) -> [String: String] {

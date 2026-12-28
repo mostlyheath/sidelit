@@ -207,7 +207,29 @@ final class Hosts: ObservableObject {
         try Task.checkCancellation()
         guard try await client.authenticate(token: host.token) == host.machine else { throw HostFailure.replaced }
 
-        for item in try await client.list() {
+        func confirmOpening(_ id: String, revision: String) async throws {
+            try Task.checkCancellation()
+            guard UIApplication.shared.isProtectedDataAvailable else { throw CancellationError() }
+            do {
+                try await client.acknowledge(.opened, id: id, revision: revision)
+            } catch HostFailure.missing {
+                // The host has already retired this receipt. Stop retrying it.
+            }
+            try Task.checkCancellation()
+            do { try store.acknowledged(hostID: host.id, id: id) }
+            catch { throw HostFailure.storage }
+        }
+
+        let items = try await client.list()
+        // A full library must not block earlier receipts. A listed copy still
+        // needs its offline acknowledgment, even if it was opened locally.
+        let pending = Set(items.map(\.delivery))
+        for (id, revision) in store.openedIDs(hostID: host.id) where !pending.contains(id) {
+            try await confirmOpening(id, revision: revision)
+        }
+
+        for item in items {
+            try Task.checkCancellation()
             guard UIApplication.shared.isProtectedDataAvailable else { throw CancellationError() }
             let text = try await client.read(item)
             try await client.acknowledge(.transferred, id: item.delivery, revision: item.revision)
@@ -222,17 +244,9 @@ final class Hosts: ObservableObject {
                 ))
             } catch { throw HostFailure.storage }
             try await client.acknowledge(.offline, id: item.delivery, revision: item.revision)
-        }
-
-        for (id, revision) in store.openedIDs(hostID: host.id) {
-            do {
-                try await client.acknowledge(.opened, id: id, revision: revision)
-            } catch HostFailure.missing {
-                // The host has already retired this receipt. Stop retrying it.
+            if store.openedIDs(hostID: host.id)[item.delivery] == item.revision {
+                try await confirmOpening(item.delivery, revision: item.revision)
             }
-            try Task.checkCancellation()
-            do { try store.acknowledged(hostID: host.id, id: id) }
-            catch { throw HostFailure.storage }
         }
     }
 }

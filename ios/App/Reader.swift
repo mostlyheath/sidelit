@@ -27,6 +27,18 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMess
     private var started = false
     private(set) weak var web: WKWebView?
 
+    func resetForReopen() {
+        // Ignore outstanding callbacks as soon as the previous page is retired.
+        web = nil
+        started = false
+        failed = false
+        ready = false
+        selection = nil
+        tappedAnchor = nil
+        back = false
+        result = ""
+    }
+
     func make(_ input: [String:Any]) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -60,9 +72,15 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMess
         send("open", initial)
         initial = [:]
     }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed = true }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed = true }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed = true }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if webView === web { failed = true }
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if webView === web { failed = true }
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if webView === web { failed = true }
+    }
 
     func send(_ type: String, _ fields: [String:Any] = [:]) {
         var message = fields
@@ -71,9 +89,11 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMess
             if type == "settings" { initial["settings"] = fields["settings"] }
             return
         }
-        web?.callAsyncJavaScript("window.sidelit(message)", arguments:["message":message], in:nil, in:.page) {
-            [weak self] result in
-            if case .failure = result { self?.failed = true }
+        guard let web else { return }
+        web.callAsyncJavaScript("window.sidelit(message)", arguments:["message":message], in:nil, in:.page) {
+            [weak self, weak web] result in
+            guard let self, let web, web === self.web else { return }
+            if case .failure = result { self.failed = true }
         }
     }
 

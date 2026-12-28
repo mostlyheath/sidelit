@@ -26,15 +26,20 @@ enum InboxRefresh {
         } catch { return false }
     }
 
+    static func receivedNewReports(in library: Library, sync: @MainActor () async -> Void) async -> Bool {
+        // A previous wake may have initialized the library while locked.
+        // Load the catalog before taking the baseline for notifications.
+        guard !Task.isCancelled, library.unlock() else { return false }
+        let existing = Set(library.reports.map(\.id))
+        await sync()
+        return library.reports.contains(where: { !$0.host.isEmpty && !existing.contains($0.id) })
+    }
+
     static func run(hosts: Hosts, library: Library) async {
         schedule()
-        // Never lower file protection or move credentials to a weaker Keychain
-        // class for a wake while locked. Reconnect next time the device allows it.
-        guard enabled, !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable else { return }
-        let existing = Set(library.reports.map(\.id))
-        await hosts.sync(library)
-        guard !Task.isCancelled, enabled, alerts,
-              library.reports.contains(where: { !$0.host.isEmpty && !existing.contains($0.id) }) else { return }
+        guard enabled else { return }
+        let received = await receivedNewReports(in: library) { await hosts.sync(library) }
+        guard received, !Task.isCancelled, enabled, alerts else { return }
 
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()

@@ -1,5 +1,15 @@
 # Sidelit Reader for iOS
 
+## Working copy · 2026-12-28
+
+**Notes** stay open if saving fails. Swipe dismissal is disabled while changes are pending. Choose **Cancel**, then **Keep editing** to return to your draft or **Discard changes** to abandon it. At 500 marks, **Replace a saved passage…** lets you pick an entry to remove. Review it before choosing **Replace and save**. The old entry remains if the write fails.
+
+**Files** accepts UTF-8 `.md` and `.markdown` files up to 16 MiB and 4,194,304 UTF-16 code units. Both limits apply. For example, split a 5 MiB ASCII report into smaller files even though it fits the byte limit.
+
+**Inbox** records an opening when the reader is visible, ready and active. A full library still sends receipts for earlier offline copies. Background refresh retries protected storage on the next wake and counts only newly downloaded reports for alerts.
+
+On the iPhone 17 Pro simulator with iOS 27.2, 18 native tests passed. The private corpus test was skipped. A separate temporary UI test edited a saved bookmark, swiped down twice, checked that the draft remained, chose **Cancel → Keep editing**, saved and verified the text in **Bookmarks & notes**. Physical device checks remain open.
+
 ## First internal build · 2026-12-27
 
 Open **Hosts** in Inbox. Connect Tailscale and run `sidelit-host pair` in a private terminal on each configured Linux machine. Paste all three lines into Hosts and tap **Pair host**. Use `iphone` on both machines. Give a second device its own label. Replacing a label revokes its previous credential and discards that device’s pending deliveries. Never paste codes into an agent conversation.
@@ -9,7 +19,7 @@ sidelit send --to iphone --title "Field notes" --find "Conclusions" --note "Star
 sidelit send --status DELIVERY_ID --json
 ```
 
-The [delivery protocol](host-protocol.md#device-inbox) distinguishes queued, verified transfer, durable offline storage and opening. Opening means Scorro signaled ready in an active scene. It says nothing about what someone read. Use a fresh key for a revised report. Retries with a changed payload under the same key fail. The host keeps the snapshot until offline acknowledgment or revocation. The shared waiting list and desktop targets remain independent.
+The [delivery protocol](host-protocol.md#device-inbox) distinguishes queued, verified transfer, durable offline storage and opening. Opening means the reader was ready and visible in an active scene. It says nothing about what someone read. Use a fresh key for a revised report. Retries with a changed payload under the same key fail. The host keeps the snapshot until offline acknowledgment or revocation. The shared waiting list and desktop targets remain independent.
 
 Pull down to refresh, or reopen Sidelit to reconnect. Swipe to manage copies. Tap the page to hide or restore controls. Tap a citation and use the return arrow. Select text for highlighting, notes and sharing. Long press an entry in Bookmarks & notes to edit its note or share a link. A local link opens only an existing mark on that installation. Use **+** to import UTF-8 Markdown. Other apps can open Markdown in Sidelit via the Files document type. There is no dedicated share extension yet.
 

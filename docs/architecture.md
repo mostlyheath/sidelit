@@ -380,7 +380,7 @@ The [pnpm patch](../patches/pdfjs-dist@6.5.438.patch) backports the opaque grays
 
 When updating PDF.js to a release with that change, remove the patch and its pnpm entry, regenerate the lockfile, retire the package and browser checks for the patch notice and update the historical benchmark builder. Keep the grayscale pixel tests and [rerun the comparison](../bench/pdf/README.md#devicegray-backport).
 
-The desktop and playground share [PDF navigation](../src/scorro/PdfNavigation.tsx). Find requests selectable text only after a query. It processes one page at a time, retains offsets for at most 1,000 matches and reports skipped or truncated pages. A range on the displayed text layer locates the active hit without modifying selection or the layer cached for return visits. The outline resolves only internal destinations. Search and outline state disappear when the reader unmounts.
+The desktop and playground share [PDF navigation](../src/scorro/PdfNavigation.tsx). Find requests selectable text only after a query. It matches literal text case-insensitively and maps the result back to the original UTF-16 offsets. [Search tests](../tests/pdf-find.test.ts) cover Greek sigma, expanded dotted I, line breaks and surrogate pairs. It processes one page at a time, retains offsets for at most 1,000 matches and reports skipped or truncated pages. A range on the displayed text layer locates the active hit without modifying selection or the layer cached for return visits. The outline resolves only internal destinations. Search and outline state disappear when the reader unmounts.
 
 [Internal references](../src/scorro/PdfLinks.tsx) use PDF.js destination data and at most 256 clickable rectangles per mounted page. The reader accepts explicit and named destinations, ignores external and scripted actions, and keeps a 32-entry return history in memory. Back restores the page and normalized viewport coordinates. Alt+Left also returns from a citation.
 
@@ -516,3 +516,7 @@ See [browser checks](../extensions/scorro/verify.mjs), [snapshot tests](../exten
 ## Sidelit on iOS
 
 The [iOS engineering record](ios-progress.md) describes the SwiftUI shelf, protected catalog, inbox-only host credentials, isolated Scorro page, simulator tests and internal release path. Reader state belongs to one offline copy. The native application never writes back to source files.
+
+[ReadingView](../ios/App/ReadingView.swift) observes visibility, scene activity and WebKit readiness together. The first time all three hold, it records the opening and reveals the requested bookmark or shows the initial search. [Window tests](../ios/Tests/WindowTests.swift) cover scene resumption, switching copies and callbacks from a retired page.
+
+[Library](../ios/App/Library.swift) validates each Files import against the byte and UTF-16 limits before storage. A note keeps its own draft and original entry until the catalog write succeeds or the user discards it. [Library tests](../ios/Tests/LibraryTests.swift) exercise failed writes, retries and a full set of marks. [Transport tests](../ios/Tests/TransportTests.swift) cover a full catalog, interrupted acknowledgments and waking after a locked launch.
