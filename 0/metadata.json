@@ -1,0 +1,78 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAYHKWA531F841AXTXN98GT1",
+  "session_id": "01a2903d-c138-7b70-8d10-2ba223d429cc",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-28T14:42:17.898836478Z",
+  "branch": "main",
+  "checkpoints_count": 4,
+  "save_step_count": 3,
+  "files_touched": [
+    "bench/pdf/README.md",
+    "bench/pdf/continuous.mjs",
+    "bench/pdf/fonts.mjs",
+    "bench/pdf/gray.mjs",
+    "bench/pdf/replay.mjs",
+    "bench/pdf/results/continuous.jsonl",
+    "bench/pdf/results/devicegray-profile.jsonl",
+    "bench/pdf/results/devicegray-repeat.jsonl",
+    "bench/pdf/results/devicegray-worker-fidelity.jsonl",
+    "bench/pdf/upstream/README.md",
+    "browser/scorro-pdf.spec.ts",
+    "docs/architecture.md",
+    "docs/performance.md",
+    "extensions/scorro/build.mjs",
+    "packages/pdf/README.md",
+    "packages/pdf/scripts/build.mjs",
+    "packages/pdf/src/workers.ts",
+    "patches/pdfjs-dist@6.5.438.patch",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "src/scorro/PdfReader.tsx"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "4ecd9b478c01",
+  "checkpoint_transcript_start": 44471,
+  "transcript_lines_at_start": 44471,
+  "compact_transcript_start": 7339,
+  "token_usage": {
+    "input_tokens": 459249,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 28687915,
+    "output_tokens": 45825,
+    "api_call_count": 199
+  },
+  "session_token_usage": {
+    "input_tokens": 8191329,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 847754060,
+    "output_tokens": 1515960,
+    "api_call_count": 5885,
+    "subagent_tokens": {
+      "input_tokens": 2460494,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 211420566,
+      "output_tokens": 459892,
+      "api_call_count": 1824
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 372,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 49,
+      "credentialed_uri": 0,
+      "entropy": 351,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 99
+  }
+}

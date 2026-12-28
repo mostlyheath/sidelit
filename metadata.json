@@ -1,0 +1,60 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAYHKWA531F841AXTXN98GT1",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "bench/pdf/README.md",
+    "bench/pdf/continuous.mjs",
+    "bench/pdf/fonts.mjs",
+    "bench/pdf/gray.mjs",
+    "bench/pdf/replay.mjs",
+    "bench/pdf/results/continuous.jsonl",
+    "bench/pdf/results/devicegray-profile.jsonl",
+    "bench/pdf/results/devicegray-repeat.jsonl",
+    "bench/pdf/results/devicegray-worker-fidelity.jsonl",
+    "bench/pdf/upstream/README.md",
+    "browser/scorro-pdf.spec.ts",
+    "docs/architecture.md",
+    "docs/performance.md",
+    "extensions/scorro/build.mjs",
+    "packages/pdf/README.md",
+    "packages/pdf/scripts/build.mjs",
+    "packages/pdf/src/workers.ts",
+    "patches/pdfjs-dist@6.5.438.patch",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "src/scorro/PdfReader.tsx"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 459249,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 28687915,
+    "output_tokens": 45825,
+    "api_call_count": 199
+  },
+  "redaction": {
+    "replacements": 372,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 49,
+      "credentialed_uri": 0,
+      "entropy": 351,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
